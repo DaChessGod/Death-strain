@@ -594,7 +594,92 @@ function renderLab() {
       { name: "You", color: css("--you"), width: 2.5, pts: ages.map((a) => [a, fakePremium(p, a).G]) },
       ...G.rivals.map((rv) => ({ name: rv.name, color: css(rv.color), pts: ages.map((a) => [a, fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, sex: p.sex, m: rv.m, lambda: rv.lambda }, a).G]) })),
     ], yfmt: (v) => fmtR(v, 0), xfmt: (v) => v, marker: p.age, legend: true,
-  });
+  });  renderWorkbench();
+}
+
+// ---------- Actuarial Workbench (fake numbers shaped like the real thing) ----------
+const fakeAnnuity = (n) => n * (0.8 - 0.013 * n); // placeholder for ä(x:n), NOT a real annuity
+const sens = { mort: 0, int: 0, exp: 0 };
+function stressed(p, mort, di, ex) { return { ...p, m: p.m * (1 + mort), i: p.i + di, I: p.I * (1 + ex), e: p.e * (1 + ex), f: p.f * (1 + ex) }; }
+function rankOf(p, G) {
+  const prices = [G, ...G_rivalsAt(p)].sort((a, b) => a - b);
+  return prices.indexOf(G) + 1;
+}
+function G_rivalsAt(p) { return G.rivals.filter((r) => r.status !== "Ruined").map((r) => fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, age: p.age, sex: p.sex, m: r.m, lambda: r.lambda }).G); }
+const W = (t) => `<div class="work">${t}</div>`;
+const ord = (k) => ["1st", "2nd", "3rd"][k - 1] || `${k}th`;
+
+function renderWorkbench() {
+  const p = G.product, r = fakePremium(p), n = p.term, x = p.age, a = fakeAnnuity(n);
+  const sub = `${x}:${n}`;
+  $("wb-pv-sub").textContent = `(age ${x} ${p.sex.toLowerCase()}, ${n} yrs, ${fmtR(p.sa)})`;
+  const pv = { prem: r.G * a, ben: r.claims * a, exp: r.expenses * a, comm: r.comm * a, marg: r.margin * a };
+  const parts = [["Benefits", pv.ben, "--rivA"], ["Expenses", pv.exp, "--muted"], ["Commission", pv.comm, "--broker"], ["Margin", pv.marg, "--rivB"]];
+  $("wb-pv").innerHTML =
+    `<div class="pvrow"><b>PV premiums</b><div class="pvstack"><div style="flex:1;background:var(--you)"></div></div><span>${fmtR(pv.prem)}</span></div>` +
+    W(`= G · ä<sub>${sub}</sub> = ${fmtR(r.G)} × ${a.toFixed(3)} ▢`) +
+    `<div class="pvrow"><b>PV outgo + margin</b><div class="pvstack">${parts.map(([nm, v, c]) => `<div title="${nm} ${fmtR(v)}" style="flex-grow:${v};background:var(${c})"></div>`).join("")}</div><span>${fmtR(pv.ben + pv.exp + pv.comm + pv.marg)}</span></div>` +
+    parts.map(([nm, v, c]) => `<div class="pvrow"><span style="text-align:left"><i class="sw" style="background:var(${c})"></i>${nm}</span><span></span><span>${fmtR(v)}</span></div>` +
+      W({ Benefits: `= S · A¹<sub>${sub}</sub> = ${fmtR(p.sa)} × ▢`, Expenses: `= I + e(ä − 1) + f · A¹ = ${p.I} + ${p.e} × (${a.toFixed(3)} − 1) + ${p.f} × ▢`, Commission: `= c₀G + cᵣG(ä − 1) = ${pct(p.c0, 0)} × G + ${pct(p.cr, 1)} × G × ${(a - 1).toFixed(3)}`, Margin: `= λ · G · ä = ${pct(p.lambda, 0)} × ${fmtR(pv.prem)}` }[nm])).join("");
+  const num = pv.ben + pv.exp, den = num / r.G;
+  $("wb-deriv").innerHTML = `
+    <li>PV of the death benefit: S · A¹<sub>${sub}</sub> = <b>${fmtR(pv.ben)}</b>${W(`A¹<sub>${sub}</sub> = Σ v<sup>k+1</sup> · ₖpₓ · q<sub>x+k</sub>, k = 0 … ${n - 1}, on ${BASIS[p.basis].name} × ${p.m.toFixed(2)} at i = ${pct(p.i, 2)}`)}</li>
+    <li>Add the PV of expenses: I + e(ä − 1) + f · A¹ = <b>${fmtR(pv.exp)}</b>${W(`ä<sub>${sub}</sub> = Σ vᵏ · ₖpₓ = ${a.toFixed(3)} (placeholder)`)}</li>
+    <li>Numerator = <b>${fmtR(num)}</b></li>
+    <li>Denominator: ä(1 − λ) − c₀ − cᵣ(ä − 1) = <b>${den.toFixed(3)}</b>${W(`the premium-related loadings come off the annuity, so G appears on both sides and we solve for it`)}</li>
+    <li>G = numerator ÷ denominator = <b>${fmtR(r.G)}</b> a year, or ${fmtR(r.G / 12)} a month</li>`;
+
+  // sensitivity
+  $("sv-mort-out").textContent = `${sens.mort >= 0 ? "+" : ""}${sens.mort}%`;
+  $("sv-int-out").textContent = `${sens.int >= 0 ? "+" : ""}${sens.int} pp`;
+  $("sv-exp-out").textContent = `${sens.exp >= 0 ? "+" : ""}${sens.exp}%`;
+  const q = stressed(p, sens.mort / 100, sens.int / 100, sens.exp / 100), rs = fakePremium(q);
+  const keepMargin = (r.G - rs.claims - rs.expenses - r.comm) / r.G;
+  const rankBase = rankOf(p, r.G), rankNew = rankOf(p, rs.G);
+  const book = 10000;
+  $("sv-table").innerHTML = `<tr><th></th><th>Base</th><th>Scenario</th></tr>
+    <tr><td>Premium if you reprice</td><td>${fmtR(r.G)}</td><td>${fmtR(rs.G)} <small class="${rs.G > r.G ? "down" : "up"}">${rs.G >= r.G ? "+" : "−"}${pct(Math.abs(rs.G / r.G - 1), 1)}</small></td></tr>
+    <tr><td>Market rank if you reprice</td><td>${ord(rankBase)} of ${G_rivalsAt(p).length + 1}</td><td class="${rankNew > rankBase ? "neg" : ""}">${ord(rankNew)} of ${G_rivalsAt(p).length + 1}</td></tr>
+    <tr><td>Profit margin if you keep your price</td><td>${pct(p.lambda, 1)}</td><td class="${keepMargin < 0 ? "neg" : ""}">${pct(keepMargin, 1)}</td></tr>
+    <tr class="tot"><td>Profit a year per ${fmtN(book)} policies (keep price)</td><td>${fmtR(p.lambda * r.G * book)}</td><td class="${keepMargin < 0 ? "neg" : ""}">${fmtR(keepMargin * r.G * book)}</td></tr>`
+    + `<tr><td colspan="3">${W(`scenario basis: m = ${q.m.toFixed(2)}, i = ${pct(q.i, 2)}, I/e/f × ${(1 + sens.exp / 100).toFixed(2)}; margin = (G − claims′ − expenses′ − commission) ÷ G`)}</td></tr>`;
+  const tor = [
+    ["Mortality ±10%", fakePremium(stressed(p, -0.1, 0, 0)).G, fakePremium(stressed(p, 0.1, 0, 0)).G],
+    ["Interest ∓1pp", fakePremium(stressed(p, 0, 0.01, 0)).G, fakePremium(stressed(p, 0, -0.01, 0)).G],
+    ["Expenses ±10%", fakePremium(stressed(p, 0, 0, -0.1)).G, fakePremium(stressed(p, 0, 0, 0.1)).G],
+    ["Margin λ ±2pp", fakePremium({ ...p, lambda: Math.max(0, p.lambda - 0.02) }).G, fakePremium({ ...p, lambda: p.lambda + 0.02 }).G],
+  ].sort((A, B) => Math.abs(B[2] - B[1]) - Math.abs(A[2] - A[1]));
+  const mx = Math.max(...tor.map((t) => Math.max(Math.abs(t[1] - r.G), Math.abs(t[2] - r.G)))) || 1;
+  $("sv-tornado").innerHTML = tor.map(([nm, lo, hi]) => {
+    const l = 50 - (Math.abs(r.G - lo) / mx) * 48, w = 50 - l, w2 = (Math.abs(hi - r.G) / mx) * 48;
+    return `<div class="tor"><span>${nm}</span><div class="track"><i style="left:${l}%;width:${w}%;background:var(--rivB)"></i><i style="left:50%;width:${w2}%;background:var(--accent)"></i><span class="mid"></span></div></div>` + W(`${fmtR(lo)} ← ${fmtR(r.G)} → ${fmtR(hi)}`);
+  }).join("");
+
+  // profit test (toy cash flows; shape only)
+  const rdr = +$("pt-rdr").value; $("pt-rdr-out").textContent = pct(rdr, 1);
+  let inforce = 1, npv = 0, pvPrem = 0, cum = 0, breakeven = null, Vprev = 0;
+  const rows = [];
+  for (let t = 1; t <= n; t++) {
+    const qt = Math.min(0.5, fakeQ(x + t - 1, p.sex, p.basis, p.m));
+    const lapse = t === 1 ? 0.12 : t === 2 ? 0.09 : 0.06;
+    const V = r.G * 0.45 * Math.sin((Math.PI * t) / (n + 1)) * (n / 15); // fake reserve hump
+    const exp = t === 1 ? p.I : p.e, comm = (t === 1 ? p.c0 : p.cr) * r.G;
+    const interest = (Vprev + r.G - exp - comm) * p.i;
+    const claims = qt * (p.sa + p.f);
+    const dV = (1 - qt) * (1 - lapse) * V - Vprev;
+    const profit = r.G - exp - comm + interest - claims - dV;
+    const disc = Math.pow(1 + rdr, -t);
+    const pv_ = profit * inforce * disc;
+    npv += pv_; pvPrem += r.G * inforce * Math.pow(1 + rdr, -(t - 1)); cum += pv_;
+    if (breakeven == null && cum >= 0) breakeven = t;
+    rows.push({ t, prem: r.G, exp: exp + comm, claims, interest, dV, profit, inforce, pv_ });
+    inforce *= (1 - qt) * (1 - lapse); Vprev = V;
+  }
+  const kpi = (l, v, cls = "") => `<div class="qt ${cls}"><small>${l}</small><b>${v}</b></div>`;
+  $("pt-kpis").innerHTML = kpi("NPV per policy", fmtR(npv), npv < 0 ? "bad" : "good") + kpi("Profit margin (NPV ÷ PV premiums)", pct(npv / pvPrem, 1), npv < 0 ? "bad" : "good") + kpi("Discounted payback", breakeven ? `year ${breakeven}` : "never", breakeven ? "" : "bad") + kpi("New business strain (yr 1)", fmtR(rows[0].profit), "bad");
+  $("pt-table").innerHTML = `<tr><th>Year</th><th>Premium</th><th>Expenses + comm.</th><th>Exp. claims</th><th>Interest</th><th>Reserve incr.</th><th>Profit / policy</th><th>In force ₜ₋₁p</th><th>PV profit</th></tr>` +
+    rows.map((o) => `<tr><td>${o.t}</td><td>${fmtR(o.prem)}</td><td>${fmtR(-o.exp)}</td><td>${fmtR(-o.claims)}</td><td>${fmtR(o.interest)}</td><td>${fmtR(-o.dV)}</td><td class="${o.profit < 0 ? "neg" : ""}">${fmtR(o.profit)}</td><td>${o.inforce.toFixed(3)}</td><td class="${o.pv_ < 0 ? "neg" : ""}">${fmtR(o.pv_)}</td></tr>`).join("") +
+    `<tr><td colspan="9">${W(`profit₁ = P − I − c₀P + i(P − I − c₀P) − q·(S + f) − (p·₁V − ₀V) = ${fmtR(rows[0].prem)} − ${fmtR(rows[0].exp)} + ${fmtR(rows[0].interest)} − ${fmtR(rows[0].claims)} − ${fmtR(rows[0].dV)} = ${fmtR(rows[0].profit)}; NPV = Σ profitₜ · ₜ₋₁p · (1 + RDR)⁻ᵗ`)}</td></tr>`;
 }
 
 function showMaths() {
@@ -939,6 +1024,9 @@ function wire() {
   $("btn-q").addEventListener("click", () => play(1));
   $("btn-y").addEventListener("click", () => play(5 - G.q));
   $("btn-maths").addEventListener("click", showMaths);
+  $("analyst").addEventListener("change", (e) => document.body.classList.toggle("analyst", e.target.checked));
+  for (const k of ["mort", "int", "exp"]) $(`sv-${k}`).addEventListener("input", (e) => { sens[k] = +e.target.value; renderWorkbench(); });
+  $("pt-rdr").addEventListener("input", renderWorkbench);
   $("btn-ruin").addEventListener("click", () => showRuin(true));
   $("btn-restart").addEventListener("click", restart);
   $("modal-x").addEventListener("click", closeModal);

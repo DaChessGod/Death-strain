@@ -111,3 +111,21 @@ canvas#dots { width: 100%; aspect-ratio: 1; border: 1px solid var(--line); borde
 .qt b { display: block; font-size: 1.35rem; font-variant-numeric: tabular-nums; } .qt span { font-size: .78rem; color: var(--muted); }
 .headline div + div { margin-top: .3rem; }
 table.claims td { vertical-align: top; }
+
+/* workbench */
+.analyst-toggle { float: right; font-size: .85rem; font-weight: 400; color: var(--muted); margin: 0; }
+.work { display: none; font-family: var(--mono); font-size: .76rem; color: var(--muted); margin-top: .1rem; }
+body.analyst .work { display: block; }
+.pvrow { display: grid; grid-template-columns: 9.5rem 1fr 5.5rem; gap: .5rem; align-items: center; font-size: .88rem; margin: .3rem 0; }
+.pvstack { display: flex; height: 22px; border-radius: 5px; overflow: hidden; }
+.pvrow span { text-align: right; font-variant-numeric: tabular-nums; }
+ol.deriv { padding-left: 1.2rem; margin: 0; font-size: .92rem; } ol.deriv li { margin: .35rem 0; } ol.deriv b { font-variant-numeric: tabular-nums; }
+.sens-sliders label { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
+.tor { display: grid; grid-template-columns: 7.5rem 1fr; gap: .5rem; align-items: center; font-size: .82rem; margin: .45rem 0; }
+.tor .track { position: relative; height: 18px; background: var(--line); border-radius: 4px; }
+.tor .track i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.tor .track .mid { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: var(--fg); }
+.pt-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; margin: .6rem 0; }
+@media (max-width: 820px) { .pt-kpis { grid-template-columns: 1fr 1fr; } }
+.pt-wrap { overflow-x: auto; } table.pt { font-size: .82rem; } table.pt td, table.pt th { padding: .25rem .45rem; white-space: nowrap; }
+.sw { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; margin-right: .35rem; vertical-align: -1px; }
