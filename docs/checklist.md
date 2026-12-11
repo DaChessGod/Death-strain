@@ -285,7 +285,23 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Heatwave: temporary mortality multiplier for some ages, sexes or income bands
 - [ ] D · Scandal at an insurer: brand $B_j$ drops for a few quarters (fewer sales, more lapses)
 - [ ] D · Tests: rate mean and variance match the model's formulas across seeds; event-off runs identical to v1
-- [ ] D · Investment portfolio: asset mix (cash, bonds) whose returns come from the CIR rate; duration mismatch shows up in the results
+**Rates and ALM**
+- [ ] D · Asset-liability matching: the player picks an asset mix (cash, short / medium / long bonds); bond values move with the CIR rate, so a duration mismatch hits the balance sheet
+- [ ] D · Interest-rate SCR stress from the same mismatch (rates up and down, take the worse)
+- [ ] D · Option: discount reserves at market rates (SAM-style best estimate), so a rate drop inflates liabilities
+- [ ] D · Inflation process; quarterly SARB MPC repo decision driven by it ("Repo +25bp, inflation sticky"); inflation also escalates expenses $e$ and overhead
+- [ ] D · Tests: matched durations → small balance-sheet move under a rate shock; mismatched → large; `rates off` reproduces v1 results
+
+**Shareholders and capital** (equity is permanent capital: unhappy shareholders sell, which drops the share price; they don't take money back)
+- [ ] D · Share price driven by profit, embedded value and solvency
+- [ ] D · Capital raise by issuing shares; dilution is worse when the price is low
+- [ ] D · Subordinated debt: partly counts as capital, pays interest, hurts the rating if overused
+- [ ] D · Dividends: too little and the price sags, too much and solvency suffers
+- [ ] D · Cost of capital: capital held for reserves and SCR must earn a hurdle rate (about 10–12%); in the demo this is already the profit test's RDR
+- [ ] D · The board fires you after a falling share price plus supervision (a game-over)
+- [ ] D · Tests: dividends and raises keep assets = liabilities + equity; dilution maths by hand for one raise
+- [ ] C · Shareholder panel: share price chart, raise / borrow / dividend controls, board mood
+
 - [ ] D · Stress tests and scenarios on the capital screen: mortality +x%, rate shock, mass lapse; SCR and free assets before and after
 - [ ] C · Stress-test panel and scenario picker on the capital screen
 - [ ] D · **Reinforcement-learning bot** (after the demo): observes its own A/E, market share and capital; acts on premium change and channel mix; rewarded on profit and survival
@@ -294,3 +310,4 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Research run: does the learned pricer beat the credibility rule under anti-selection?
 - [ ] C · Bot picker shows the RL bot; "how this bot was trained" page
 - [ ] C · Rate chart with mean-reversion strength (half-life $\ln 2 / a$); event news ticker; event log in the report
+- [ ] C · Asset-mix picker with asset and liability durations; MPC announcement in the quarterly report
