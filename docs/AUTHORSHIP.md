@@ -6,8 +6,8 @@ Death Strain is built by Devon with help from Claude (Anthropic). This file reco
 
 | Path | Author | Notes |
 |---|---|---|
-| `engine/` | Devon | All engine code. Claude explains, hints and reviews, but never writes engine functions. |
-| `tests/` | Devon | All tests of actuarial values. |
+| `engine/` | Devon | Devon designs and owns all engine code. Since 11 Dec 2026 Claude may write scoped pieces when Devon asks (see below); otherwise Claude explains, hints and reviews. |
+| `tests/` | Devon | Tests of actuarial values; Devon writes them or reviews any Claude drafts line by line. |
 | `research/` | Devon | Research runners and analysis. |
 | `data/` | Devon | Raw and processed tables, except the files below. |
 | `scripts/build_tables.py`, `data/README.md`, `data/raw/`, `data/tables/` | Claude | Data-cleaning script and the mortality CSVs it builds from public sources (SOA, UN WPP). Values are copied from the sources, not computed. |
@@ -20,5 +20,13 @@ Death Strain is built by Devon with help from Claude (Anthropic). This file reco
 `web/mockup/` is a clickable gameplay mockup that Devon asked for on 11 Dec 2026 to see what he is aiming for. Every number in it is fake (toy curves and seeded random jitter); it contains no actuarial maths and no engine logic, and the real game will not reuse its simulation code.
 
 `web/py/bench_step.py` is a placeholder workload for the week 1 benchmark. It has no actuarial content and is not part of the engine.
+
+## AI-assisted engine code
+
+Rule changed by Devon on 11 Dec 2026: Claude may write engine code in scoped pieces (a function, refactor or fix) that Devon has designed and asked for, never whole modules. Devon must understand every merged line. Each such piece is listed here and noted in its commit message (e.g. "Claude-assisted: …").
+
+| Date | File / function | What Claude wrote | Devon's part |
+|---|---|---|---|
+| | | | |
 
 Conversations with Claude are kept in the Death Strain Claude Project and exported from time to time.
