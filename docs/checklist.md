@@ -101,6 +101,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 **`tables.py` part 2** (moved from week 1; needed before pricing)
 - [ ] D · Select version: 2D array (entry age × duration) for $q_{[x]}, q_{[x]+1}, \dots$ then ultimate
 - [ ] D · $A^1_{x:\overline{n}|}$ and $\ddot a_{x:\overline{n}|}$ for all entry ages at once
+- [ ] D · $^2A^1_{x:\overline{n}|}$ (same function at rate $(1+i)^2-1$), for the variance of the loss
 - [ ] D · Net premium $P = S A^1 / \ddot a$
 - [ ] D · Basis multiplier: $q^b = \min(1, m\, q^{\text{tab}})$
 - [ ] D · A basis can come from any (age, $q_x$) array, so an uploaded table plugs in exactly like SA85-90
@@ -131,6 +132,10 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Premium breakdown (claims, commission, expenses, margin) for the UI bar
 - [ ] D · EPV breakdown for the Workbench: PV benefits, PV premiums, PV expenses, PV commission, and each step of the gross premium derivation
 - [ ] D · Pricing is a pure function of (basis, product), so the Workbench can call it on nudged assumptions without touching the game
+- [ ] D · Manual mode (spec §4.3.1): accept the player's own rates; return the implied margin $\lambda$ and break-even $m$ on their basis
+- [ ] D · $E[L_0]$ and $\text{Var}(L_0)$ for the gross loss at issue, two ways: with $^2A^1$ (`tables.py`) and by summing over the outcomes of $K_x$
+- [ ] D · Portfolio percentile premium: smallest $G$ with $P(\sum L_0 < 0) \ge 95\%$ for $N$ policies (normal approximation, bisection); optional profit-target version
+- [ ] D · Tests: the two $\text{Var}(L_0)$ methods agree; percentile premium → equivalence premium as $N \to \infty$; it is above it for small $N$; simulated portfolios of $N$ policies make a loss in about 5% of seeds; R cross-check of one case
 - [ ] D · Tests: $G$ reduces to $P$ when expenses, commission and margin are 0; R cross-check of a few premiums
 
 **`valuation.py`**
@@ -162,6 +167,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · **Actuarial Workbench** (the product lab): basis picker, term, expenses, commission (capped), margin; live premium bar
 - [ ] C · Workbench: PV of benefits, premiums and expenses, and the gross premium derivation with the user's numbers
 - [ ] C · Workbench: profit test table (cash flows per policy year, profit signature, NPV at the RDR, margin)
+- [ ] C · Workbench: formula vs manual pricing toggle; suggested premiums side by side (equivalence, 95% portfolio percentile, optional profit target; market premium from week 4) with "use this"; process-vs-parameter risk note
 - [ ] C · Year-end report screen (against the mock): in force, cash flows, reserves, death strain, A/E
 - [ ] C · Balance sheet panel: assets, reserves, SCR, free assets, status
 - [ ] C · "Next quarter" and "Next year" buttons; quarter/year counter; quarterly report pop-up, full report every Q4 (layout in `web/mockup/`)
@@ -189,6 +195,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Naive bot ($m = 1$, SA85-90 light, 10% margin)
 - [ ] D · Credibility bot (limited-fluctuation update)
 - [ ] D · Test: bots read only their own `Report`
+- [ ] D · Market premium (spec §4.3.1): mean and median of rivals' published rates by sex, entry age and term, from the last `Report`; tests: equals a hand average for 3 rivals, excludes the player and ruined insurers, "no market yet" when there are none
 - [ ] D · Configurable number of rivals: config lists each insurer and its strategy (e.g. you + 2 to 6 bots); every one uses the same `Insurer` state and `step`
 - [ ] D · Test: a game with 6 bots runs, and a bot's decisions are identical whether it's the only rival or one of six (given the same reports)
 
