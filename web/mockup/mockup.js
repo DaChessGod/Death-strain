@@ -676,6 +676,180 @@ function renderLab() {
       ...G.rivals.map((rv) => ({ name: rv.name, color: rv.color, pts: ages.map((a) => [a, fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, sex: p.sex, m: rv.m, lambda: rv.lambda, tilt: rv.tilt }, a).G]) })),
     ], yfmt: (v) => fmtR(v, 0), xfmt: (v) => v, marker: p.age, legend: true,
   });  renderWorkbench();
+  renderLabSummary(p, r);
+  renderLevers(p); renderGuessRival(p);
+  renderShelf();
+  if (labType !== "level") renderV2();
+}
+let labStep = "design", labType = "level";
+// ---------- product shelf (v2 preview; every number is a fake toy curve) ----------
+const PTYPES = {
+  level: { icon: "🛡️", name: "Level term", sub: "the demo product", live: true },
+  dec: { icon: "🏠", name: "Bond cover", sub: "decreasing term" },
+  funeral: { icon: "⚱️", name: "Funeral cover", sub: "family, small SA" },
+  endow: { icon: "🎓", name: "Endowment", sub: "death or maturity" },
+  wl: { icon: "♾️", name: "Whole life", sub: "cover for life" },
+  ul: { icon: "📈", name: "Unit-linked", sub: "endowment with a fund" },
+  annuity: { icon: "👵", name: "Annuity", sub: "income for life", later: true },
+  portfolio: { icon: "📊", name: "Portfolio", sub: "all your products" },
+};
+const shelfOn = { level: true, dec: false, funeral: false, endow: false, wl: false, ul: false, annuity: false };
+const v2in = { dec: { loan: 1500000, rate: 0.115, term: 20 }, funeral: { sa: 30000, spouse: 1, kids: 2, parents: 0 }, endow: { sa: 500000, term: 15 }, wl: { sa: 1000000 }, ul: { prem: 1500, alloc: 0.98, bo: 0.05, amc: 0.0125, growth: 0.09, term: 20, sa: 300000 }, annuity: { price: 2000000, age: 65, esc: 0.05 } };
+function renderShelf() {
+  $("shelf").innerHTML = Object.entries(PTYPES).map(([k, t]) => `<button data-ptype="${k}" class="${k === labType ? "on" : ""}">${t.icon} <b>${t.name}</b>${t.live ? '<em class="live">demo</em>' : k === "portfolio" ? "<em>v2</em>" : t.later ? "<em>v2+</em>" : "<em>v2</em>"}<small>${t.sub}</small></button>`).join("");
+  $$("#shelf button").forEach((b) => b.addEventListener("click", () => { labType = b.dataset.ptype; renderLab(); }));
+  const lvl = labType === "level";
+  $("lab-v2").classList.toggle("hidden", lvl);
+  $("lab-steps").classList.toggle("hidden", !lvl); $("lab-sum").classList.toggle("hidden", !lvl);
+  $$(".lab-step").forEach((d) => d.classList.toggle("hidden", !lvl || d.dataset.step !== labStep));
+}
+const sl = (id, label, min, max, step, val, fmt) => `<label class="row">${label} <span><input type="range" data-v2="${id}" min="${min}" max="${max}" step="${step}" value="${val}"> <b>${fmt(val)}</b></span></label>`;
+function barChart(svg, bars, yfmt, labs) {
+  const W = svg.clientWidth || 600, H = svg.clientHeight || 220, m = { l: 58, r: 10, t: 10, b: 24 };
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const lo = Math.min(0, ...bars.map((b) => b.v)), hi = Math.max(0, ...bars.map((b) => b.v)) || 1;
+  const Y = (v) => H - m.b - ((v - lo) / (hi - lo)) * (H - m.t - m.b), bw = (W - m.l - m.r) / bars.length;
+  let g = `<g class="grid">`; for (let k = 0; k <= 4; k++) { const v = lo + ((hi - lo) * k) / 4; g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${yfmt(v)}</text>`; } g += "</g>";
+  bars.forEach((b, k) => { const y0 = Y(0), y1 = Y(b.v); g += `<rect x="${m.l + k * bw + bw * 0.15}" y="${Math.min(y0, y1)}" width="${bw * 0.7}" height="${Math.abs(y1 - y0)}" fill="${b.c}" rx="2"><title>${b.t || ""}</title></rect>`; if (labs && (k % Math.ceil(bars.length / 12) === 0)) g += `<text x="${m.l + k * bw + bw / 2}" y="${H - m.b + 15}" text-anchor="middle">${labs(k)}</text>`; });
+  svg.innerHTML = g;
+}
+function renderV2() {
+  const t = PTYPES[labType], el = $("lab-v2");
+  if (labType === "portfolio") return renderPortfolio();
+  const v = v2in[labType], R0 = (x) => fmtR(x), lvl = fakePremium({ ...G.product, manualFactor: 1 }, 38, "Male");
+  const head = `<div class="v2-banner">🔭 <b>${t.name}</b> is a <b>${t.later ? "v2+" : "v2"}</b> preview. The demo engine sells level term only, so nothing here changes the game. <label style="float:right"><input type="checkbox" id="v2-shelf" ${shelfOn[labType] ? "checked" : ""}> Put on my shelf</label></div>`;
+  let ins = "", out = "", chart = "", note = "", extra = "";
+  if (labType === "dec") {
+    ins = sl("loan", "Home loan", 300000, 5000000, 50000, v.loan, R0) + sl("rate", "Bond rate", 0.08, 0.16, 0.0025, v.rate, (x) => pct(x, 2)) + sl("term", "Term", 5, 30, 1, v.term, (x) => `${x} yrs`);
+    const Gd = lvl.G * (v.loan / G.product.sa) * 0.58 * (v.term / 15) ** 0.3;
+    out = `<div class="premium"><small>Annual premium (age 38)</small><b>${R0(Gd)}</b><span class="note"> vs ${R0(lvl.G * v.loan / G.product.sa)} for level cover of the same amount</span></div>`;
+    note = "The sum assured follows the outstanding loan, so the bank is paid off if you die. Cheaper than level term because the cover shrinks just as mortality rises. Key risk: banks sell it with the loan, so commission and the bank's own rates squeeze your margin.";
+    chart = "Outstanding loan = sum assured";
+  } else if (labType === "funeral") {
+    ins = sl("sa", "Cover per main member", 5000, 100000, 5000, v.sa, R0) + sl("spouse", "Spouses", 0, 1, 1, v.spouse, (x) => x) + sl("kids", "Children", 0, 6, 1, v.kids, (x) => x) + sl("parents", "Parents / extended", 0, 4, 1, v.parents, (x) => x);
+    const pm = (v.sa / 1000) * (2.6 + 1.6 * v.spouse + 0.35 * v.kids + 4.2 * v.parents);
+    out = `<div class="premium"><small>Monthly premium</small><b>${R0(pm)}</b><span class="note"> · 6-month waiting period for natural deaths</span></div>`;
+    note = "South Africa's biggest life market by policy count. Small sums, monthly cash premiums, high lapses, and the extended family members (parents) are where the anti-selection hides. Expenses per policy matter more than mortality.";
+    chart = "Claims by member type (fake)";
+  } else if (labType === "endow") {
+    ins = sl("sa", "Sum assured (death or maturity)", 100000, 2000000, 50000, v.sa, R0) + sl("term", "Term", 5, 30, 1, v.term, (x) => `${x} yrs`);
+    const Ge = v.sa / (v.term * 0.86) * (1 - G.product.i * v.term * 0.03) + lvl.G * v.sa / G.product.sa * 0.3;
+    out = `<div class="premium"><small>Annual premium (age 38)</small><b>${R0(Ge)}</b><span class="note"> mostly savings, a little cover</span></div>`;
+    note = "Pays the sum assured at death or at maturity, so the reserve climbs all the way to the sum assured. Interest is now the big assumption, not mortality, and surrender values become a promise you must manage.";
+    chart = "Reserve per policy (rises to the sum assured)";
+  } else if (labType === "wl") {
+    ins = sl("sa", "Sum assured", 100000, 5000000, 50000, v.sa, R0);
+    const Gw = lvl.G * (v.sa / G.product.sa) * 2.9;
+    out = `<div class="premium"><small>Annual premium (age 38, payable for life)</small><b>${R0(Gw)}</b></div>`;
+    note = "Cover for life: every policy that stays in force becomes a claim. Pricing depends on lapse rates: if fewer people lapse than you assumed, you pay out more (lapse-supported pricing).";
+    chart = "Reserve per policy";
+  } else if (labType === "annuity") {
+    ins = sl("price", "Purchase price", 500000, 10000000, 100000, v.price, R0) + sl("age", "Age at purchase", 55, 80, 1, v.age, (x) => x) + sl("esc", "Yearly increase", 0, 0.08, 0.01, v.esc, (x) => pct(x, 0));
+    const inc = v.price / (13.5 - (v.age - 65) * 0.42) * (1 - v.esc * 4.2) / 12;
+    out = `<div class="premium"><small>Monthly income</small><b>${R0(inc)}</b><span class="note"> for life</span></div>`;
+    note = "The mirror image of term cover: here you lose money when people live LONGER. Selling annuities alongside term assurance is a natural hedge against a mortality-level surprise.";
+    chart = "Survivors out of 1 000 annuitants";
+  } else if (labType === "ul") {
+    ins = sl("prem", "Premium per month", 300, 10000, 100, v.prem, R0) + sl("alloc", "Allocation rate", 0.85, 1.02, 0.01, v.alloc, (x) => pct(x, 0)) + sl("bo", "Bid-offer spread", 0, 0.06, 0.005, v.bo, (x) => pct(x, 1)) + sl("amc", "Annual management charge", 0.0025, 0.03, 0.0025, v.amc, (x) => pct(x, 2)) + sl("growth", "Expected fund growth", 0.04, 0.14, 0.005, v.growth, (x) => pct(x, 1)) + sl("sa", "Minimum death benefit", 0, 1000000, 50000, v.sa, R0) + sl("term", "Term", 5, 30, 1, v.term, (x) => `${x} yrs`);
+    chart = "Unit fund per policy: 5–95% and median";
+    note = "The policyholder carries the investment risk in the unit fund. You live off the charges in the non-unit fund: allocation, bid-offer and the AMC, minus your expenses and the extra death cost when the minimum death benefit exceeds the fund.";
+  }
+  el.innerHTML = head + `<div class="grid2"><div class="card"><h3>${t.icon} ${t.name}: pricing card</h3>${ins}${out}<p class="note">${note}</p></div><div class="card"><h3>${chart}</h3><svg id="ch-v2" class="chart"></svg><div id="v2-extra"></div></div></div>` + (labType === "ul" ? `<div class="grid2"><div class="card"><h3>Non-unit fund cash flows per policy</h3><svg id="ch-nu" class="chart short"></svg><p class="note">Charges taken from the units minus expenses minus the cost of death benefits above the fund value. Red years are a strain (year 1: commission and set-up), green years pay it back. Hover a bar for the charges.</p></div><div class="card"><h3>Profit signature</h3><svg id="ch-ps" class="chart short"></svg><div id="ul-kpi"></div></div></div>` : "");
+  $$("[data-v2]").forEach((inp) => inp.addEventListener("input", () => { v[inp.dataset.v2] = +inp.value; renderV2(); }));
+  $("v2-shelf").addEventListener("change", (e) => { shelfOn[labType] = e.target.checked; renderShelf(); });
+  const ch = $("ch-v2");
+  if (labType === "dec") { const pts = []; for (let t2 = 0; t2 <= v.term; t2++) { const i = v.rate, n = v.term; pts.push([t2, v.loan * (1 - Math.pow(1 + i, t2 - n)) / (1 - Math.pow(1 + i, -n))]); } lineChart(ch, { series: [{ name: "Sum assured", color: css("--rivA"), width: 2.5, pts }, { name: "Level term", color: css("--muted"), dash: "4 3", pts: pts.map(([x]) => [x, v.loan]) }], yfmt: (x) => fmtR(x, 0), ymin: 0, xfmt: (x) => `t=${Math.round(x)}`, legend: true }); }
+  if (labType === "funeral") barChart(ch, [["Main member", 1, "--rivA"], ["Spouse", 0.8 * v.spouse, "--rivB"], ["Children", 0.15 * v.kids, "--amber"], ["Parents", 1.9 * v.parents, "--accent"]].map(([n, w, cl]) => ({ v: w * v.sa * 0.012, c: css(cl), t: n })), (x) => fmtR(x, 0), (k) => ["Main", "Spouse", "Kids", "Parents"][k]);
+  if (labType === "endow" || labType === "wl") { const n = labType === "endow" ? v.term : 62, pts = []; for (let t2 = 0; t2 <= n; t2++) pts.push([t2, labType === "endow" ? v.sa * Math.pow(t2 / n, 1.25) : v.sa * Math.pow(t2 / n, 1.6) * 0.92]); lineChart(ch, { series: [{ name: "Reserve", color: css("--rivA"), width: 2.5, pts }], yfmt: (x) => fmtR(x, 0), ymin: 0, xfmt: (x) => `t=${Math.round(x)}` }); }
+  if (labType === "annuity") { const pts = []; let l = 1000; for (let t2 = 0; t2 <= 40; t2++) { pts.push([v.age + t2, l]); l *= 1 - Math.min(1, 0.006 * Math.exp(0.1 * (v.age + t2 - 60))); } lineChart(ch, { series: [{ name: "Expected", color: css("--rivA"), width: 2.5, pts }, { name: "If mortality improves 2%/yr", color: css("--accent"), dash: "4 3", pts: pts.map(([x, y], k) => [x, Math.min(1000, y * Math.pow(1.02, k * 0.9))]) }], yfmt: (x) => Math.round(x), ymin: 0, xfmt: (x) => Math.round(x), legend: true }); }
+  if (labType === "ul") renderUL(v);
+}
+function renderUL(v) {
+  const rr = seeded(4242), n = v.term, P = v.prem * 12, paths = [];
+  for (let k = 0; k < 200; k++) { let f = 0; const p = [[0, 0]]; for (let t2 = 1; t2 <= n; t2++) { const g = v.growth + 0.15 * ((rr() + rr() + rr() - 1.5) * 1.4); f = (f + P * v.alloc * (1 - v.bo)) * (1 + g) * (1 - v.amc); p.push([t2, Math.max(0, f)]); } paths.push(p); }
+  const qt = (t2, pc) => { const a = paths.map((p) => p[t2][1]).sort((x, y) => x - y); return a[Math.floor(pc * (a.length - 1))]; };
+  const med = [], band = []; for (let t2 = 0; t2 <= n; t2++) { med.push([t2, qt(t2, 0.5)]); band.push([t2, qt(t2, 0.05), qt(t2, 0.95)]); }
+  lineChart($("ch-v2"), { series: [{ name: "Median fund", color: css("--you"), width: 2.5, pts: med, band }, { name: "Premiums paid", color: css("--muted"), dash: "4 3", pts: med.map(([t2]) => [t2, P * t2]) }, { name: "Min death benefit", color: css("--accent"), dash: "2 3", pts: med.map(([t2]) => [t2, v.sa]) }], yfmt: (x) => fmtR(x, 0), ymin: 0, xfmt: (x) => `t=${Math.round(x)}`, legend: true });
+  // deterministic non-unit fund on the expected growth path
+  let f = 0, inf = 1; const nu = [], chg = [], ps = []; let npv = 0;
+  for (let t2 = 1; t2 <= n; t2++) {
+    const allocCh = P * (1 - v.alloc), boCh = P * v.alloc * v.bo;
+    const fBefore = (f + P * v.alloc * (1 - v.bo)) * (1 + v.growth); const amcCh = fBefore * v.amc; f = fBefore - amcCh;
+    const q = 0.0012 * Math.exp(0.085 * (38 + t2 - 40));
+    const exp = (t2 === 1 ? 2500 + P * 0.6 * 0.5 : 450 * Math.pow(1.05, t2)) ;
+    const deathCost = q * Math.max(0, v.sa - f);
+    const cf = allocCh + boCh + amcCh - exp - deathCost;
+    chg.push(allocCh + boCh + amcCh); nu.push(cf);
+    const ip = inf * cf; ps.push(ip); npv += ip / Math.pow(1.12, t2); inf *= (1 - q) * (1 - (t2 < 4 ? 0.12 : 0.05));
+  }
+  barChart($("ch-nu"), nu.map((x, k) => ({ v: x, c: css(x < 0 ? "--accent" : "--ok"), t: `charges ${fmtR(chg[k])}, net ${fmtR(x)}` })), (x) => fmtR(x, 0), (k) => `t=${k + 1}`);
+  const svg = $("ch-nu"); const W = svg.clientWidth || 600, H = svg.clientHeight || 170;
+  lineChart($("ch-ps"), { series: [{ name: "Profit signature", color: css("--rivA"), width: 2.5, pts: ps.map((x, k) => [k + 1, x]) }], yfmt: (x) => fmtR(x, 0), xfmt: (x) => `t=${Math.round(x)}`, refY: 0, dots: true });
+  const pay = ps.reduce((a, x, k) => (a.done ? a : { s: a.s + x, k, done: a.s + x > 0 }), { s: 0, k: 0, done: false });
+  $("ul-kpi").innerHTML = `<div class="grid2"><div class="qt ${npv < 0 ? "bad" : "good"}"><small>NPV at 12% RDR</small><b>${fmtR(npv)}</b></div><div class="qt"><small>Year-1 strain</small><b>${fmtR(ps[0])}</b></div></div><p class="note">A big first-year strain (commission, set-up) paid back by charges later: the classic unit-linked profit signature. Raise the allocation rate above 100% and watch the strain grow.</p>`;
+  void W; void H;
+  $("v2-extra").innerHTML = `<p class="note">Median fund at maturity ${fmtR(qt(n, 0.5))} vs ${fmtR(P * n)} paid in. 5–95%: ${fmtR(qt(n, 0.05))} to ${fmtR(qt(n, 0.95))}. Reduction in yield from charges ≈ ${pct(v.amc + v.bo / n * 2 + (1 - v.alloc) / n * 2, 2)} a year.</p>`;
+}
+function renderPortfolio() {
+  const rr = seeded(777), base = Math.max(totalPols(), 3000), lvlG = fakePremium(G.product, 38, "Male").G;
+  const rows = Object.keys(shelfOn).filter((k) => shelfOn[k]).map((k) => {
+    const sc = { level: [1, lvlG, 0.06, 1], dec: [0.6, lvlG * 0.8, 0.07, 0.7], funeral: [3.5, 2400, 0.12, 0.25], endow: [0.25, 38000, 0.03, 1.6], wl: [0.15, lvlG * 2.9, 0.05, 2.2], ul: [0.3, 18000, 0.04, 0.6], annuity: [0.05, 2000000 / 14, 0.025, 3] }[k];
+    const pols = Math.round(base * sc[0] * (0.8 + 0.4 * rr())), prem = pols * sc[1];
+    return { k, pols, prem, margin: sc[2] * (0.7 + 0.6 * rr()), cap: prem * sc[3] * 0.3 };
+  });
+  const tot = rows.reduce((a, r) => a + r.prem, 0) || 1, cols = ["--you", "--rivA", "--rivB", "--amber", "--broker", "--accent", "--muted"];
+  const hasAnn = shelfOn.annuity, hasTerm = shelfOn.level || shelfOn.dec || shelfOn.funeral;
+  $("lab-v2").innerHTML = `<div class="v2-banner">📊 <b>Portfolio</b> is a <b>v2</b> preview: tick "Put on my shelf" on any product card to add it here. Fake numbers.</div>
+    <div class="card"><h3>Premium income by product</h3><div class="pf-bar">${rows.map((r, i) => `<div style="flex-grow:${r.prem};background:var(${cols[i % cols.length]})" title="${PTYPES[r.k].name}"></div>`).join("")}</div>
+    <div class="legend">${rows.map((r, i) => `<span><i style="background:var(${cols[i % cols.length]})"></i>${PTYPES[r.k].name} ${pct(r.prem / tot, 0)}</span>`).join("")}</div>
+    <div class="pt-wrap"><table class="fin"><tr><th>Product</th><th>Policies</th><th>Premium income</th><th>Profit margin</th><th>Capital used</th></tr>${rows.map((r) => `<tr><td>${PTYPES[r.k].icon} ${PTYPES[r.k].name}</td><td>${fmtN(r.pols)}</td><td>${fmtR(r.prem)}</td><td>${pct(r.margin, 1)}</td><td>${fmtR(r.cap)}</td></tr>`).join("")}</table></div>
+    <p class="note">${rows.length < 2 ? "Only level term on the shelf so far. Add products to see diversification." : hasAnn && hasTerm ? "✅ You sell both term cover and annuities: if mortality turns out lighter than expected, annuity losses are partly offset by term profits (a natural hedge), so your capital requirement is lower than the sum of the parts." : "Your products all lose money if people die sooner than expected. An annuity book would offset some of that mortality risk."}</p></div>`;
+}
+function goalSeek(kind) {
+  const p = G.product, mkt = G_rivalsAt({ ...p, age: 38, sex: "Male" }).sort((a, b) => a - b);
+  let target = null;
+  if (kind === "1") target = mkt[0] - 1; else if (kind === "2") target = mkt.length > 1 ? (mkt[0] + mkt[1]) / 2 : mkt[0] + 1; else if (kind === "avg") target = mkt.reduce((a, b) => a + b, 0) / mkt.length;
+  let lam;
+  if (kind === "be") lam = 0; else { let lo = -0.3, hi = 0.4; for (let k = 0; k < 40; k++) { const mid = (lo + hi) / 2; if (fakePremium({ ...p, lambda: mid, manualFactor: 1 }, 38, "Male").G < target) lo = mid; else hi = mid; } lam = (lo + hi) / 2; }
+  const ok = lam >= 0;
+  p.lambda = clamp(lam, 0, 0.3); p.manualOn = false; p.manualFactor = 1; $("p-l").value = p.lambda;
+  $("gs-out").innerHTML = ok ? `Done: λ = ${pct(lam, 1)} gets you ${kind === "be" ? "a zero margin" : kind === "avg" ? "the market average" : kind === "1" ? "the cheapest price" : "2nd place"} at ${fmtR(fakePremium(p, 38, "Male").G)} a year.` : `⚠️ You'd need λ = ${pct(lam, 1)}, a negative margin: on your basis you can't get there without losing money on every policy. Set to λ = 0.`;
+  renderLab();
+}
+function renderLevers(p) {
+  const fee = +$("lv-fee").value || 0, Gm = fakePremium(p, 38, "Male").G / 12, rate = Math.max(0, (Gm - fee) / (p.sa / 1000));
+  $("lv-table").innerHTML = `<tr><th>Sum assured</th><th>Monthly premium</th><th>Per R1 000</th></tr>` + [250000, 500000, 1000000, 3000000].map((sa) => { const pm = fee + rate * sa / 1000; return `<tr><td>${fmtR(sa)}</td><td>${fmtR(pm)}</td><td>R${(pm / (sa / 1000)).toFixed(2)}</td></tr>`; }).join("") + `<tr><td colspan="3" class="note">Rate R${rate.toFixed(3)} per R1 000 + R${fee} fee. The fee covers per-policy expenses, so small policies pay more per R1 000.</td></tr>`;
+  const b = +$("lv-broker").value, d = +$("lv-direct").value;
+  $("lv-broker-out").textContent = `${b > 0 ? "+" : ""}${b}%`; $("lv-direct-out").textContent = `−${d}%`;
+  const reach = clamp(p.c0 / 0.6, 0.05, 1);
+  $("lv-reach").innerHTML = `<small class="note">Broker reach from commission c₀ = ${pct(p.c0, 0)}</small><div class="reach"><i style="width:${reach * 100}%"></i></div><p class="note">Higher commission makes brokers push your product (more volume, wealthier clients) but costs margin. Direct is cheaper to sell but reaches a riskier, lower-income crowd.</p>`;
+}
+function renderGuessRival(p) {
+  const live = G.rivals.filter((r) => r.status !== "Ruined");
+  if (!$("gr-who").options.length || $("gr-who").options.length !== live.length) $("gr-who").innerHTML = live.map((r, k) => `<option value="${k}">${r.name}</option>`).join("");
+  const rv = live[+$("gr-who").value || 0]; if (!rv) return;
+  const gm = +$("gr-m").value, gl = +$("gr-l").value; $("gr-m-out").textContent = gm.toFixed(2); $("gr-l-out").textContent = pct(gl, 1);
+  const ages = [25, 30, 35, 40, 45, 50], nz = seeded(31 + rv.name.length);
+  const obs = ages.map((a) => [a, fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, sex: p.sex, m: rv.m, lambda: rv.lambda, tilt: rv.tilt }, a).G * (1 + 0.02 * (nz() - 0.5))]);
+  const fitA = []; for (let a = 22; a <= 52; a++) fitA.push([a, fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, sex: p.sex, m: gm, lambda: gl }, a).G]);
+  const err = Math.sqrt(obs.reduce((s2, [a, g]) => s2 + Math.pow(fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, sex: p.sex, m: gm, lambda: gl }, a).G / g - 1, 2), 0) / obs.length);
+  lineChart($("ch-gr"), { series: [{ name: `${rv.name} quotes`, color: rv.color, width: 0.01, pts: obs }, { name: "Your guess", color: css("--you"), width: 2, dash: "5 3", pts: fitA }], yfmt: (x) => fmtR(x, 0), xfmt: (x) => x, dots: true, legend: true });
+  $("gr-out").innerHTML = `<div class="qt ${err < 0.03 ? "good" : ""}"><small>Fit error</small><b>${pct(err, 1)}</b><span>${err < 0.03 ? "Close fit." : "Keep adjusting."} ${G.over ? `True: m = ${rv.m.toFixed(2)}, λ = ${pct(rv.lambda, 1)}` : "True values revealed when the game ends."}</span></div>`;
+}
+function renderLabSummary(p, r) {
+  const p38 = { ...p, age: 38, sex: "Male" }, G38 = fakePremium(p38).G;
+  const rank = rankOf(p38, G38), n = G.rivals.filter((x) => x.status !== "Ruined").length + 1;
+  const be = breakEvenM(p, fakePremium(p, 38, "Male").G), ae = experienceAE();
+  const box = (l, v, cls = "") => `<div class="${cls}"><small>${l}</small><b>${v}</b></div>`;
+  $("lab-sum").innerHTML = box("Premium (38, male)", `${fmtR(G38 / 12)}/m`) + box("Market rank", `${ord(rank)} of ${n}`, rank === 1 ? "good" : rank === n ? "bad" : "") +
+    box("Margin λ", pct(p.manualOn ? r.margin / r.G : p.lambda, 1), (p.manualOn ? r.margin / r.G : p.lambda) < 0.02 ? "bad" : "") +
+    box("Break-even m", be.toFixed(2), ae && be < ae.ae ? "bad" : "good");
+}
+function showLabStep(st) {
+  labStep = st; labType = "level";
+  $$("#lab-steps button").forEach((b) => b.classList.toggle("on", b.dataset.step === st));
+  $$(".lab-step").forEach((d) => d.classList.toggle("hidden", d.dataset.step !== st));
+  renderLab();
 }
 
 // ---------- Actuarial Workbench (fake numbers shaped like the real thing) ----------
@@ -1476,6 +1650,14 @@ function wire() {
     G.cirFit = { a: CIR_TRUE.a * (1 + e * (rr() - 0.5) * 2), theta: CIR_TRUE.theta * (1 + e * 0.3 * (rr() - 0.5) * 2), sigma: CIR_TRUE.sigma * (1 + e * 0.5 * (rr() - 0.5) * 2) };
     renderForecast();
   });
+  $$("[data-gs]").forEach((b) => b.addEventListener("click", () => goalSeek(b.dataset.gs)));
+  for (const id of ["lv-fee", "lv-broker", "lv-direct"]) $(id).addEventListener("input", () => renderLevers(G.product));
+  for (const id of ["gr-who", "gr-m", "gr-l"]) $(id).addEventListener("input", () => renderGuessRival(G.product));
+  // keep the lab summary bar just under whatever is sticky above it
+  const stick = () => { const b = $("lab-sum"); if (!b) return; const els = [".fake-banner", ".topbar", ".ticker"].map((q) => document.querySelector(q)).filter((e) => e && getComputedStyle(e).position === "sticky"); b.style.top = Math.max(0, ...els.map((e) => e.offsetHeight + parseFloat(getComputedStyle(e).top || 0))) + "px"; };
+  addEventListener("resize", stick); setTimeout(stick, 50);
+  $$("#lab-steps button").forEach((b) => b.addEventListener("click", () => showLabStep(b.dataset.step)));
+  $$("[data-goto]").forEach((b) => b.addEventListener("click", () => { showLabStep(b.dataset.goto); $("lab-steps").scrollIntoView({ behavior: "smooth" }); }));
   $$("[data-ev]").forEach((b) => b.addEventListener("click", () => {
     trigger(b.dataset.ev); b.textContent = "Triggered: see News and play on"; b.disabled = true;
     setTimeout(() => { b.textContent = "Trigger now"; b.disabled = false; }, 2500);

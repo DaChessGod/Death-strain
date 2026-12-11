@@ -119,6 +119,17 @@
       <div class="pane hidden" data-pane="lab">
         <h2>Actuarial Workbench <small>Product lab · level term assurance</small>
           <label class="analyst-toggle"><input type="checkbox" id="analyst"> Analyst mode: show the working</label></h2>
+        <div class="shelf" id="shelf"></div>
+        <div id="lab-v2" class="hidden"></div>
+        <nav class="lab-steps" id="lab-steps">
+          <button data-step="design" class="on"><i>1</i> Design</button>
+          <button data-step="price"><i>2</i> Price</button>
+          <button data-step="risk"><i>3</i> Risk</button>
+          <button data-step="profit"><i>4</i> Profit</button>
+        </nav>
+        <div class="lab-sum" id="lab-sum"></div>
+        <div class="lab-step" data-step="design">
+        <p class="note">Choose the product and the basis you believe in. The bar above updates as you go.</p>
         <div class="grid2">
           <div class="card">
             <h3>Product</h3>
@@ -151,7 +162,10 @@
             <p class="note warn">Fake premium curve. The real one comes from the equivalence principle in Devon's engine.</p>
           </div>
         </div>
-
+        <p class="step-next"><button class="ghost" data-goto="price">Next: set your price →</button></p>
+        </div>
+        <div class="lab-step hidden" data-step="price">
+        <p class="note">Use the equivalence price, or type your own and see what margin it implies.</p>
         <div class="grid2">
           <div class="card">
             <h3>Pricing desk</h3>
@@ -162,6 +176,38 @@
             <table class="fin" id="pd-sugg"></table>
           </div>
           <div class="card">
+            <h3>Your price vs the market</h3>
+            <div class="pt-wrap"><table class="ratecard" id="wb-rc"></table></div>
+            <div class="legend"><span><i style="background:var(--ok)"></i>you're cheapest</span><span><i style="background:var(--amber)"></i>middle</span><span><i style="background:var(--accent)"></i>dearest</span></div>
+            <p class="note">Rate card <small id="wb-rc-sub"></small>: monthly premium per policy. You'll win the green cells, so the people in them become your book.</p>
+          </div>
+        </div>
+        <div class="card">
+            <h3>Who buys this? <small>at your current price</small></h3>
+            <div id="wb-who"></div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <h3>Goal seek <small class="tag">preview</small></h3>
+            <p class="note">Tell the desk what you want and it finds the margin λ that gets you there (age 38 male).</p>
+            <p class="gs-btns"><button class="ghost small" data-gs="1">Cheapest</button> <button class="ghost small" data-gs="2">2nd cheapest</button> <button class="ghost small" data-gs="avg">Match market average</button> <button class="ghost small" data-gs="be">Break even (λ = 0)</button></p>
+            <div id="gs-out" class="note"></div>
+          </div>
+          <div class="card">
+            <h3>Price structure and channels <small class="tag">preview</small></h3>
+            <label class="row">Policy fee <span>R <input id="lv-fee" type="number" step="5" value="45" style="width:5rem"> / month</span></label>
+            <table class="fin" id="lv-table"></table>
+            <label class="row">Broker price loading <span><input type="range" id="lv-broker" min="-10" max="20" value="5"> <b id="lv-broker-out"></b></span></label>
+            <label class="row">Direct price discount <span><input type="range" id="lv-direct" min="0" max="25" value="8"> <b id="lv-direct-out"></b></span></label>
+            <div id="lv-reach"></div>
+          </div>
+        </div>
+        <p class="step-next"><button class="ghost" data-goto="risk">Next: check the risk →</button></p>
+        </div>
+        <div class="lab-step hidden" data-step="risk">
+        <p class="note">How wrong could your basis be, and what happens to you if it is?</p>
+        <div class="grid2">
+          <div class="card">
             <h3>How sure are you of your basis?</h3>
             <p class="note">Your A/E is an estimate with an interval. Price at the bottom of it and you may be underpriced; at the top and you may be uncompetitive.</p>
             <div id="pd-ae"></div>
@@ -169,38 +215,22 @@
             <svg id="ch-ppr" class="chart short"></svg>
             <p class="note">Process risk (random deaths) shrinks as your book grows; parameter risk (not knowing the true mortality level) doesn't. Past the crossover, more policies won't save you: only better data will.</p>
           </div>
-        </div>
-
-        <div class="grid2">
           <div class="card">
-            <h3>Who buys this? <small>at your current price</small></h3>
-            <div id="wb-who"></div>
-          </div>
-          <div class="card">
-            <h3>Rate card <small id="wb-rc-sub"></small></h3>
-            <div class="pt-wrap"><table class="ratecard" id="wb-rc"></table></div>
-            <div class="legend"><span><i style="background:var(--ok)"></i>you're cheapest</span><span><i style="background:var(--amber)"></i>middle</span><span><i style="background:var(--accent)"></i>dearest</span></div>
-            <p class="note">Monthly premium per policy. You'll win the green cells, so the people in them become your book: check they're not the ones your basis underprices.</p>
+            <h3>Reserve and death strain <small id="wb-rv-sub"></small></h3>
+          <div><div><svg id="ch-resv" class="chart short"></svg><p class="note">Net premium reserve ₜV per policy. Level premiums overpay for the early years and underpay later, so a reserve builds up, then runs off to zero at expiry: the term-assurance hump.</p></div>
+          <div><svg id="ch-dsar" class="chart short"></svg><p class="note">Death strain at risk S − ₜV: what one death costs you over and above the reserve. For term cover it stays close to the full sum assured.</p></div></div>
           </div>
         </div>
         <div class="card">
-          <h3>Reserve and death strain over the term <small id="wb-rv-sub"></small></h3>
-          <div class="grid2"><div><svg id="ch-resv" class="chart short"></svg><p class="note">Net premium reserve ₜV per policy. Level premiums overpay for the early years and underpay later, so a reserve builds up, then runs off to zero at expiry: the term-assurance hump.</p></div>
-          <div><svg id="ch-dsar" class="chart short"></svg><p class="note">Death strain at risk S − ₜV: what one death costs you over and above the reserve. For term cover it stays close to the full sum assured.</p></div></div>
+          <h3>Guess a rival's basis <small class="tag">preview</small></h3>
+          <div class="grid2"><div>
+            <label class="row">Rival <span><select id="gr-who"></select></span></label>
+            <label class="row">Their basis multiplier m <span><input type="range" id="gr-m" min="0.6" max="1.8" step="0.01" value="1"> <b id="gr-m-out"></b></span></label>
+            <label class="row">Their margin λ <span><input type="range" id="gr-l" min="0" max="0.2" step="0.005" value="0.08"> <b id="gr-l-out"></b></span></label>
+            <div id="gr-out"></div>
+          </div><div><svg id="ch-gr" class="chart short"></svg></div></div>
+          <p class="note">Dots are the rival's published rates (what a broker would show you). Fit their curve to infer what they believe about mortality. If they price well below your basis, either they know something or they'll be ruined.</p>
         </div>
-
-        <div class="grid2">
-          <div class="card">
-            <h3>Present values at issue <small id="wb-pv-sub"></small></h3>
-            <div id="wb-pv"></div>
-            <p class="note">Equivalence principle: at the gross premium, PV of premiums = PV of benefits + expenses + commission + margin. The two bars must be the same length.</p>
-          </div>
-          <div class="card">
-            <h3>Gross premium derivation</h3>
-            <ol class="deriv" id="wb-deriv"></ol>
-          </div>
-        </div>
-
         <div class="card">
           <h3>Sensitivity: what if your assumptions are wrong?</h3>
           <div class="grid3 sens-sliders">
@@ -214,13 +244,28 @@
           </div>
           <p class="note">“Reprice” = you believe the new assumption and change your price. “Keep price” = reality moved but your price didn't, so it eats your margin.</p>
         </div>
-
+        <p class="step-next"><button class="ghost" data-goto="profit">Next: profit test →</button></p>
+        </div>
+        <div class="lab-step hidden" data-step="profit">
+        <p class="note">Does each policy you sell actually make money for shareholders?</p>
         <div class="card">
           <h3>Profit test <small class="tag">v3 preview</small> <small>per policy sold, by policy year</small></h3>
           <label class="row" style="max-width:420px">Risk discount rate <span><input type="range" id="pt-rdr" min="0.08" max="0.2" step="0.005" value="0.12"> <b id="pt-rdr-out"></b></span></label>
           <div class="pt-kpis" id="pt-kpis"></div>
           <div class="pt-wrap"><table class="fin pt" id="pt-table"></table></div>
           <p class="note">Cash flows per policy in force at the start of each year, then weighted by the chance the policy is still in force (survival and persistency) and discounted at the risk discount rate. In the brief, profit testing and gross premium reserves are planned for v3.</p>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <h3>Present values at issue <small id="wb-pv-sub"></small></h3>
+            <div id="wb-pv"></div>
+            <p class="note">Equivalence principle: at the gross premium, PV of premiums = PV of benefits + expenses + commission + margin. The two bars must be the same length.</p>
+          </div>
+          <div class="card">
+            <h3>Gross premium derivation</h3>
+            <ol class="deriv" id="wb-deriv"></ol>
+          </div>
+        </div>
         </div>
         <p class="note warn">Workbench numbers in this mockup are fake: placeholder curves shaped like the real thing. In the real game every figure, and every “working” line in analyst mode, comes from the same engine that runs the game, so the maths view and the game can never disagree.</p>
       </div>

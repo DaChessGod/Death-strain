@@ -157,3 +157,47 @@ table.ratecard th { text-align: center; }
 
 ul.checks { list-style: none; padding: 0; font-size: .88rem; } ul.checks li { padding: .15rem 0; }
 .verdict-ok { color: var(--ok); font-weight: 600; } .verdict-bad { color: var(--accent); font-weight: 600; }
+
+/* product lab steps (Claude-written) */
+.lab-steps { display: flex; gap: .4rem; margin: .4rem 0 .6rem; overflow-x: auto; }
+.lab-steps button { flex: 1; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 999px; padding: .45rem .8rem; font-weight: 600; white-space: nowrap; }
+.lab-steps button i { font-style: normal; display: inline-grid; place-items: center; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--line); font-size: .75rem; margin-right: .25rem; }
+.lab-steps button.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.lab-steps button.on i { background: var(--accent); color: #fff; }
+.lab-sum { position: sticky; top: 7.9rem; z-index: 5; display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; background: var(--bg); padding: .5rem 0; margin-bottom: .6rem; border-bottom: 1px solid var(--line); }
+.lab-sum div { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .6rem; }
+.lab-sum small { display: block; color: var(--muted); font-size: .7rem; text-transform: uppercase; letter-spacing: .03em; }
+.lab-sum b { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.lab-sum .good b { color: var(--ok); } .lab-sum .bad b { color: var(--accent); }
+.step-next { text-align: right; margin: .5rem 0 1rem; }
+@media (max-width: 820px) {
+  .tabs { flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .tabs button { flex: 0 0 auto; white-space: nowrap; }
+  .tabs hr, .tabs .side-extra { display: none; }
+  .lab-sum { top: 1.55rem; grid-template-columns: 1fr 1fr; gap: .35rem; }
+  .lab-sum b { font-size: .95rem; }
+  .lab-steps button { padding: .4rem .5rem; font-size: .85rem; }
+  .analyst-toggle { float: none; display: block; margin-top: .3rem; }
+  .card { padding: .8rem; }
+  label.row { flex-wrap: wrap; }
+}
+
+/* product shelf, v2 products (Claude-written) */
+.shelf { display: flex; gap: .45rem; overflow-x: auto; padding: .2rem 0 .5rem; }
+.shelf button { flex: 0 0 auto; text-align: left; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: .4rem .7rem; font-size: .85rem; line-height: 1.25; }
+.shelf button small { display: block; color: var(--muted); font-size: .7rem; }
+.shelf button.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.shelf button em { font-style: normal; font-size: .65rem; background: var(--amber); color: #fff; border-radius: 4px; padding: 0 .3rem; margin-left: .3rem; }
+.shelf button em.live { background: var(--ok); }
+.gs-btns { display: flex; flex-wrap: wrap; gap: .4rem; }
+.v2-banner { background: var(--card); border: 1px dashed var(--amber); border-radius: 8px; padding: .5rem .8rem; font-size: .85rem; margin-bottom: .8rem; }
+.reach { height: .7rem; background: var(--line); border-radius: 99px; overflow: hidden; margin: .3rem 0 .2rem; } .reach i { display: block; height: 100%; background: var(--broker); }
+.pf-bar { display: flex; height: 1.4rem; border-radius: 6px; overflow: hidden; margin: .4rem 0; } .pf-bar div { min-width: 2px; }
+@media (max-width: 820px) {
+  .fake-banner { font-size: .62rem; padding: .2rem .4rem; }
+  .lab-sum { grid-template-columns: repeat(4, 1fr); gap: .25rem; padding: .3rem 0; }
+  .lab-sum div { padding: .2rem .35rem; }
+  .lab-sum small { font-size: .55rem; letter-spacing: 0; }
+  .lab-sum b { font-size: .8rem; }
+  .shelf button { font-size: .78rem; padding: .3rem .5rem; }
+}
