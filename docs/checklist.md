@@ -167,7 +167,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · **Actuarial Workbench** (the product lab): basis picker, term, expenses, commission (capped), margin; live premium bar
 - [ ] C · Workbench: PV of benefits, premiums and expenses, and the gross premium derivation with the user's numbers
 - [ ] C · Workbench: profit test table (cash flows per policy year, profit signature, NPV at the RDR, margin)
-- [ ] C · Workbench: formula vs manual pricing toggle; suggested premiums side by side (equivalence, 95% portfolio percentile, optional profit target) with "use this"; process-vs-parameter risk note
+- [ ] C · Workbench: formula vs manual pricing toggle; suggested premiums side by side (equivalence, 95% portfolio percentile, optional profit target; market premium from week 4) with "use this"; process-vs-parameter risk note
 - [ ] C · Year-end report screen (against the mock): in force, cash flows, reserves, death strain, A/E
 - [ ] C · Balance sheet panel: assets, reserves, SCR, free assets, status
 - [ ] C · "Next quarter" and "Next year" buttons; quarter/year counter; quarterly report pop-up, full report every Q4 (layout in `web/mockup/`)
@@ -195,6 +195,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Naive bot ($m = 1$, SA85-90 light, 10% margin)
 - [ ] D · Credibility bot (limited-fluctuation update)
 - [ ] D · Test: bots read only their own `Report`
+- [ ] D · Market premium (spec §4.3.1): mean and median of rivals' published rates by sex, entry age and term, from the last `Report`; tests: equals a hand average for 3 rivals, excludes the player and ruined insurers, "no market yet" when there are none
 - [ ] D · Configurable number of rivals: config lists each insurer and its strategy (e.g. you + 2 to 6 bots); every one uses the same `Insurer` state and `step`
 - [ ] D · Test: a game with 6 bots runs, and a bot's decisions are identical whether it's the only rival or one of six (given the same reports)
 
