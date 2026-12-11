@@ -230,6 +230,12 @@ Planned, not parked. Details in `ideas.md`. To keep the door open, `State` reser
 - **Scandal:** an insurer's brand $B_j$ drops for a few quarters (the logit demand already has $B_j$).
 - **Also v1.1:** an investment portfolio whose returns come from the CIR rate, and stress tests and scenarios on the capital screen.
 
+### 6.6 Competitors: any number, same rules
+
+Every rival has the same `Insurer` state and goes through the same `step` as you; a bot is just a function from its own reports to a `Decisions` object. So the number of competitors is a config value (you + 2 to 6 bots in the demo, strategies chosen per bot). The demo ships naive and credibility bots; overreactor is stretch; fortress and volume chaser are v2.
+
+**Reinforcement-learning bot (after the demo).** It observes its own A/E, market share and capital each quarter, picks a premium change and channel mix, and is rewarded on profit and survival. Train natively over seeded batch runs in `research/`, then ship the learned policy as a small table or weights file that runs in Pyodide. Research angle: does a learned pricer beat the credibility rule under anti-selection? It's Devon's code (bots and research).
+
 ### 6.5 Show the maths: the Actuarial Workbench (demo)
 
 Death Strain is a simulator, an actuarial engine and an analytics dashboard at once. The maths is the selling point, so it's on show, not hidden. Only the *true* mortality stays hidden, because inferring it is the actuarial problem.

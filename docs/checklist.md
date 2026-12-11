@@ -166,6 +166,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Naive bot ($m = 1$, SA85-90 light, 10% margin)
 - [ ] D · Credibility bot (limited-fluctuation update)
 - [ ] D · Test: bots read only their own `Report`
+- [ ] D · Configurable number of rivals: config lists each insurer and its strategy (e.g. you + 2 to 6 bots); every one uses the same `Insurer` state and `step`
+- [ ] D · Test: a game with 6 bots runs, and a bot's decisions are identical whether it's the only rival or one of six (given the same reports)
 
 **Custom start**
 - [ ] D · Inherited book: `new_game` lets a naive bot run your company for $k$ warm-up years, then hands it over
@@ -183,7 +185,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · A/E band chart over time; credibility meter
 - [ ] C · Live dot grid (insurer colours, deaths, new sales)
 - [ ] C · Workbench sensitivity panel: nudge mortality, interest or expenses and see premium, profit margin and market rank (against the bots' current prices) move
-- [ ] C · Start screen: presets, starting capital, fixed overhead, horizon slider (20–40 years), time step
+- [ ] C · Start screen: presets, starting capital, fixed overhead, horizon slider (20–40 years), time step, number of rivals and their strategies
 
 **Friday demo:** the full game playable in the browser, ugly but correct.
 
@@ -245,4 +247,9 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Investment portfolio: asset mix (cash, bonds) whose returns come from the CIR rate; duration mismatch shows up in the results
 - [ ] D · Stress tests and scenarios on the capital screen: mortality +x%, rate shock, mass lapse; SCR and free assets before and after
 - [ ] C · Stress-test panel and scenario picker on the capital screen
+- [ ] D · **Reinforcement-learning bot** (after the demo): observes its own A/E, market share and capital; acts on premium change and channel mix; rewarded on profit and survival
+- [ ] D · Train natively over thousands of seeded batch runs (`research/`); start with tabular Q-learning in numpy, move to a small network only if needed
+- [ ] D · Ship the learned policy as a small table or weights file that runs in Pyodide with numpy only; `bots.py` loads it like any other strategy
+- [ ] D · Research run: does the learned pricer beat the credibility rule under anti-selection?
+- [ ] C · Bot picker shows the RL bot; "how this bot was trained" page
 - [ ] C · Rate chart with mean-reversion strength (half-life $\ln 2 / a$); event news ticker; event log in the report
