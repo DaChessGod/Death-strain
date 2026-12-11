@@ -22,7 +22,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [x] C · Repo scaffold, Pages deploy, smoke test
 - [x] C · Mortality CSVs from SOA and UN (AM92, AF92, SA85-90 light/heavy/combined, WPP 2024 SA)
 - [x] C · Pyodide benchmark page live; numbers recorded (500k = 158 ms/step)
-- [ ] D · Answer the open questions in `game-loop.md` §6 (turn length, starting position, events)
+- [x] D · Answer the open questions (turn length, starting position, events): see `game-loop.md` §6
 
 **Data plumbing**
 - [ ] C · Table loader outside `engine/`: CSVs → numpy arrays, same code for tests and the browser worker
@@ -33,8 +33,11 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · $A^1_{x:\overline{n}|}$ and $\ddot a_{x:\overline{n}|}$ for all entry ages at once
 - [ ] D · Net premium $P = S A^1 / \ddot a$
 - [ ] D · Basis multiplier: $q^b = \min(1, m\, q^{\text{tab}})$
+- [ ] D · Fractional ages: ${}_hq_{x+u}$ for a time step $h$ under UDD and under constant force (pick one as the basis assumption, log it)
+- [ ] D · $\ddot a^{(4)}_{x:\overline{n}|}$ and the quarterly-premium net premium
 - [ ] D · Tests: AM92 at 4% matches *Formulae and Tables* ($\ddot a_{[x]}$, $A_{[x]}$ at a few ages)
 - [ ] D · Tests: edge cases ($n = 1$, $m = 0$, $q = 1$ at the end of the table)
+- [ ] D · Tests: four quarterly steps multiply back to the annual $p_x$; $\ddot a^{(4)} \approx \ddot a - \tfrac{3}{8}(1 - v^n\,{}_np_x)$
 - [ ] D · Plot AM92 vs SA85-90 light/heavy vs UN SA on one log chart
 - [ ] D+C · Review of `tables.py`; merge to main
 
@@ -49,7 +52,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → CSV, with source note in `sources.md`
 
 **`state.py`** (the "stats" object; do this first so every module knows where its data lives)
-- [ ] D · `GameConfig` dataclass: province, $N$, every assumption parameter with its `A-` ID, tables as arrays
+- [ ] D · `GameConfig` dataclass: province, $N$, time step `dt` (1 or ¼ year), horizon in years, start conditions, every assumption parameter with its `A-` ID, tables as arrays
+- [ ] D · Ages and policy durations stored in quarters (`uint16`), so both time steps share one representation
 - [ ] D · `People` arrays with compact dtypes (`game-loop.md` §2.2)
 - [ ] D · `Insurer`, `Decisions`, `Report`, `DebugReport`, `State` dataclasses
 - [ ] D · Seed handling: `SeedSequence` streams per (year, stream); fix `spec.md` §13 signature
@@ -72,7 +76,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Income and smoker multipliers, normalised to average 1
 - [ ] D · Province multiplier by bisection on $\mathring e_0$
 - [ ] D · Channel selection factor $M_{\text{sel}}(c, d)$
-- [ ] D · Death draws from the deaths stream
+- [ ] D · Death draws from the deaths stream, with $q$ over one step: $1 - e^{-\mu\, dt}$
 - [ ] D · Tests: $e_0$ calibration within 0.1 years; mean deaths ≈ $\sum q$ across seeds
 
 **`experience.py`**
@@ -99,34 +103,35 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 
 **`products.py`**
 - [ ] D · Read the commission Annexure (GN 1015, 2018) and log the cap as `A-COM-01`
-- [ ] D · Gross premium formula with $I, e, f, c_0, c_r, \lambda$; price list $G[\text{sex}, \text{entry age}]$
+- [ ] D · Gross premium formula with $I, e, f, c_0, c_r, \lambda$, annual or quarterly premiums; price list $G[\text{sex}, \text{entry age}]$
 - [ ] D · Validate `Decisions` (cap, term, ages)
 - [ ] D · Premium breakdown (claims, commission, expenses, margin) for the UI bar
 - [ ] D · Tests: $G$ reduces to $P$ when expenses, commission and margin are 0; R cross-check of a few premiums
 
 **`valuation.py`**
-- [ ] D · Net premium reserve ${}_tV$ for every in-force policy (vectorised)
+- [ ] D · Net premium reserve ${}_tV$ for every in-force policy at any quarter (vectorised)
 - [ ] D · DSAR, EDS, ADS, mortality profit by channel
 - [ ] D · Decide: revalue old policies when $m$ changes? (`game-loop.md` §5)
-- [ ] D · Tests: ${}_0V = 0$, ${}_nV = 0$, recursion at every duration, prospective = retrospective, profit = EDS − ADS
+- [ ] D · Tests: ${}_0V = 0$, ${}_nV = 0$, recursion at every quarter and every year, prospective = retrospective, profit = EDS − ADS; `dt = 1` reproduces the annual results
 
 **`capital.py`**
-- [ ] D · Cash flows: premiums, commission, expenses, interest, claims
+- [ ] D · Cash flows per step: premiums, commission, per-policy expenses, **fixed overhead**, interest $(1+i)^{dt}$, claims
 - [ ] D · SCR proxy, free assets, status (active / supervision / ruined)
 - [ ] D · Starting capital default (calibrate later in play-testing)
 - [ ] D · Tests: asset roll-forward by hand for a 3-policy toy book
 
 **`sim.py`** (single insurer)
 - [ ] D · `new_game(config, seed)` (`game-loop.md` §3)
-- [ ] D · `step` in the order of `game-loop.md` §4, with new business stubbed (fixed number of buyers)
-- [ ] D · 20-year run to completion or ruin
+- [ ] D · `step` in the order of `game-loop.md` §4 (one step = `dt` years), with new business stubbed (fixed number of buyers)
+- [ ] D · Lapse, shopping and interest rates scaled to the step: $1-(1-w)^{dt}$ etc.
+- [ ] D · Full run over the configured horizon (default 20 years = 80 quarters) to completion or ruin
 - [ ] D · Tests: determinism (same seed + decisions → identical reports); reports contain no hidden fields
 
 **Front end (Claude)**
 - [ ] C · Product lab: basis picker, term, expenses, commission (capped), margin; live premium bar
 - [ ] C · Year-end report screen (against the mock): in force, cash flows, reserves, death strain, A/E
 - [ ] C · Balance sheet panel: assets, reserves, SCR, free assets, status
-- [ ] C · "Next year" button and year counter
+- [ ] C · "Next quarter" and "Next year" buttons; quarter/year counter; quarterly mini-report, full report every Q4
 
 **Friday demo:** one insurer survives (or doesn't) for 20 years natively.
 
@@ -150,6 +155,11 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Credibility bot (limited-fluctuation update)
 - [ ] D · Test: bots read only their own `Report`
 
+**Custom start**
+- [ ] D · Inherited book: `new_game` lets a naive bot run your company for $k$ warm-up years, then hands it over
+- [ ] D · Start presets in config: start-up (capital, no book), mid-size, big incumbent
+- [ ] D · Test: same seed + preset gives the same starting book
+
 **`sim.py`** (multi-insurer)
 - [ ] D · Replace the stub with `market.py`; you + 2 bots in one step
 - [ ] D · **Validation check:** broker book A/E lands between SA85-90 light and heavy (if not, fix income multipliers before anything else)
@@ -160,6 +170,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Market screen: shares by insurer and channel
 - [ ] C · A/E band chart over time; credibility meter
 - [ ] C · Live dot grid (insurer colours, deaths, new sales)
+- [ ] C · Start screen: presets, starting capital, fixed overhead, horizon slider (20–40 years), time step
 
 **Friday demo:** the full game playable in the browser, ugly but correct.
 
@@ -202,3 +213,17 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Post-mortem screen on ruin
 - [ ] D · Exam mode questions (Devon writes them); C builds the screen
 - [ ] D+C · Native vs Pyodide determinism test
+- [ ] D · Economies-of-scale study: same strategy from each start preset, many seeds (native batch)
+
+---
+
+## After the demo · *Interest rates and events* (v1.1, details in `ideas.md`)
+
+- [ ] D · `rates.py`: short-rate model (CIR recommended over Vasicek, since it can't go negative); calibrate to public SA rates
+- [ ] D · Rates drive asset returns; optional market-consistent valuation rate
+- [ ] D · `events.py`: event stream with a log; each event is a shock to one hook in the state
+- [ ] D · War / crisis: jump in the short rate, then mean reversion pulls it back
+- [ ] D · Heatwave: temporary mortality multiplier for some ages, sexes or income bands
+- [ ] D · Scandal at an insurer: brand $B_j$ drops for a few quarters (fewer sales, more lapses)
+- [ ] D · Tests: rate mean and variance match the model's formulas across seeds; event-off runs identical to v1
+- [ ] C · Rate chart with mean-reversion strength (half-life $\ln 2 / a$); event news ticker; event log in the report
