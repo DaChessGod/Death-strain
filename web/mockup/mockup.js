@@ -96,6 +96,7 @@ function newGame(cfg) {
     shareHist: [],
     rate: 0.075, rateHist: [], brand: 0, scandalQ: 0, heatQ: 0,
     news: [], appliedM: null,
+    defRes: 0, bookM: 1, cumExpLight: 0, downgradeQ: 0, wasSup: false, ownership: 1, raised: 0,
   };
   initDots();
   // Inherited book: a naive manager runs the company for `warmup` years before you take over.
@@ -116,7 +117,7 @@ function newGame(cfg) {
 function zeroExp() { return { A: 0, E: 0, Aamt: 0, Eamt: 0 }; }
 const totalPols = () => G.pols.broker + G.pols.direct;
 const reservePer = () => fakePremium(G.product, 38, "Male").G * 0.32 * clamp(G.avgDur / 6, 0.1, 1) * (G.product.term / 15);
-const reservesTotal = () => totalPols() * reservePer();
+const reservesTotal = () => totalPols() * reservePer() + (G.defRes || 0);
 
 // ---------- one turn of fake simulation (h = 0.25 for a quarter, 1 for a year) ----------
 function step(h, warm = false) {
@@ -133,7 +134,8 @@ function step(h, warm = false) {
   G.rate = Math.max(0.005, G.rate + a * (theta - G.rate) * h + 0.035 * Math.sqrt(G.rate) * Math.sqrt(h) * randn() * 0.4);
   const heat = G.heatQ > 0 ? 1 + 0.6 * Math.min(1, 0.25 / h) * Math.min(1, h / 0.25) : 1;
   if (G.heatQ > 0) G.heatQ = Math.max(0, G.heatQ - h / 0.25);
-  const brand = G.scandalQ > 0 ? -1.1 : 0;
+  const brand = (G.scandalQ > 0 ? -1.1 : 0) + (G.downgradeQ > 0 ? -0.6 : 0);
+  if (G.downgradeQ > 0) G.downgradeQ = Math.max(0, G.downgradeQ - h / 0.25);
   if (G.scandalQ > 0) G.scandalQ = Math.max(0, G.scandalQ - h / 0.25);
 
   // market: who buys from whom (toy logit-looking share, not the spec's demand model)
@@ -156,6 +158,7 @@ function step(h, warm = false) {
   const blend = (old, oldN, add, addN) => (old * oldN + add * addN) / Math.max(oldN + addN, 1);
   G.truthBook.broker = blend(G.truthBook.broker, G.pols.broker, TRUTH.broker * (1 + anti * cheap * 0.5), nbB);
   G.truthBook.direct = blend(G.truthBook.direct, G.pols.direct, TRUTH.direct * (1 + anti * cheap * 0.5), nbD);
+  G.bookM = blend(G.bookM, totalPols(), BASIS[p.basis].f * p.m, nbB + nbD); // level the in-force book was priced at
 
   const V0 = reservesTotal();
   let A = { broker: 0, direct: 0 }, E = { broker: 0, direct: 0 }, Aamt = {}, Eamt = {}, lapses = {}, expiries = {};
@@ -164,6 +167,7 @@ function step(h, warm = false) {
     const n = G.pols[c];
     E[c] = n * BASE_Q * BASIS[p.basis].f * p.m * h;
     A[c] = noisyCount(n * BASE_Q * G.truthBook[c] * heat * h);
+    G.cumExpLight += n * BASE_Q * h;
     const avgS = p.sa * (c === "broker" ? 1.15 : 0.85);
     Eamt[c] = E[c] * avgS;
     Aamt[c] = A[c] * avgS * wobble(0.5 / Math.sqrt(Math.max(A[c], 1)));
@@ -229,7 +233,17 @@ function step(h, warm = false) {
   G.rateHist.push([G.history.length + (G.q - 1) / 4, G.rate]);
 }
 
-const scrNow = () => 2.576 * Math.sqrt(Math.max(totalPols() * BASE_Q * 1.2, 1)) * G.product.sa * 1.05 + totalPols() * 40;
+// Fake SCR proxy with four parts, all toy formulas ("Not SAM: a teaching proxy")
+function scrParts() {
+  const n = totalPols(), sa = G.product.sa, Gp = fakePremium(G.product, 38, "Male").G;
+  const mort = 2.576 * Math.sqrt(Math.max(n * BASE_Q * 1.2, 1)) * sa * 1.05;
+  const cat = n * 0.0015 * sa;                       // catastrophe: +1.5 deaths per 1,000 lives
+  const lapse = 0.4 * n * Gp * 0.55 * clamp(1 - G.avgDur / 6, 0.15, 1); // mass lapse: unrecouped strain
+  const exp = 0.1 * (G.cfg.overhead * 1e6 + n * G.product.e);   // expense shock
+  const total = Math.sqrt(mort * mort + cat * cat) + lapse + exp;
+  return { mort, cat, lapse, exp, total };
+}
+const scrNow = () => scrParts().total;
 function snapshot() {
   const V = reservesTotal(), scr = scrNow();
   const cA = G.cum.broker.A + G.cum.direct.A, cE = G.cum.broker.E + G.cum.direct.E;
@@ -294,6 +308,16 @@ function blankYear() {
 function closeYear(warm, myG, rivalG) {
   const c = G.cur;
   const p = G.product;
+  // Loss recognition (fake): if the data says the book is heavier than it was priced, post a deficiency reserve now
+  const cumA0 = G.cum.broker.A + G.cum.direct.A;
+  const Z0 = 1 - Math.exp(-cumA0 / 450);
+  const lvl = cumA0 / Math.max(G.cumExpLight, 1e-9);
+  const best = Z0 * lvl + (1 - Z0) * G.bookM;
+  const gap = best / G.bookM - 1;
+  const remaining = Math.max(1, p.term - G.avgDur);
+  const need = gap > 0.03 ? totalPols() * BASE_Q * G.bookM * gap * p.sa * remaining * 0.65 : 0;
+  const lossRec = need - G.defRes;
+  G.defRes = need;
   const V = reservesTotal(), vPer = reservePer();
   const avgS = { broker: p.sa * 1.15, direct: p.sa * 0.85 };
   const eds = {}, ads = {};
@@ -304,12 +328,13 @@ function closeYear(warm, myG, rivalG) {
   const Z = 1 - Math.exp(-cumA / 450); // FAKE credibility curve, just to make the meter move
   const rec = {
     year: warm ? G.history.length + 1 - G.cfg.warmup : G.year, inherited: warm, ...c,
-    end: totalPols(), reserves: V, assets: G.assets, scr, free: G.assets - V - scr, dsar, eds, ads,
+    end: totalPols(), reserves: V, assets: G.assets, scr, scrP: scrParts(), free: G.assets - V - scr, dsar, eds, ads,
+    defRes: G.defRes, lossRec, best, bookM: G.bookM,
     mp: { broker: eds.broker - ads.broker, direct: eds.direct - ads.direct },
     cum: JSON.parse(JSON.stringify(G.cum)), Z, m: p.m, basis: p.basis, G: myG, rivalG,
     rivals: G.rivals.map((r) => ({ name: r.name, pols: r.pols, ae: r.cumA / Math.max(r.cumE, 1), m: r.m, status: r.status })),
   };
-  rec.profit = rec.premiums + rec.interest - rec.claims - rec.commission - rec.expenses - rec.overhead - rec.dV;
+  rec.profit = rec.premiums + rec.interest - rec.claims - rec.commission - rec.expenses - rec.overhead - rec.dV - lossRec;
   G.history.push(rec);
   const tot = c.nbAll.reduce((s, v) => s + v, 0) || 1;
   G.shareHist.push(c.nbAll.map((v) => v / tot));
@@ -327,6 +352,9 @@ function closeYear(warm, myG, rivalG) {
   const ae = (c.A.broker + c.A.direct) / Math.max(c.E.broker + c.E.direct, 1);
   addNews(`Year ${rec.year} closed: ${fmtN(c.A.broker + c.A.direct)} deaths vs ${fmtN(c.E.broker + c.E.direct)} expected (A/E ${ae.toFixed(2)}). Profit ${fmtR(rec.profit)}.`, true);
   if (G.appliedM != null) G.appliedM = null;
+  const newsMin = Math.max(5e6, 0.15 * Math.abs(G.defRes));
+  if (lossRec > newsMin) addNews(`📉 Your appointed actuary strengthened reserves by ${fmtR(lossRec)}. Your credibility-weighted best estimate for the book is ${best.toFixed(2)}× SA85-90 light, but it was priced at ${G.bookM.toFixed(2)}×, so the future losses are booked now.`, true);
+  else if (lossRec < -newsMin) addNews(`📈 Deficiency reserve released: ${fmtR(-lossRec)}. The book's pricing has caught up with experience.`, true);
 }
 
 function statusOf() {
@@ -366,7 +394,10 @@ function play(quarters) {
   for (let k = 0; k < steps; k++) {
     step(h);
     if (rng() < 0.12) addNews(pick(RANDOM_NEWS));
-    if (statusOf() === "ruin") { G.ruined = true; break; }
+    const st = statusOf();
+    if (st === "ruin") { G.ruined = true; break; }
+    if (st === "sup" && !G.wasSup) { G.downgradeQ = 6; addNews(`⬇️ Rating agency downgrades ${G.cfg.name} after it breached its capital requirement. Brokers start steering clients elsewhere.`, true); }
+    G.wasSup = st === "sup";
     if (G.year > G.cfg.horizon) break;
   }
   G.ticker = tickerItems(snap0, snapshot(), news0, steps === 1 && h < 1 ? "quarter" : "turn");
@@ -537,8 +568,19 @@ function renderDash() {
     const extra = last.A[wc] - last.E[wc];
     head = `Year ${last.year}${last.inherited ? " (inherited)" : ""}: ${worst} channel had <b>${fmtN(Math.abs(extra))} ${extra >= 0 ? "more" : "fewer"} deaths than expected</b>, ${extra >= 0 ? "costing" : "saving"} ${fmtR(Math.abs(last.mp[wc]))}. Overall A/E ${ae.toFixed(2)}, profit ${fmtR(last.profit)}.`;
   }
-  if (st === "sup") head = `⚠️ <b>Under supervision.</b> Free assets are negative, so you may not write new business until you recover. ` + head;
+  if (st === "sup") {
+    const s0 = snapshot(), need = Math.max(50e6, Math.ceil((-s0.free * 1.4) / 10e6) * 10e6);
+    const d = clamp((need / (need + Math.max(G.assets - s0.V, 1e6))) * 1.25, 0.05, 0.8);
+    G.raiseOffer = { need, d };
+    head = `⚠️ <b>Under supervision.</b> Free assets are ${fmtR(s0.free)}, so you may not write new business until you recover. <button id="btn-raise" class="small">Raise ${fmtR(need)} from shareholders (gives away ${pct(d, 0)} of the company)</button><br>` + head;
+  }
   $("dash-headline").innerHTML = head;
+  if ($("btn-raise")) $("btn-raise").addEventListener("click", () => {
+    const { need, d } = G.raiseOffer;
+    G.assets += need; G.raised += need; G.ownership *= 1 - d;
+    addNews(`💰 Rights issue: ${fmtR(need)} raised. The original owners now hold ${pct(G.ownership, 0)} of ${G.cfg.name}.`, true);
+    renderAll();
+  });
   const prev = G.history[G.history.length - 2];
   const card = (label, val, d) => `<div class="card stat"><small>${label}</small><b>${val}</b>${d ?? ""}</div>`;
   const delta = (a, b, f) => (b == null ? "" : `<span class="delta ${a >= b ? "up" : "down"}">${a >= b ? "▲" : "▼"} ${f(Math.abs(a - b))} vs last year</span>`);
@@ -808,10 +850,11 @@ function reportHTML(r) {
       <tr class="tot"><td>In force at end</td><td colspan="2"></td><td>${fmtN(r.end)}</td></tr></table></div>
     <div class="card"><h3>Revenue account</h3><table class="fin">
       ${row("Premiums", r.premiums)}${row("Investment income", r.interest)}${row("Death claims", -r.claims)}${row("Commission", -r.commission)}
-      ${row("Expenses (initial, renewal, claim, marketing)", -r.expenses)}${row("Fixed overhead", -r.overhead)}${row("Increase in reserves", -r.dV)}
+      ${row("Expenses (initial, renewal, claim, marketing)", -r.expenses)}${row("Fixed overhead", -r.overhead)}${row("Increase in reserves", -r.dV)}${r.lossRec ? row("Loss recognition (deficiency reserve)", -r.lossRec) : ""}
       ${row("Profit for the year", r.profit, "tot")}</table></div>
     <div class="card"><h3>Balance sheet (end of year)</h3><table class="fin">
-      ${row("Assets", r.assets)}${row("Net premium reserves", -r.reserves)}${row("Capital requirement (SCR proxy, 1-in-200)", -r.scr)}
+      ${row("Assets", r.assets)}${row("Net premium reserves", -(r.reserves - (r.defRes || 0)))}${r.defRes ? row("Deficiency reserve (loss recognition)", -r.defRes) : ""}${row("Capital requirement (SCR proxy, 1-in-200)", -r.scr)}
+      ${r.scrP ? `<tr><td class="sub">mortality volatility ${fmtR(r.scrP.mort)} · catastrophe ${fmtR(r.scrP.cat)} · mass lapse ${fmtR(r.scrP.lapse)} · expenses ${fmtR(r.scrP.exp)}</td><td></td></tr>` : ""}
       ${row("Free assets", r.free, "tot")}</table>
       <p class="note"><b>Not SAM or IFRS 17: a teaching proxy.</b></p></div>
     <div class="card"><h3>Death strain <button class="ghost small" id="rp-maths">∑ maths</button></h3><table class="fin">
@@ -1032,6 +1075,8 @@ function showRuin(preview) {
     <ul>
       <li>Your cumulative A/E was <b>${ae.toFixed(2)}</b>: ${ae > 1.05 ? "your basis was too light. People died faster than you priced for." : "mortality was roughly in line. Look at expenses and overhead instead."}</li>
       <li>You had negative mortality profit in <b>${badMP} of ${hs.length}</b> years.</li>
+      ${G.defRes > 0 ? `<li>Loss recognition: a deficiency reserve of <b>${fmtR(G.defRes)}</b> was holding the future losses on your underpriced book.</li>` : ""}
+      ${G.raised > 0 ? `<li>You raised ${fmtR(G.raised)} from shareholders along the way; they've lost it.</li>` : ""}
       <li>Fixed overhead of ${fmtR(G.cfg.overhead * 1e6)} a year over ${fmtN(totalPols())} policies is ${fmtR((G.cfg.overhead * 1e6) / Math.max(totalPols(), 1))} per policy.</li>
       <li>Direct business was ${G.truthBook.direct > G.truthBook.broker * 1.1 ? "much" : "a bit"} worse than broker business: the hidden truth below shows why.</li>
     </ul>
@@ -1051,10 +1096,30 @@ function showGameOver() {
   const total = hs.reduce((s, h) => s + h.profit, 0);
   modal(`<h2>🏁 ${G.cfg.horizon} years complete</h2>
     <p>${G.cfg.name} survived. Total profit over the game: <b>${fmtR(total)}</b>. Final assets ${fmtR(G.assets)}, ${fmtN(totalPols())} policies in force.</p>
+    ${valuationHTML()}
     ${revealHTML()}
     <p><button id="go-new">Play again</button> <button class="ghost" id="go-close">Look around</button></p>`);
   $("go-new").addEventListener("click", () => { closeModal(); restart(); });
   $("go-close").addEventListener("click", closeModal);
+}
+function valuationHTML() {
+  const p = G.product, s0 = snapshot();
+  const remaining = Math.max(0, p.term - G.avgDur);
+  const lvl = (G.cum.broker.A + G.cum.direct.A) / Math.max(G.cumExpLight, 1e-9);
+  const gap = lvl / G.bookM - 1;
+  let vif = totalPols() * fakePremium(p, 38, "Male").G * remaining * 0.55 * (p.lambda - Math.max(0, gap) * 0.7);
+  if (G.defRes > 0) vif = Math.max(vif, 0); // future losses already sit in the deficiency reserve
+  const netWorth = G.assets - s0.V, ev = netWorth + vif, mine = ev * G.ownership, start = G.cfg.capital * 1e6;
+  const ratio = mine / start;
+  const verdict = ratio > 1.6 ? ["🏆", "Outstanding. The board extends your contract and names a building after you."] : ratio > 1.1 ? ["👍", "Solid. You created value for the shareholders."] : ratio > 0.7 ? ["😬", "You kept the lights on but destroyed shareholder value. The board is 'reviewing leadership'."] : ["🚪", "Fired. The company is worth far less than the capital it started with."];
+  return `<h3>End-of-game valuation <small>(fake numbers)</small></h3><table class="fin">
+    <tr><td>Net worth (assets − reserves, incl. deficiency reserve)</td><td>${fmtR(netWorth)}</td></tr>
+    <tr><td>Value of in-force book (PV of future profits on ${fmtN(totalPols())} policies)</td><td class="${vif < 0 ? "neg" : ""}">${fmtR(vif)}</td></tr>
+    <tr class="tot"><td>Embedded value</td><td>${fmtR(ev)}</td></tr>
+    <tr><td>Original owners' share${G.ownership < 1 ? ` (diluted by capital raises)` : ""}</td><td>${pct(G.ownership, 0)} → ${fmtR(mine)}</td></tr>
+    <tr><td>Starting capital</td><td>${fmtR(start)}</td></tr></table>
+    <p class="headline">${verdict[0]} <b>Board verdict:</b> ${verdict[1]} (${ratio.toFixed(2)}× the starting capital)</p>
+    <p class="note">Mispricing that hasn't produced claims yet still counts here, through the deficiency reserve and the value of the in-force book.</p>`;
 }
 function restart() { G = null; $("game").classList.add("hidden"); $("start").classList.remove("hidden"); window.scrollTo(0, 0); }
 
