@@ -182,21 +182,38 @@ The spec's six-step order (§0) is the skeleton. Below it is expanded into every
 
 ---
 
-## 6. Questions for Devon (also in the thread)
+## 6. Decisions (Devon, 11 Dec 2026)
 
-1. **Yearly or quarterly turns?** Recommendation: yearly. See below.
-2. **Starting position:** fresh insurer (spec) or an existing book with fixed overheads?
-3. **Events:** which ones did you have in mind?
+### 6.1 Time step: quarterly, built so yearly still works
 
-### Why yearly beats quarterly (for now)
+The engine takes a time step `dt` in `GameConfig`: 1 (yearly) or ¼ (quarterly, the default if it's ready). Write the maths once for a general step $h$ and both clocks fall out. What changes:
 
-| | Yearly (spec) | Quarterly |
+| Piece | Yearly | Quarterly ($h = \tfrac14$) |
 |---|---|---|
-| Tables | Mortality tables give annual $q_x$, used directly | Need a fractional-age assumption (UDD or constant force) to get quarterly $q$ |
-| Pricing | A213 formulas exactly ($\ddot a_{x:\overline{n}\vert}$, annual premiums) | Premiums payable quarterly: $\ddot a^{(4)}$, more formulas to test |
-| Reserves | Integer durations, recursion test as in the spec | Reserves at fractional durations, harder to check against *Formulae and Tables* |
-| Game length | 20 clicks | 80 clicks for the same story, each showing ¼ of the deaths (noisier, less to read) |
-| Speed | ~0.2 s per step | 4× the steps; still fine, but the waiting adds up |
-| Realism gain | Most of the lesson (A/E creeping in over years) is yearly anyway | Smoother cash flow; real insurers report quarterly |
+| Death probability per step | ${}_1q_x$ | ${}_hq_{x+u}$ from the annual table with a fractional-age assumption: UDD ${}_hq_{x+u} = \frac{h\,q_x}{1 - u\,q_x}$ or constant force ${}_hq_{x+u} = 1 - (1-q_x)^h$ **[assumption: pick one]**. The hidden truth already uses constant force |
+| Premiums | annual in advance, $\ddot a_{x:\overline{n}\vert}$ | quarterly in advance, $\ddot a^{(4)}_{x:\overline{n}\vert}$ |
+| Reserves | integer durations | every quarter; recursion $({}_tV + P/4)(1+i)^{1/4} = {}_{1/4}q\,S + {}_{1/4}p\;{}_{t+1/4}V$ |
+| Lapses, shopping, interest | annual rates | $1-(1-w)^{h}$, $1-(1-s)^h$, $(1+i)^h$ |
+| Ages, durations | years | stored in quarters (`uint16`) |
+| Reports | yearly | short report each quarter; full year-end report (A/E, credibility, SCR) every Q4 |
 
-**Recommendation:** keep yearly for the demo. Quarterly (or monthly) premium payment as a *product option* is a nice v2 idea, which gets the A213 $^{(m)}$ content without changing the clock.
+Death claims are still paid at the end of the step (now end of the quarter). Bots reprice once a year. The test oracle stays *Formulae and Tables*: run with `dt = 1` and the annual values must come out exactly.
+
+**Risk:** this adds roughly a week to weeks 1–3. If week 3 slips, the demo ships with `dt = 1`; nothing is thrown away.
+
+### 6.2 Game length and policy terms
+
+20 turns was the length of the *game*, not of a policy. Now: **horizon is a config value, default 20 years (80 quarters), slider up to 40.** "Next year" plays four quarters at once so long games aren't 160 clicks. Terms stay $\{10, 15, 20\}$ for the demo (cover must end by 65); 25 and 30-year terms are a one-line change if you want them. Whole life and endowments stay v2.
+
+### 6.3 Custom start
+
+`GameConfig` gets a start block: starting capital, **fixed overhead per year** (so size matters: economies of scale), and an optional **inherited book** made by letting a naive bot run your company for $k$ warm-up years before you take over. Presets: start-up, mid-size, big incumbent. Comparing presets across many seeds is a nice native research run.
+
+### 6.4 Interest rates and events: after the demo (v1.1)
+
+Planned, not parked. Details in `ideas.md`. To keep the door open, `State` reserves these hooks from the start (unused in the demo): `short_rate`, `brand[insurer]`, `mortality_shock` (multiplier by age/sex/band), and `event_log`.
+
+- **Short rate:** CIR rather than Vasicek, because CIR can't go negative. Mean-reversion speed $a$ shown as a half-life $\ln 2 / a$.
+- **War / crisis:** a jump in the rate, then reversion pulls it back.
+- **Heatwave:** temporary mortality multiplier, worst for the old and the poor.
+- **Scandal:** an insurer's brand $B_j$ drops for a few quarters (the logit demand already has $B_j$).
