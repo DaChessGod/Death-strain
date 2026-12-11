@@ -96,6 +96,7 @@ Memory check: about 25 bytes per life stored, well inside the 100 B/life budget 
 - **Basis:** table (SA85-90 light / heavy / AM92), multiplier $m$, interest $i$
 - **Product:** term $n \in \{10, 15, 20\}$, expenses $I, e, f$, commission $c_0, c_r$ (capped), margin $\lambda$
 - **Products:** 1–2 basic products chosen at the start; later, launch a locked product (tier prerequisites, launch cost, $k$-quarter countdown); see `spec.md` §4.1.1
+- **Lapses in pricing:** on (lapse-supported, with an assumed $w(d)$) or off; see `spec.md` §4.3.2
 - **Pricing mode:** formula (from basis + loadings) or manual (the player's own rates by sex and entry age); see `spec.md` §4.3.1
 - **Channels:** broker on/off, direct on/off
 
