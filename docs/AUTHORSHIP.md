@@ -12,6 +12,7 @@ Death Strain is built by Devon with help from Claude (Anthropic). This file reco
 | `data/` | Devon | Raw and processed tables, except the files below. |
 | `scripts/build_tables.py`, `data/README.md`, `data/raw/`, `data/tables/` | Claude | Data-cleaning script and the mortality CSVs it builds from public sources (SOA, UN WPP). Values are copied from the sources, not computed. |
 | `docs/` (brief, spec, roadmap, assumptions, ideas) | Devon | Drafted in conversation with Claude; decisions are Devon's. |
+| `docs/game-loop.md`, `docs/checklist.md` | Claude | Plan and task list drafted by Claude from Devon's spec; Devon ticks tasks and makes the decisions. |
 | `web/` | Claude | Front end, Pyodide worker, benchmark page. Every file starts with a "Claude-written" comment. |
 | `scripts/build_site.py`, `scripts/bench_native.py` | Claude | Build and benchmark helpers. |
 | `.github/workflows/` | Claude | GitHub Pages deployment. |
