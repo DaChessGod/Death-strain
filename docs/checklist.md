@@ -106,12 +106,15 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Gross premium formula with $I, e, f, c_0, c_r, \lambda$, annual or quarterly premiums; price list $G[\text{sex}, \text{entry age}]$
 - [ ] D · Validate `Decisions` (cap, term, ages)
 - [ ] D · Premium breakdown (claims, commission, expenses, margin) for the UI bar
+- [ ] D · EPV breakdown for the Workbench: PV benefits, PV premiums, PV expenses, PV commission, and each step of the gross premium derivation
+- [ ] D · Pricing is a pure function of (basis, product), so the Workbench can call it on nudged assumptions without touching the game
 - [ ] D · Tests: $G$ reduces to $P$ when expenses, commission and margin are 0; R cross-check of a few premiums
 
 **`valuation.py`**
 - [ ] D · Net premium reserve ${}_tV$ for every in-force policy at any quarter (vectorised)
 - [ ] D · DSAR, EDS, ADS, mortality profit by channel
 - [ ] D · Decide: revalue old policies when $m$ changes? (`game-loop.md` §5)
+- [ ] D · `explain_policy`: every intermediate value for one policy in one quarter (q, v, PVs, reserve before/after, DSAR), for the calculation sheet
 - [ ] D · Tests: ${}_0V = 0$, ${}_nV = 0$, recursion at every quarter and every year, prospective = retrospective, profit = EDS − ADS; `dt = 1` reproduces the annual results
 
 **`capital.py`**
@@ -119,6 +122,11 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · SCR proxy, free assets, status (active / supervision / ruined)
 - [ ] D · Starting capital default (calibrate later in play-testing)
 - [ ] D · Tests: asset roll-forward by hand for a 3-policy toy book
+
+**`profit_test.py`** (pulled forward from v3; uses net premium reserves, no zeroisation yet)
+- [ ] D · Per-policy-year cash flows: premium, expenses, commission, interest, expected claims, increase in reserve
+- [ ] D · Profit vector, profit signature, NPV at a risk discount rate, profit margin
+- [ ] D · Tests: with experience = basis and RDR = $i$, NPV equals the EPV of the premium margin; R cross-check of one profit signature
 
 **`sim.py`** (single insurer)
 - [ ] D · `new_game(config, seed)` (`game-loop.md` §3)
@@ -128,7 +136,9 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tests: determinism (same seed + decisions → identical reports); reports contain no hidden fields
 
 **Front end (Claude)**
-- [ ] C · Product lab: basis picker, term, expenses, commission (capped), margin; live premium bar
+- [ ] C · **Actuarial Workbench** (the product lab): basis picker, term, expenses, commission (capped), margin; live premium bar
+- [ ] C · Workbench: PV of benefits, premiums and expenses, and the gross premium derivation with the user's numbers
+- [ ] C · Workbench: profit test table (cash flows per policy year, profit signature, NPV at the RDR, margin)
 - [ ] C · Year-end report screen (against the mock): in force, cash flows, reserves, death strain, A/E
 - [ ] C · Balance sheet panel: assets, reserves, SCR, free assets, status
 - [ ] C · "Next quarter" and "Next year" buttons; quarter/year counter; quarterly report pop-up, full report every Q4 (layout in `web/mockup/`)
@@ -156,6 +166,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Naive bot ($m = 1$, SA85-90 light, 10% margin)
 - [ ] D · Credibility bot (limited-fluctuation update)
 - [ ] D · Test: bots read only their own `Report`
+- [ ] D · Configurable number of rivals: config lists each insurer and its strategy (e.g. you + 2 to 6 bots); every one uses the same `Insurer` state and `step`
+- [ ] D · Test: a game with 6 bots runs, and a bot's decisions are identical whether it's the only rival or one of six (given the same reports)
 
 **Custom start**
 - [ ] D · Inherited book: `new_game` lets a naive bot run your company for $k$ warm-up years, then hands it over
@@ -172,7 +184,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Market screen: shares by insurer and channel
 - [ ] C · A/E band chart over time; credibility meter
 - [ ] C · Live dot grid (insurer colours, deaths, new sales)
-- [ ] C · Start screen: presets, starting capital, fixed overhead, horizon slider (20–40 years), time step
+- [ ] C · Workbench sensitivity panel: nudge mortality, interest or expenses and see premium, profit margin and market rank (against the bots' current prices) move
+- [ ] C · Start screen: presets, starting capital, fixed overhead, horizon slider (20–40 years), time step, number of rivals and their strategies
 
 **Friday demo:** the full game playable in the browser, ugly but correct.
 
@@ -187,6 +200,9 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Native batch script: 1,000 bot runs; one research plot
 - [ ] C · Every assumption visible in the UI ("Assumptions" drawer)
 - [ ] C · "Show me the maths" with KaTeX for premiums, reserves, death strain, A/E
+- [ ] C · Analyst mode toggle: formulas and working sit inline next to every number
+- [ ] C · Methodology page: assumptions, sources and tests, like a mini actuarial report (built from `assumptions.md`)
+- [ ] C · Download a calculation sheet (CSV) for any quarter: one sample policy worked by hand via `explain_policy`, plus book totals
 - [ ] C · Loading screen with progress; "about the maths" page while Pyodide boots
 - [ ] C · Dot-grid flash and fade
 - [ ] C · Seed shown; replay from seed + decision log
@@ -219,7 +235,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 
 ---
 
-## After the demo · *Interest rates and events* (v1.1, details in `ideas.md`)
+## After the demo · *Interest rates, investments, stress tests and events* (v1.1, details in `ideas.md`)
 
 - [ ] D · `rates.py`: short-rate model (CIR recommended over Vasicek, since it can't go negative); calibrate to public SA rates
 - [ ] D · Rates drive asset returns; optional market-consistent valuation rate
@@ -228,4 +244,12 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Heatwave: temporary mortality multiplier for some ages, sexes or income bands
 - [ ] D · Scandal at an insurer: brand $B_j$ drops for a few quarters (fewer sales, more lapses)
 - [ ] D · Tests: rate mean and variance match the model's formulas across seeds; event-off runs identical to v1
+- [ ] D · Investment portfolio: asset mix (cash, bonds) whose returns come from the CIR rate; duration mismatch shows up in the results
+- [ ] D · Stress tests and scenarios on the capital screen: mortality +x%, rate shock, mass lapse; SCR and free assets before and after
+- [ ] C · Stress-test panel and scenario picker on the capital screen
+- [ ] D · **Reinforcement-learning bot** (after the demo): observes its own A/E, market share and capital; acts on premium change and channel mix; rewarded on profit and survival
+- [ ] D · Train natively over thousands of seeded batch runs (`research/`); start with tabular Q-learning in numpy, move to a small network only if needed
+- [ ] D · Ship the learned policy as a small table or weights file that runs in Pyodide with numpy only; `bots.py` loads it like any other strategy
+- [ ] D · Research run: does the learned pricer beat the credibility rule under anti-selection?
+- [ ] C · Bot picker shows the RL bot; "how this bot was trained" page
 - [ ] C · Rate chart with mean-reversion strength (half-life $\ln 2 / a$); event news ticker; event log in the report
