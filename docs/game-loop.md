@@ -100,6 +100,17 @@ Memory check: about 25 bytes per life stored, well inside the 100 B/life budget 
 Report: in force (start, new, deaths, lapses, expiries, end), premiums, claims, expenses, commission, reserves, EDS, ADS, mortality profit, A/E with 95% interval (count and amount, by channel, annual and cumulative), credibility $Z$, assets, SCR, free assets, status.
 DebugReport (tests and research only): true average $q$, true A/E, frailty mix of the book.
 
+**Quarterly report (added 11 Dec 2026, after Devon tried the mockup).** With `dt = 1/4` the engine returns a `Report` every step, not only at year end, so "Next quarter" always shows something worth reading. Each quarterly `Report` holds, for that quarter only:
+
+- new business by channel **and by entry-age band** (18–29, 30–39, 40–49, 50–64)
+- deaths, expected deaths on the insurer's basis and quarterly A/E (count and amount), lapses and expiries by channel
+- cash flows: premiums, claims paid, commission, expenses, overhead, investment income
+- reserves at the start and end of the quarter, free assets before and after, and a cover ratio $(	ext{assets} - V)/	ext{SCR}$
+- **notable claims:** the few largest death claims, plus the earliest by policy duration (sum insured, age, sex, channel, duration). These are observable facts about real simulated lives, not hidden traits
+- new-business market share and each rival's published premium
+
+The year-end `Report` adds the yearly items (EDS, ADS, mortality profit, cumulative A/E and interval, credibility $Z$) and the four quarterly reports. Headlines ("Largest claim: R2.7m…", "Sales down 14%") and the "since last turn" ticker are written by the UI from these fields; the engine only supplies numbers. See the mockup at `web/mockup/` for the layout.
+
 ---
 
 ## 3. Before year 1: `new_game(config, seed)`

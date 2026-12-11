@@ -131,7 +131,9 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Product lab: basis picker, term, expenses, commission (capped), margin; live premium bar
 - [ ] C · Year-end report screen (against the mock): in force, cash flows, reserves, death strain, A/E
 - [ ] C · Balance sheet panel: assets, reserves, SCR, free assets, status
-- [ ] C · "Next quarter" and "Next year" buttons; quarter/year counter; quarterly mini-report, full report every Q4
+- [ ] C · "Next quarter" and "Next year" buttons; quarter/year counter; quarterly report pop-up, full report every Q4 (layout in `web/mockup/`)
+- [ ] D · Quarterly `Report` fields (game-loop.md §2.5): new business by channel and age band, quarterly A/E, cash flows, reserve movement, cover ratio, notable claims
+- [ ] C · "Since last turn" ticker and quarter-by-quarter table in the year-end report
 
 **Friday demo:** one insurer survives (or doesn't) for 20 years natively.
 
