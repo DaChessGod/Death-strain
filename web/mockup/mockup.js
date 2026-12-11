@@ -69,8 +69,10 @@ function fakePremium(p, age = p.age, sex = p.sex) {
   const claims = p.sa * q * disc;
   const expenses = p.e + p.I / (p.term * 0.55) + p.f * q;
   const commRate = p.c0 / (p.term * 0.55) + p.cr;
-  const G = (claims + expenses) / Math.max(0.08, 1 - p.lambda - commRate);
-  return { G, claims, expenses, comm: G * commRate, margin: G * p.lambda };
+  // rivals' rate tables have their own shape (fake), so who is cheapest differs by age and term
+  const tilt = p.tilt === "naive" ? 1 + (age - 37) * 0.012 : p.tilt === "cred" ? 1 - (age - 37) * 0.006 + (p.term - 15) * 0.012 : 1;
+  const G = ((claims + expenses) / Math.max(0.08, 1 - p.lambda - commRate)) * tilt;
+  return { G, claims: claims * tilt, expenses: expenses * tilt, comm: G * commRate, margin: G - (claims + expenses) * tilt - G * commRate };
 }
 const commCap = (term) => Math.min(0.0325 * term, 0.85); // spec §4.3, to verify (A-COM-01)
 
@@ -136,7 +138,7 @@ function step(h, warm = false) {
 
   // market: who buys from whom (toy logit-looking share, not the spec's demand model)
   const myG = fakePremium(p, 38, "Male").G;
-  const rivalG = G.rivals.map((r) => fakePremium({ ...defaultProduct(), m: r.m, lambda: r.lambda }, 38, "Male").G);
+  const rivalG = G.rivals.map((r) => fakePremium({ ...defaultProduct(), m: r.m, lambda: r.lambda, tilt: r.key }, 38, "Male").G);
   const ref = rivalG[0];
   const insured = totalPols() + G.rivals.reduce((s, r) => s + r.pols, 0);
   const shoppers = Math.max(0, G.cfg.lives * 0.9 - insured) * 0.08 * h;
@@ -210,6 +212,7 @@ function step(h, warm = false) {
     const q = {
       label: qLabel, h, before, after: snapshot(), heatOn, scandalOn, rivalMoves,
       nb: { broker: nbB, direct: nbD }, ages: { broker: ageSplit(nbB, AGE_W.broker), direct: ageSplit(nbD, AGE_W.direct) },
+      incs: { broker: ageSplit(nbB, INC_W.broker), direct: ageSplit(nbD, INC_W.direct) },
       A, E, Aamt, lapses, expiries, premiums, commission, expenses, overhead, claims, interest, V0, V1,
       claimsList: fakeClaims(A, p), myG, nbShare: nb[0] / Math.max(nb.reduce((s, v) => s + v, 0), 1),
     };
@@ -422,7 +425,8 @@ function showQuarter(q, yearClosed) {
         <tr><th>Age</th><th>Broker</th><th>Direct</th><th>Total</th></tr>
         ${AGE_BANDS.map((b, k) => `<tr><td>${b}</td><td>${fmtN(q.ages.broker[k])}</td><td>${fmtN(q.ages.direct[k])}</td><td>${fmtN(q.ages.broker[k] + q.ages.direct[k])}</td></tr>`).join("")}
         <tr class="tot"><td>Total</td><td>${fmtN(q.nb.broker)}</td><td>${fmtN(q.nb.direct)}</td><td>${fmtN(nbT)}</td></tr></table>
-        <p class="note">Direct buyers skew younger, but the ones who seek cover out are the ones who worry about their health.</p></div>
+        <h3 style="margin-top:.8rem">New sales by income band</h3><div class="mixbar">${[0, 1, 2, 3, 4].map((k) => { const v = q.incs.broker[k] + q.incs.direct[k]; return `<div style="flex:${v};background:${BAND_COL[k]}" title="Band ${k + 1}: ${fmtN(v)}">${v / Math.max(nbT, 1) > 0.1 ? `B${k + 1} ${fmtN(v)}` : ""}</div>`; }).join("")}</div>
+        <p class="note">Direct buyers skew younger and poorer, and the ones who seek cover out are the ones who worry about their health.</p></div>
       <div class="card"><h3>Policy movements</h3><table class="fin">
         <tr><td>In force at start</td><td>${fmtN(q.before.pols)}</td></tr>
         <tr><td>+ New business</td><td>${fmtN(nbT)}</td></tr>
@@ -592,12 +596,19 @@ function renderLab() {
   lineChart($("ch-prem-age"), {
     series: [
       { name: "You", color: css("--you"), width: 2.5, pts: ages.map((a) => [a, fakePremium(p, a).G]) },
-      ...G.rivals.map((rv) => ({ name: rv.name, color: css(rv.color), pts: ages.map((a) => [a, fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, sex: p.sex, m: rv.m, lambda: rv.lambda }, a).G]) })),
+      ...G.rivals.map((rv) => ({ name: rv.name, color: css(rv.color), pts: ages.map((a) => [a, fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, sex: p.sex, m: rv.m, lambda: rv.lambda, tilt: rv.key }, a).G]) })),
     ], yfmt: (v) => fmtR(v, 0), xfmt: (v) => v, marker: p.age, legend: true,
   });  renderWorkbench();
 }
 
 // ---------- Actuarial Workbench (fake numbers shaped like the real thing) ----------
+const fakeV = (G, t, n) => G * 0.45 * Math.sin((Math.PI * t) / n) * (n / 15); // placeholder reserve hump, NOT a reserve calculation
+// fake income model: band ranges (R per month) and toy mortality relativities, for display only
+const INC_BANDS = [[2500, 8000], [8000, 15000], [15000, 28000], [28000, 55000], [55000, 160000]];
+const INC_REL = [1.45, 1.18, 0.98, 0.78, 0.58];
+const INC_W = { broker: [0.03, 0.08, 0.17, 0.32, 0.40], direct: [0.12, 0.22, 0.27, 0.24, 0.15] };
+const BAND_COL = ["#d7301f", "#fc8d59", "#e0b04a", "#74add1", "#4575b4"];
+const incomeOf = (i) => { const [lo, hi] = INC_BANDS[dots.inc[i] - 1]; const u = ((i * 2654435761) >>> 0) / 4294967296; return Math.round((lo * Math.pow(hi / lo, u)) / 100) * 100; };
 const fakeAnnuity = (n) => n * (0.8 - 0.013 * n); // placeholder for ä(x:n), NOT a real annuity
 const sens = { mort: 0, int: 0, exp: 0 };
 function stressed(p, mort, di, ex) { return { ...p, m: p.m * (1 + mort), i: p.i + di, I: p.I * (1 + ex), e: p.e * (1 + ex), f: p.f * (1 + ex) }; }
@@ -605,12 +616,53 @@ function rankOf(p, G) {
   const prices = [G, ...G_rivalsAt(p)].sort((a, b) => a - b);
   return prices.indexOf(G) + 1;
 }
-function G_rivalsAt(p) { return G.rivals.filter((r) => r.status !== "Ruined").map((r) => fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, age: p.age, sex: p.sex, m: r.m, lambda: r.lambda }).G); }
+function G_rivalsAt(p) { return G.rivals.filter((r) => r.status !== "Ruined").map((r) => fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, age: p.age, sex: p.sex, m: r.m, lambda: r.lambda, tilt: r.key }).G); }
 const W = (t) => `<div class="work">${t}</div>`;
 const ord = (k) => ["1st", "2nd", "3rd"][k - 1] || `${k}th`;
 
+function renderWhoBuys(p, r) {
+  const rivals = G_rivalsAt(p), ref = Math.min(...rivals);
+  const cheap = clamp((ref - r.G) / ref, -0.3, 0.3);
+  const ch = G.channels, wB = ch.broker ? 0.56 : 0, wD = ch.direct ? 0.44 : 0, tot = wB + wD || 1;
+  const inc = [0, 1, 2, 3, 4].map((k) => (wB * INC_W.broker[k] + wD * INC_W.direct[k]) / tot * (1 + cheap * (2 - k) * 0.6));
+  const incT = inc.reduce((a, b) => a + b, 0); const incS = inc.map((v) => v / incT);
+  const age = [0, 1, 2, 3].map((k) => (wB * AGE_W.broker[k] + wD * AGE_W.direct[k]) / tot * (1 + (k - 1.5) * cheap * 0.5));
+  const ageT = age.reduce((a, b) => a + b, 0); const ageS = age.map((v) => v / ageT);
+  const relMort = incS.reduce((s, v, k) => s + v * INC_REL[k], 0) * (wD / tot * 1.12 + wB / tot * 0.97) * (1 + Math.max(0, cheap) * 0.5);
+  const anti = ANTI[G.cfg.anti] ?? 0.6;
+  const mix = (shares, labels, cols) => `<div class="mixbar">${shares.map((v, k) => `<div style="flex:${v};background:${cols[k]}" title="${labels[k]}: ${pct(v, 0)}">${v > 0.09 ? labels[k] : ""}</div>`).join("")}</div>`;
+  $("wb-who").innerHTML = `<div class="who">
+    <h4>Income band</h4>${mix(incS, ["Band 1", "Band 2", "Band 3", "Band 4", "Band 5"], BAND_COL)}
+    <h4>Age</h4>${mix(ageS, AGE_BANDS, ["#9ecae1", "#6baed6", "#3182bd", "#08519c"])}
+    <h4>Channel</h4>${mix([wB / tot, wD / tot], ["Broker", "Direct"], [css("--broker"), css("--direct")])}
+    <h4>True mortality of these buyers vs the market average</h4>
+    <div class="bigstat ${relMort > 1.05 ? "down" : relMort < 0.95 ? "up" : ""}">${relMort.toFixed(2)}×</div>
+    <p class="note">${cheap > 0.02 ? `You're ${pct(cheap, 0)} cheaper than the cheapest rival, so you pull in more low-income and older buyers, who are the riskier ones (anti-selection strength: ${G.cfg.anti.toLowerCase()}).` : cheap < -0.02 ? `You're ${pct(-cheap, 0)} dearer than the cheapest rival, so only the keenest buyers come to you: fewer sales, slightly better lives.` : "You're priced with the market, so your mix follows your channels."}</p></div>`
+    + W(`relative mortality = Σ_b share_b × M_inc(b) × channel selection × anti-selection(price gap ${pct(cheap, 1)}, κ = ${anti})`);
+}
+function renderRateCard(p) {
+  const ages = [20, 25, 30, 35, 40, 45, 50, 55], terms = [10, 15, 20];
+  $("wb-rc-sub").textContent = `(${p.sex.toLowerCase()}, ${fmtR(p.sa)}, R per month)`;
+  $("wb-rc").innerHTML = `<tr><th>Age</th>${terms.map((t) => `<th>${t} yrs</th>`).join("")}</tr>` + ages.map((a) => `<tr><th>${a}</th>${terms.map((t) => {
+    if (a + t > 65) return `<td style="background:var(--line);color:var(--muted)">—</td>`;
+    const pp = { ...p, term: t, age: a }, mine = fakePremium(pp).G;
+    const others = G.rivals.filter((r) => r.status !== "Ruined").map((r) => fakePremium({ ...defaultProduct(), sa: p.sa, term: t, age: a, sex: p.sex, m: r.m, lambda: r.lambda, tilt: r.key }).G);
+    const rank = others.filter((o) => o < mine).length;
+    const col = rank === 0 ? "--ok" : rank === others.length ? "--accent" : "--amber";
+    return `<td style="background:var(${col})" title="you ${fmtR(mine / 12)} · rivals ${others.map((o) => fmtR(o / 12)).join(", ")}">${Math.round(mine / 12).toLocaleString("en-ZA")}</td>`;
+  }).join("")}</tr>`).join("");
+}
+function renderReserveProfile(p, r) {
+  const n = p.term, pts = [], ds = [];
+  for (let t = 0; t <= n; t++) { const V = fakeV(r.G, t, n); pts.push([t, V]); ds.push([t, p.sa - V]); }
+  $("wb-rv-sub").textContent = `(per policy, age ${p.age} at entry, ${n} yrs)`;
+  lineChart($("ch-resv"), { series: [{ name: "ₜV", color: css("--rivA"), width: 2.5, pts }], yfmt: (v) => fmtR(v, 0), ymin: 0, xfmt: (v) => `t=${Math.round(v)}`, dots: true });
+  lineChart($("ch-dsar"), { series: [{ name: "S − ₜV", color: css("--accent"), width: 2.5, pts: ds }], yfmt: (v) => fmtR(v, 2), ymin: p.sa * 0.98, ymax: p.sa, xfmt: (v) => `t=${Math.round(v)}` });
+}
+
 function renderWorkbench() {
   const p = G.product, r = fakePremium(p), n = p.term, x = p.age, a = fakeAnnuity(n);
+  renderWhoBuys(p, r); renderRateCard(p); renderReserveProfile(p, r);
   const sub = `${x}:${n}`;
   $("wb-pv-sub").textContent = `(age ${x} ${p.sex.toLowerCase()}, ${n} yrs, ${fmtR(p.sa)})`;
   const pv = { prem: r.G * a, ben: r.claims * a, exp: r.expenses * a, comm: r.comm * a, marg: r.margin * a };
@@ -662,7 +714,7 @@ function renderWorkbench() {
   for (let t = 1; t <= n; t++) {
     const qt = Math.min(0.5, fakeQ(x + t - 1, p.sex, p.basis, p.m));
     const lapse = t === 1 ? 0.12 : t === 2 ? 0.09 : 0.06;
-    const V = r.G * 0.45 * Math.sin((Math.PI * t) / (n + 1)) * (n / 15); // fake reserve hump
+    const V = fakeV(r.G, t, n); // fake reserve hump
     const exp = t === 1 ? p.I : p.e, comm = (t === 1 ? p.c0 : p.cr) * r.G;
     const interest = (Vprev + r.G - exp - comm) * p.i;
     const claims = qt * (p.sa + p.f);
@@ -704,7 +756,7 @@ function renderMarket() {
   $("ch-broker").checked = G.channels.broker; $("ch-direct").checked = G.channels.direct;
   const p = G.product;
   $("mk-age").textContent = `(age ${p.age} ${p.sex.toLowerCase()}, ${fmtR(p.sa)}, ${p.term} yrs)`;
-  const rows = [{ name: G.cfg.name + " (you)", g: fakePremium(p).G, c: "--you" }, ...G.rivals.map((r) => ({ name: r.name, g: fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, age: p.age, sex: p.sex, m: r.m, lambda: r.lambda }).G, c: r.color }))];
+  const rows = [{ name: G.cfg.name + " (you)", g: fakePremium(p).G, c: "--you" }, ...G.rivals.map((r) => ({ name: r.name, g: fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, age: p.age, sex: p.sex, m: r.m, lambda: r.lambda, tilt: r.key }).G, c: r.color }))];
   const mx = Math.max(...rows.map((r) => r.g));
   const cheapest = Math.min(...rows.map((r) => r.g));
   $("mk-prices").innerHTML = rows.map((r) => `<div class="hb"><b>${r.name}</b><div style="width:${(r.g / mx) * 100}%;background:var(${r.c})"></div><span>${fmtR(r.g)}${r.g === cheapest ? " ✓" : ""}</span></div>`).join("");
@@ -823,8 +875,27 @@ function aeChart(svg, basis, ch, mode, big) {
     yfmt: (v) => v.toFixed(2), refY: 1, xlab: G.history, ymin: 0.4, ymax: 2.0, dots: big,
   });
 }
+function renderIncomeAE() {
+  const cA = G.cum.broker.A + G.cum.direct.A, cE = G.cum.broker.E + G.cum.direct.E;
+  if (cA < 1) { $("ex-inc").innerHTML = `<p class="note">No deaths yet.</p>`; return; }
+  const counts = [0, 0, 0, 0, 0]; for (let i = 0; i < dots.n; i++) if (dots.code[i] === 1 || dots.code[i] === 2 || dots.code[i] === 5) counts[dots.inc[i] - 1]++;
+  const tot = counts.reduce((a, b) => a + b, 0) || 1, mix = counts.map((c) => c / tot);
+  const meanRel = mix.reduce((s, v, k) => s + v * INC_REL[k], 0);
+  const ae = cA / cE, rr = seeded(G.history.length * 7919 + 13); // separate stream: rendering never changes the game
+  const rows = mix.map((m, k) => {
+    const E = cE * m, trueAE = (ae * INC_REL[k]) / meanRel, A = Math.max(0, Math.round(trueAE * E + Math.sqrt(trueAE * E) * (rr() - 0.5) * 2));
+    const est = A / Math.max(E, 1e-9), w = 1.96 * Math.sqrt(Math.max(A, 1)) / Math.max(E, 1e-9);
+    return { k, m, A, E, est, lo: Math.max(0, est - w), hi: est + w };
+  });
+  const sc = (v) => clamp((v / 2.2) * 100, 0, 100);
+  $("ex-inc").innerHTML = rows.map((o) => `<div class="incrow"><span><i class="sw" style="background:${BAND_COL[o.k]}"></i>Band ${o.k + 1} <small class="note">${pct(o.m, 0)}</small></span>
+    <div class="bar"><i style="width:${sc(o.est)}%;background:${BAND_COL[o.k]};opacity:.75"></i><span class="ci" style="left:${sc(o.lo)}%;width:${sc(o.hi) - sc(o.lo)}%"></span><span class="one" style="left:${sc(1)}%"></span></div>
+    <span>${o.E < 3 ? "—" : o.est.toFixed(2)} <small class="note">${fmtN(o.A)}/${fmtN(o.E)}</small></span></div>`).join("")
+    + `<p class="note">Band share of your book, A/E with 95% interval (fake band), deaths actual/expected. The grey tick marks A/E = 1.</p>`;
+}
 function renderExp() {
   aeChart($("ch-ae"), ex.basis, ex.ch, ex.cum, true);
+  renderIncomeAE();
   const last = G.history[G.history.length - 1];
   const inh = G.history.filter((h) => h.inherited).length;
   $("ex-note").textContent = (inh ? `Years ≤ 0 are the inherited book. ` : "") + (ex.basis === "amount" ? "By amount is noisier: a few big policies swing it, so the interval is wider than a simple Poisson one." : "The band narrows as deaths pile up. If the whole band sits above 1, your basis is probably too light.") + " (Fake band in this mockup.)";
@@ -863,9 +934,11 @@ function flip(from, to, count) {
   let k = Math.round(count / 50 + (rng() - 0.5));
   if (k <= 0) return [];
   const idx = [];
-  for (let tries = 0; tries < dots.n * 3 && idx.length < k; tries++) {
+  for (let tries = 0; tries < dots.n * 6 && idx.length < k; tries++) {
     const i = Math.floor(rng() * dots.n);
-    if (from.includes(dots.code[i])) { dots.code[i] = to; idx.push(i); }
+    if (!from.includes(dots.code[i])) continue;
+    if ((to === 1 || to === 2) && rng() > INC_W[to === 1 ? "broker" : "direct"][dots.inc[i] - 1] / 0.4) continue; // brokers reach the rich, direct skews poorer
+    dots.code[i] = to; idx.push(i);
   }
   return idx;
 }
@@ -886,9 +959,12 @@ function syncDots() {
   }
 }
 const DOTC = () => [css("--unins"), css("--broker"), css("--direct"), css("--rivA"), css("--rivB"), "#ff2d2d", css("--muted")];
+let dotMode = "status";
+const AGE_COL = (a) => { const t = (a - 18) / 46; return `hsl(${200 - t * 170}, 60%, ${62 - t * 22}%)`; };
 function renderDots() {
   const cv = $("dots"), ctx = cv.getContext("2d");
   const cols = Math.ceil(Math.sqrt(dots.n)), cell = cv.width / cols, r = Math.max(1, cell * 0.36);
+  if (dotMode !== "status") return renderDotsBy(ctx, cv, cols, cell, r);
   const C = DOTC();
   ctx.clearRect(0, 0, cv.width, cv.height);
   for (let i = 0; i < dots.n; i++) {
@@ -902,6 +978,24 @@ function renderDots() {
   const names = ["Uninsured", "You · broker", "You · direct", "Naive Mutual", "Credo Life", "Died this turn", "Died earlier"];
   $("dots-legend").innerHTML = names.map((n, k) => `<span><i style="background:${C[k]}"></i>${n}: ${fmtN(counts[k])} dots</span>`).join("");
   $("dots-sub").textContent = `${fmtN(G.cfg.lives)} simulated adults in Gauteng · 1 dot = 50 lives`;
+}
+function renderDotsBy(ctx, cv, cols, cell, r) {
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  for (let i = 0; i < dots.n; i++) {
+    const c = dots.code[i], insured = c >= 1 && c <= 4, mine = c === 1 || c === 2;
+    ctx.fillStyle = dotMode === "income" ? BAND_COL[dots.inc[i] - 1] : AGE_COL(dots.age[i]);
+    ctx.globalAlpha = c >= 5 ? 0.15 : mine ? 1 : insured ? 0.55 : 0.28;
+    ctx.beginPath(); ctx.arc((i % cols) * cell + cell / 2, Math.floor(i / cols) * cell + cell / 2, mine ? r * 1.15 : r * 0.8, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  if (dotMode === "income") {
+    const all = [0, 0, 0, 0, 0], mineC = [0, 0, 0, 0, 0];
+    for (let i = 0; i < dots.n; i++) { if (dots.code[i] >= 5) continue; all[dots.inc[i] - 1]++; if (dots.code[i] === 1 || dots.code[i] === 2) mineC[dots.inc[i] - 1]++; }
+    const ta = all.reduce((a, b) => a + b, 0) || 1, tm = mineC.reduce((a, b) => a + b, 0) || 1;
+    $("dots-legend").innerHTML = BAND_COL.map((c, k) => `<span><i style="background:${c}"></i>Band ${k + 1} (R${(INC_BANDS[k][0] / 1000).toFixed(0)}k–${(INC_BANDS[k][1] / 1000).toFixed(0)}k pm): ${pct(all[k] / ta, 0)} of adults, ${pct(mineC[k] / tm, 0)} of your book</span>`).join("") + `<span class="note">Bright, larger dots are your policyholders; faint dots are everyone else.</span>`;
+  } else {
+    $("dots-legend").innerHTML = [18, 30, 40, 50, 64].map((a) => `<span><i style="background:${AGE_COL(a)}"></i>Age ${a}</span>`).join("") + `<span class="note">Bright, larger dots are your policyholders.</span>`;
+  }
 }
 function flashDeaths() {
   if (tab !== "dots" || !recentDeaths.length) { recentDeaths = []; return; }
@@ -924,7 +1018,7 @@ function dotTip(e) {
   const i = cy * cols + cx; if (i < 0 || i >= dots.n) return;
   const c = dots.code[i];
   const who = ["No cover", `Insured with you (broker), cover ${fmtR(G.product.sa * 1.15)}`, `Insured with you (direct), cover ${fmtR(G.product.sa * 0.85)}`, "Insured with Naive Mutual", "Insured with Credo Life", "Died this turn", "Died"][c];
-  $("dots-tip").innerHTML = `<b>Life #${(i * 50 + 17).toLocaleString("en-ZA")}</b><br>Age ${dots.age[i]}, ${dots.sex[i] ? "female" : "male"}, income band ${dots.inc[i]}, ${dots.smoke[i] ? "smoker" : "non-smoker"}<br>${who}<br>True mortality: <b>🔒 hidden</b> (frailty is never shown)`;
+  $("dots-tip").innerHTML = `<b>Life #${(i * 50 + 17).toLocaleString("en-ZA")}</b><br>Age ${dots.age[i]}, ${dots.sex[i] ? "female" : "male"}, earns ${fmtR(incomeOf(i))} a month (band ${dots.inc[i]}), ${dots.smoke[i] ? "smoker" : "non-smoker"}<br>${who}<br>True mortality: <b>🔒 hidden</b> (frailty is never shown)`;
 }
 
 // ---------- ruin and game over ----------
@@ -1047,6 +1141,7 @@ function wire() {
     setTimeout(() => { b.textContent = "Trigger now"; b.disabled = false; }, 2500);
   }));
   $("dots").addEventListener("mousemove", dotTip);
+  $$("#dots-seg button").forEach((b) => b.addEventListener("click", () => { dotMode = b.dataset.v; $$("#dots-seg button").forEach((x) => x.classList.toggle("on", x === b)); renderDots(); }));
   window.addEventListener("resize", () => renderAll());
   startUI();
 }
