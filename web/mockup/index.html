@@ -43,6 +43,12 @@
         <p class="note">Same seed + same decisions = the same history, so you can replay a game and try another strategy.</p>
       </div>
     </div>
+    <h2>2 · Pick your rivals</h2>
+    <div class="card">
+      <label class="row" style="max-width:360px">Number of rival insurers <select id="cfg-nriv"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
+      <div id="cfg-rivals" class="rival-grid"></div>
+      <p class="note">Every bot submits the same decisions a human would, so the engine never knows who is playing. More rivals means a tougher, more fragmented market.</p>
+    </div>
     <p><button id="btn-start" class="big">Start the company →</button></p>
     <footer>Mockup by Claude (Anthropic) to show the intended gameplay. Engine by Devon. See <code>docs/AUTHORSHIP.md</code>. <a href="../">Back to site</a></footer>
   </div>
@@ -75,6 +81,9 @@
       <button data-tab="exp">📈 Experience lab</button>
       <button data-tab="dots">⚫ Population</button>
       <button data-tab="events">⚡ Events <em>v1.1</em></button>
+      <button data-tab="invest">🏦 Investments <em>v1.1</em></button>
+      <button data-tab="holders">💼 Shareholders <em>v1.1</em></button>
+      <button data-tab="forecast">🔮 Forecasting <em>v1.1</em></button>
       <hr>
       <button id="btn-ruin" class="ghost small" title="Preview the ruin screen">💀 Preview ruin</button>
       <button id="btn-restart" class="ghost small">↺ New game</button>
@@ -140,6 +149,25 @@
             <svg id="ch-prem-age" class="chart short"></svg>
             <p class="note">Your price vs the rivals for every entry age. Where you're cheapest, you win the business, and the people who know they're risky shop hardest (anti-selection).</p>
             <p class="note warn">Fake premium curve. The real one comes from the equivalence principle in Devon's engine.</p>
+          </div>
+        </div>
+
+        <div class="grid2">
+          <div class="card">
+            <h3>Pricing desk</h3>
+            <label class="toggle"><input type="checkbox" id="pd-manual"> <b>Set the premium myself</b> <span class="note">(age 38 male, your sum assured; other ages scale with it)</span></label>
+            <label class="row">Your premium <span>R <input id="pd-G" type="number" step="50"> / yr</span></label>
+            <div id="pd-out"></div>
+            <h3 style="margin-top:1rem">Suggested premiums</h3>
+            <table class="fin" id="pd-sugg"></table>
+          </div>
+          <div class="card">
+            <h3>How sure are you of your basis?</h3>
+            <p class="note">Your A/E is an estimate with an interval. Price at the bottom of it and you may be underpriced; at the top and you may be uncompetitive.</p>
+            <div id="pd-ae"></div>
+            <h3 style="margin-top:1rem">Process vs parameter risk</h3>
+            <svg id="ch-ppr" class="chart short"></svg>
+            <p class="note">Process risk (random deaths) shrinks as your book grows; parameter risk (not knowing the true mortality level) doesn't. Past the crossover, more policies won't save you: only better data will.</p>
           </div>
         </div>
 
@@ -235,6 +263,26 @@
         <div class="seg" id="ex-cum-seg"><button data-v="cum" class="on">Cumulative</button><button data-v="year">Each year</button></div>
         <div class="card"><h3>A/E with 95% interval</h3><svg id="ch-ae" class="chart tall"></svg>
           <p class="note" id="ex-note"></p></div>
+        <div class="grid2">
+          <div class="card">
+            <h3>Export my experience</h3>
+            <p>Download your policyholders' records and build your own life table: in Excel, R or Python.</p>
+            <p><button id="btn-dl-pol">⬇ Policy records (CSV)</button> <button class="ghost" id="btn-dl-dict">Data dictionary</button></p>
+            <p class="note">One row per policy: entry and exit quarter, exit reason (death, lapse, expiry, or still in force at the valuation date), age, sex, income band, channel, sum assured. Quarterly data with lapses and policies still in force means <b>censoring</b> is your problem to handle when you work out exposure. Nothing hidden (frailty, true q) is ever exported.</p>
+          </div>
+          <div class="card">
+            <h3>Upload your graduated table</h3>
+            <p><input type="file" id="up-file" accept=".csv,text/csv"> <button class="ghost small" id="up-sample">Try a sample table</button></p>
+            <ul class="checks" id="up-checks"><li class="note">CSV with two columns: <code>age,qx</code>. Ages 18–65.</li></ul>
+            <div id="up-actions" class="hidden"><button id="up-use">Use as my pricing basis</button> <span class="note" id="up-used"></span></div>
+          </div>
+        </div>
+        <div class="card hidden" id="grad-card">
+          <h3>Graduation tests <small>(A212) · your table vs your own deaths</small></h3>
+          <div class="grid2"><div><table class="fin" id="grad-table"></table></div>
+          <div><svg id="ch-zx" class="chart"></svg><p class="note">Standardised deviations z<sub>x</sub> = (A<sub>x</sub> − E<sub>x</sub>q<sub>x</sub>) ÷ √(E<sub>x</sub>q<sub>x</sub>(1 − q<sub>x</sub>)) by age. Too many big bars: poor fit. Long runs of one colour: the shape is wrong.</p></div></div>
+          <p class="note warn">Mockup: these test results are fake (random). The real tests are computed by Devon's engine (graduation.py) from your table, your deaths and your central exposure.</p>
+        </div>
         <div class="card"><h3>A/E by income band <small>(cumulative, by count)</small></h3><div id="ex-inc"></div>
           <p class="note">Your basis charges every band the same rate, but true mortality falls steeply with income. If your book drifts towards low bands (say through the direct channel), your overall A/E rises even though no single person changed.</p></div>
         <div class="grid2">
@@ -276,6 +324,56 @@
           <div class="card ev"><h3>⚔️ War / crisis</h3><p>Interest rates jump, then drift back. Reserves and asset values move.</p><button data-ev="war">Trigger now</button></div>
           <div class="card ev"><h3>🌡️ Heatwave</h3><p>Mortality spikes for a quarter, worst for the old and the poor. Is your A/E jump bad luck or a bad basis?</p><button data-ev="heat">Trigger now</button></div>
           <div class="card ev"><h3>📰 Scandal</h3><p>Your brand takes a hit for a few quarters. New business dries up even if your price is the best.</p><button data-ev="scandal">Trigger now</button></div>
+        </div>
+      </div>
+
+      <!-- INVESTMENTS (v1.1) -->
+      <div class="pane hidden" data-pane="invest">
+        <h2>Investments and ALM <small class="tag">v1.1 preview</small></h2>
+        <p class="note">Choose what your assets are invested in, then see how a rate shock hits assets and liabilities differently. Preview only: in the mockup this doesn't change the game's investment income yet.</p>
+        <div class="grid2">
+          <div class="card">
+            <h3>Asset mix</h3>
+            <label class="row">Cash <span><input type="range" id="iv-cash" min="0" max="100" value="20"> <b id="iv-cash-out"></b></span></label>
+            <label class="row">Short bonds (3 yrs) <span><input type="range" id="iv-sb" min="0" max="100" value="40"> <b id="iv-sb-out"></b></span></label>
+            <label class="row">Long bonds (12 yrs) <span><input type="range" id="iv-lb" min="0" max="100" value="30"> <b id="iv-lb-out"></b></span></label>
+            <label class="row">Equities <span><input type="range" id="iv-eq" min="0" max="100" value="10"> <b id="iv-eq-out"></b></span></label>
+            <div id="iv-kpis" class="pt-kpis" style="grid-template-columns:1fr 1fr"></div>
+          </div>
+          <div class="card">
+            <h3>Rate shock</h3>
+            <table class="fin" id="iv-shock"></table>
+            <p class="note">Term-assurance reserves are small and short, so most of the rate risk sits in how you invest your capital. Matching durations makes the net line close to zero.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- SHAREHOLDERS (v1.1) -->
+      <div class="pane hidden" data-pane="holders">
+        <h2>Shareholders <small class="tag">v1.1 preview</small></h2>
+        <div class="grid3" id="sh-kpis"></div>
+        <div class="grid2">
+          <div class="card"><h3>Share price</h3><svg id="ch-shp" class="chart"></svg></div>
+          <div class="card"><h3>Return on equity vs the 14% hurdle</h3><svg id="ch-roe" class="chart"></svg><p class="note">Below the dashed line you're destroying value: shareholders could earn more elsewhere for the same risk.</p></div>
+        </div>
+        <div class="card">
+          <h3>Capital actions</h3>
+          <p><button id="sh-div">Pay a dividend</button> <button id="sh-debt" class="ghost">Issue R100m subordinated debt at 11%</button> <button id="sh-eq" class="ghost">Raise R100m new equity</button></p>
+          <p class="note" id="sh-note"></p>
+        </div>
+      </div>
+
+      <!-- FORECASTING (v1.1) -->
+      <div class="pane hidden" data-pane="forecast">
+        <h2>Forecasting lab <small class="tag">v1.1 preview</small></h2>
+        <div class="card">
+          <h3>Interest rates: fit a CIR model and forecast</h3>
+          <p><button id="fc-fit">Fit CIR to the rate history</button> <span class="note">dr = a(θ − r)dt + σ√r dW</span></p>
+          <div class="grid2"><div><svg id="ch-fan" class="chart tall"></svg></div><div><table class="fin" id="fc-params"></table><p class="note">The true parameters are hidden until the game ends, just like the true mortality. The fan shows 5–95% and 25–75% of simulated paths.</p></div></div>
+        </div>
+        <div class="card">
+          <h3>Mortality trend from national statistics</h3>
+          <div class="grid2"><div><svg id="ch-trend" class="chart"></svg></div><div><table class="fin" id="fc-trend"></table><p class="note">Crude death rates for ages 45–54 from "national statistics" (fake). Fit a log-linear trend to estimate yearly mortality improvement, then decide whether to build it into your basis.</p></div></div>
         </div>
       </div>
     </main>
