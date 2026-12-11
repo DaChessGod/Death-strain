@@ -140,12 +140,19 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tests: the two $\text{Var}(L_0)$ methods agree; percentile premium → equivalence premium as $N \to \infty$; it is above it for small $N$; simulated portfolios of $N$ policies make a loss in about 5% of seeds; R cross-check of one case
 - [ ] D · Tests: $G$ reduces to $P$ when expenses, commission and margin are 0; R cross-check of a few premiums
 
+**Product line-up and the endowment unlock** (spec §4.1.1)
+- [ ] D · `Product` type in config: term (always available) and endowment (locked); each insurer keeps a set of launched products and their own price lists
+- [ ] D · Endowment EPVs and gross premium: $A_{x:\overline{n}|} = A^1_{x:\overline{n}|} + {}_nE_x$, reusing the term functions
+- [ ] D · Launch decision: launch cost, SCR add-on while it beds in, $k$-quarter delay before sale; refuse if free assets are too low
+- [ ] D · Tests: endowment premium > term premium for the same $(x, n, S)$; ${}_nE_x$ check against F&T at 4%; a launch takes exactly $k$ quarters; a refused launch changes nothing
+
 **`valuation.py`**
 - [ ] D · Net premium reserve ${}_tV$ for every in-force policy at any quarter (vectorised)
 - [ ] D · DSAR, EDS, ADS, mortality profit by channel
 - [ ] D · Decide: revalue old policies when $m$ changes? (`game-loop.md` §5)
 - [ ] D · `explain_policy`: every intermediate value for one policy in one quarter (q, v, PVs, reserve before/after, DSAR), for the calculation sheet
 - [ ] D · Tests: ${}_0V = 0$, ${}_nV = 0$, recursion at every quarter and every year, prospective = retrospective, profit = EDS − ADS; `dt = 1` reproduces the annual results
+- [ ] D · Endowment reserves: same recursion, ${}_{n}V = S$ at maturity; maturity payments in the cash flows; test: prospective = retrospective at every duration
 
 **`capital.py`**
 - [ ] D · Cash flows per step: premiums, commission, per-policy expenses, **fixed overhead**, interest $(1+i)^{dt}$, claims
@@ -157,6 +164,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Per-policy-year cash flows: premium, expenses, commission, interest, expected claims, increase in reserve
 - [ ] D · Profit vector, profit signature, NPV at a risk discount rate, profit margin
 - [ ] D · Tests: with experience = basis and RDR = $i$, NPV equals the EPV of the premium margin; R cross-check of one profit signature
+
+- [ ] D · Profit test works per product (endowment adds the maturity cash flow); test: endowment profit signature cross-checked in R
 
 **`sim.py`** (single insurer)
 - [ ] D · `new_game(config, seed)` (`game-loop.md` §3)
@@ -227,6 +236,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Workbench sensitivity panel: nudge mortality, interest or expenses and see premium, profit margin and market rank (against the bots' current prices) move
 - [ ] C · Workbench: "premiums consistent with your data" range from the A/E interval, and the process-vs-parameter risk chart
 - [ ] C · Start screen: presets, starting capital, fixed overhead, horizon slider (20–40 years), time step, number of rivals and their strategies
+- [ ] C · Products screen: launched and locked products, launch cost, capital hit and countdown; per-product tabs in the report and Workbench
 
 **Friday demo:** the full game playable in the browser, ugly but correct.
 
@@ -301,6 +311,12 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · The board fires you after a falling share price plus supervision (a game-over)
 - [ ] D · Tests: dividends and raises keep assets = liabilities + equity; dilution maths by hand for one raise
 - [ ] C · Shareholder panel: share price chart, raise / borrow / dividend controls, board mood
+
+**More products to unlock** (v1.1–v2, each with its own EPVs, reserves, profit test and tests)
+- [ ] D · Bond (mortgage) cover with a reducing sum insured
+- [ ] D · Annuities (longevity risk; needs the improvement trend from the Forecasting lab)
+- [ ] D · Funeral cover (needs family lives; see `ideas.md` couples / children)
+- [ ] D · Unit-linked, once the ALM asset mix exists
 
 **Forecasting lab** (Devon, 11 Dec 2026; v1.1, pieces can slip to v2)
 - [ ] D · Mortality improvement in the hidden truth: a time trend on $\mu$ (by age band, hidden rate), plus the heatwave shocks above. Without it there is nothing to forecast. Test: improvement off reproduces v1
