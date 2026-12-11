@@ -145,6 +145,24 @@
 
         <div class="grid2">
           <div class="card">
+            <h3>Who buys this? <small>at your current price</small></h3>
+            <div id="wb-who"></div>
+          </div>
+          <div class="card">
+            <h3>Rate card <small id="wb-rc-sub"></small></h3>
+            <div class="pt-wrap"><table class="ratecard" id="wb-rc"></table></div>
+            <div class="legend"><span><i style="background:var(--ok)"></i>you're cheapest</span><span><i style="background:var(--amber)"></i>middle</span><span><i style="background:var(--accent)"></i>dearest</span></div>
+            <p class="note">Monthly premium per policy. You'll win the green cells, so the people in them become your book: check they're not the ones your basis underprices.</p>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Reserve and death strain over the term <small id="wb-rv-sub"></small></h3>
+          <div class="grid2"><div><svg id="ch-resv" class="chart short"></svg><p class="note">Net premium reserve ₜV per policy. Level premiums overpay for the early years and underpay later, so a reserve builds up, then runs off to zero at expiry: the term-assurance hump.</p></div>
+          <div><svg id="ch-dsar" class="chart short"></svg><p class="note">Death strain at risk S − ₜV: what one death costs you over and above the reserve. For term cover it stays close to the full sum assured.</p></div></div>
+        </div>
+
+        <div class="grid2">
+          <div class="card">
             <h3>Present values at issue <small id="wb-pv-sub"></small></h3>
             <div id="wb-pv"></div>
             <p class="note">Equivalence principle: at the gross premium, PV of premiums = PV of benefits + expenses + commission + margin. The two bars must be the same length.</p>
@@ -217,6 +235,8 @@
         <div class="seg" id="ex-cum-seg"><button data-v="cum" class="on">Cumulative</button><button data-v="year">Each year</button></div>
         <div class="card"><h3>A/E with 95% interval</h3><svg id="ch-ae" class="chart tall"></svg>
           <p class="note" id="ex-note"></p></div>
+        <div class="card"><h3>A/E by income band <small>(cumulative, by count)</small></h3><div id="ex-inc"></div>
+          <p class="note">Your basis charges every band the same rate, but true mortality falls steeply with income. If your book drifts towards low bands (say through the direct channel), your overall A/E rises even though no single person changed.</p></div>
         <div class="grid2">
           <div class="card">
             <h3>Credibility</h3>
@@ -236,6 +256,7 @@
       <!-- DOTS -->
       <div class="pane hidden" data-pane="dots">
         <h2>Population <small id="dots-sub"></small></h2>
+        <div class="seg" id="dots-seg"><button data-v="status" class="on">Colour by status</button><button data-v="income">Income band</button><button data-v="age">Age</button></div>
         <div class="dots-wrap">
           <canvas id="dots" width="800" height="800"></canvas>
           <div class="dots-side">

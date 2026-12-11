@@ -129,3 +129,17 @@ ol.deriv { padding-left: 1.2rem; margin: 0; font-size: .92rem; } ol.deriv li { m
 @media (max-width: 820px) { .pt-kpis { grid-template-columns: 1fr 1fr; } }
 .pt-wrap { overflow-x: auto; } table.pt { font-size: .82rem; } table.pt td, table.pt th { padding: .25rem .45rem; white-space: nowrap; }
 .sw { display: inline-block; width: .7rem; height: .7rem; border-radius: 2px; margin-right: .35rem; vertical-align: -1px; }
+
+/* income + product lab extras */
+.incrow { display: grid; grid-template-columns: 7.5rem 1fr 7rem; gap: .5rem; align-items: center; font-size: .85rem; margin: .35rem 0; }
+.incrow .bar { position: relative; height: 16px; background: var(--line); border-radius: 4px; }
+.incrow .bar i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 4px; }
+.incrow .bar .ci { position: absolute; top: 6px; height: 4px; background: var(--fg); opacity: .55; border-radius: 2px; }
+.incrow .bar .one { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--muted); }
+.incrow span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+table.ratecard { font-size: .8rem; } table.ratecard td { text-align: center; color: #fff; font-variant-numeric: tabular-nums; padding: .25rem .4rem; border: 2px solid var(--card); border-radius: 4px; }
+table.ratecard th { text-align: center; }
+.who h4 { margin: .6rem 0 .2rem; font-size: .85rem; color: var(--muted); font-weight: 600; }
+.mixbar { display: flex; height: 20px; border-radius: 5px; overflow: hidden; font-size: .7rem; color: #fff; }
+.mixbar div { display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; }
+.bigstat { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
