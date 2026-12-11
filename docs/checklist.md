@@ -140,7 +140,12 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tests: the two $\text{Var}(L_0)$ methods agree; percentile premium → equivalence premium as $N \to \infty$; it is above it for small $N$; simulated portfolios of $N$ policies make a loss in about 5% of seeds; R cross-check of one case
 - [ ] D · Tests: $G$ reduces to $P$ when expenses, commission and margin are 0; R cross-check of a few premiums
 
-**Product line-up: tiers, start choice and unlocks** (spec §4.1.1; demo = level term, decreasing term, endowment)
+**Generic product layer** (spec §4.1.1; design this before any single product)
+- [ ] D · A product is data: death benefit by duration, survival/maturity benefit, premium pattern, term (or to age 100)
+- [ ] D · One EPV function, one reserve recursion and one cash-flow builder for every such product; Workbench, reports, profit test and calc sheet all read from it
+- [ ] D · Tests: the generic EPV reproduces your hand-written term $A^1$ and $\ddot a$ exactly; a pure endowment plus a term assurance equals an endowment assurance
+
+**Product line-up: tiers, start choice and unlocks** (demo core = level term, decreasing term, endowment; stretch = whole life, member-only funeral)
 - [ ] D · `Product` type in config with a tier (basic / intermediate / advanced); each insurer keeps its launched products and a price list per product
 - [ ] D · Start choice: the player picks 1–2 basic products; validation refuses intermediate or advanced at the start
 - [ ] D · Decreasing term (bond cover): sum insured schedule $S_t$, EPVs with $\sum v^{t+1} S_{t+1}\, {}_{t|}q_x$
@@ -319,9 +324,9 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tests: dividends and raises keep assets = liabilities + equity; dilution maths by hand for one raise
 - [ ] C · Shareholder panel: share price chart, raise / borrow / dividend controls, board mood
 
-**More products to unlock** (v1.1–v2; each with its own EPVs, reserves, profit test and tests; spec §4.1.1)
-- [ ] D · Funeral, member only (basic; v1.1). Extended-family cover v2 (needs family lives)
-- [ ] D · Whole life (intermediate; v1.1)
+**More products to unlock** (v1.1–v2 unless pulled into the demo; spec §4.1.1)
+- [ ] D · Funeral, member only (basic; demo stretch via the generic layer). Extended-family cover v2 (needs family lives)
+- [ ] D · Whole life (intermediate; demo stretch via the generic layer)
 - [ ] D · Life annuity (advanced; v1.1, after the mortality-improvement trend)
 - [ ] D · Unit-linked (advanced; v1.1, after the ALM asset mix)
 - [ ] D · Critical illness / disability (advanced; v2, every morbidity rate an assumption)
