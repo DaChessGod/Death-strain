@@ -73,13 +73,14 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Export function: returns the insurer's policy records as plain columns (no file I/O in the engine), from an allow-list of observable fields only
 - [ ] D · Tests: exported columns equal the allow-list (no frailty, no true $q$); in force at end = entries − deaths − lapses − expiries; exported deaths match the simulated deaths of policyholders; entry ≤ exit for every row
 
-**Exposure and crude rates** (the player's side of the export; native, in `research/`)
+**`exposure.py`** (what the player does with the export; the engine needs it too, to run the in-app graduation tests)
 - [ ] D · Pick an age definition and rate interval (e.g. age last birthday, life year) and write it down
 - [ ] D · Central exposure $E^c_x$ from entry and exit quarters (left-truncated entries, right-censored lapses, expiries and the valuation date)
 - [ ] D · Initial exposure $E_x$; decide where a death sits inside its quarter, and why the discrete-quarter engine makes that choice matter
 - [ ] D · Crude $\hat q_x = A_x / E_x$ and $\hat\mu_{x+½} = A_x / E^c_x$
 - [ ] D · Tests: $\sum E^c$ equals the census sum (in-force count × ¼ over all quarters); a big book with frailty and all multipliers switched off recovers the UN $q_x$ within its confidence band
 - [ ] D · R cross-check of exposures for a 5-policy toy book worked by hand
+- [ ] D · Play the player: export a stub book, graduate it yourself in R (your write-up becomes the example on the methodology page)
 
 **Front end (Claude)**
 - [ ] C · Static dot grid on Canvas (1 dot = 50 lives) fed by a fake array
@@ -102,6 +103,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · $A^1_{x:\overline{n}|}$ and $\ddot a_{x:\overline{n}|}$ for all entry ages at once
 - [ ] D · Net premium $P = S A^1 / \ddot a$
 - [ ] D · Basis multiplier: $q^b = \min(1, m\, q^{\text{tab}})$
+- [ ] D · A basis can come from any (age, $q_x$) array, so an uploaded table plugs in exactly like SA85-90
+- [ ] D · Upload validation: $0 \le q_x \le 1$, the game's age range covered, warning if far from the data; tests for each rejection
 - [ ] D · $\ddot a^{(4)}_{x:\overline{n}|}$ and the quarterly-premium net premium
 - [ ] D · Tests: AM92 at 4% matches *Formulae and Tables* ($\ddot a_{[x]}$, $A_{[x]}$ at a few ages); edge cases ($n = 1$, $m = 0$); $\ddot a^{(4)} \approx \ddot a - \tfrac{3}{8}(1 - v^n\,{}_np_x)$
 - [ ] D · Plot AM92 vs SA85-90 light/heavy vs UN SA on one log chart
@@ -189,6 +192,11 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Configurable number of rivals: config lists each insurer and its strategy (e.g. you + 2 to 6 bots); every one uses the same `Insurer` state and `step`
 - [ ] D · Test: a game with 6 bots runs, and a bot's decisions are identical whether it's the only rival or one of six (given the same reports)
 
+**`graduation.py`** (A212 tests of an uploaded table against the player's own $A_x$ and $E^c_x$; decided 11 Dec: export + upload + tests in the demo, fitting stays v2)
+- [ ] D · Chi-square (Wilson–Hilferty tail), individual standardised deviations, signs test, cumulative deviations, grouping of signs, serial correlation
+- [ ] D · Plain-English verdict per test ("too smooth", "biased at ages 30–40")
+- [ ] D · Tests: data simulated from the table itself fails each test in about 5% of seeds; a table scaled by 1.3 fails the chi-square and signs tests; R cross-check (`pchisq`, `pnorm`, `binom.test`) on one worked example
+
 **Custom start**
 - [ ] D · Inherited book: `new_game` lets a naive bot run your company for $k$ warm-up years, then hands it over
 - [ ] D · Start presets in config: start-up (capital, no book), mid-size, big incumbent
@@ -205,6 +213,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · A/E band chart over time; credibility meter
 - [ ] C · Live dot grid (insurer colours, deaths, new sales)
 - [ ] C · "Export my experience" button: download the policy records as CSV, with a data dictionary
+- [ ] C · Upload a table (CSV): preview, validation messages, choose it as pricing and/or reserving basis, optional scale $m$
+- [ ] C · Graduation tests screen: the six A212 tests with verdicts and a deviations-by-age chart
 - [ ] C · Workbench sensitivity panel: nudge mortality, interest or expenses and see premium, profit margin and market rank (against the bots' current prices) move
 - [ ] C · Start screen: presets, starting capital, fixed overhead, horizon slider (20–40 years), time step, number of rivals and their strategies
 
