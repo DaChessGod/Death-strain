@@ -28,7 +28,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 
 **Data plumbing (Claude)**
 - [ ] C · Table loader outside `engine/`: CSVs → numpy arrays, same code for tests and the browser worker
-- [ ] C · Stats SA P0302 (2025): Gauteng population by 5-year age group and sex, ages 18–65 → CSV (pulled forward from week 2)
+- [ ] C · Stats SA P0302 (2025): Gauteng population by 5-year age group and sex, ages 18 and over (incl. the open top group) → CSV (pulled forward from week 2)
 - [ ] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → CSV, with source note in `sources.md` (pulled forward)
 
 **`tables.py` part 1** (only what the world needs; the first vectorisation exercise)
@@ -47,7 +47,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Test: memory per life under 100 B at $N = 500{,}000$
 
 **`population.py`**
-- [ ] D · Draw $N$ lives by Gauteng age/sex shares, uniform age (in quarters) within group
+- [ ] D · Draw $N$ lives aged 18+ by Gauteng age/sex shares, uniform age (in quarters) within group; top group spread over 80–100 (spec §2, changed 11 Dec for whole life, funeral, annuities)
 - [ ] D · Income band and smoker flag (assumed prevalences)
 - [ ] D · Gamma frailty, mean 1, variance $\sigma^2$ (and $\sigma^2 = 0$ means everyone is exactly 1)
 - [ ] D · New 18-year-old cohort each year; ageing by `dt`
@@ -140,11 +140,13 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tests: the two $\text{Var}(L_0)$ methods agree; percentile premium → equivalence premium as $N \to \infty$; it is above it for small $N$; simulated portfolios of $N$ policies make a loss in about 5% of seeds; R cross-check of one case
 - [ ] D · Tests: $G$ reduces to $P$ when expenses, commission and margin are 0; R cross-check of a few premiums
 
-**Product line-up and the endowment unlock** (spec §4.1.1)
-- [ ] D · `Product` type in config: term (always available) and endowment (locked); each insurer keeps a set of launched products and their own price lists
+**Product line-up: tiers, start choice and unlocks** (spec §4.1.1; demo = level term, decreasing term, endowment)
+- [ ] D · `Product` type in config with a tier (basic / intermediate / advanced); each insurer keeps its launched products and a price list per product
+- [ ] D · Start choice: the player picks 1–2 basic products; validation refuses intermediate or advanced at the start
+- [ ] D · Decreasing term (bond cover): sum insured schedule $S_t$, EPVs with $\sum v^{t+1} S_{t+1}\, {}_{t|}q_x$
 - [ ] D · Endowment EPVs and gross premium: $A_{x:\overline{n}|} = A^1_{x:\overline{n}|} + {}_nE_x$, reusing the term functions
-- [ ] D · Launch decision: launch cost, SCR add-on while it beds in, $k$-quarter delay before sale; refuse if free assets are too low
-- [ ] D · Tests: endowment premium > term premium for the same $(x, n, S)$; ${}_nE_x$ check against F&T at 4%; a launch takes exactly $k$ quarters; a refused launch changes nothing
+- [ ] D · Launch decision: launch cost, SCR add-on while it beds in, $k$-quarter delay; tier prerequisites; refuse if free assets are too low
+- [ ] D · Tests: decreasing term with a flat schedule equals level term; endowment premium > term premium for the same $(x, n, S)$; ${}_nE_x$ against F&T at 4%; a launch takes exactly $k$ quarters; a refused launch changes nothing
 
 **`valuation.py`**
 - [ ] D · Net premium reserve ${}_tV$ for every in-force policy at any quarter (vectorised)
@@ -152,7 +154,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Decide: revalue old policies when $m$ changes? (`game-loop.md` §5)
 - [ ] D · `explain_policy`: every intermediate value for one policy in one quarter (q, v, PVs, reserve before/after, DSAR), for the calculation sheet
 - [ ] D · Tests: ${}_0V = 0$, ${}_nV = 0$, recursion at every quarter and every year, prospective = retrospective, profit = EDS − ADS; `dt = 1` reproduces the annual results
-- [ ] D · Endowment reserves: same recursion, ${}_{n}V = S$ at maturity; maturity payments in the cash flows; test: prospective = retrospective at every duration
+- [ ] D · Decreasing-term and endowment reserves: same recursion with $S_t$, and ${}_{n}V = S$ at endowment maturity; maturity payments in the cash flows; test: prospective = retrospective at every duration
 
 **`capital.py`**
 - [ ] D · Cash flows per step: premiums, commission, per-policy expenses, **fixed overhead**, interest $(1+i)^{dt}$, claims
@@ -207,8 +209,11 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Credibility bot (limited-fluctuation update)
 - [ ] D · Test: bots read only their own `Report`
 - [ ] D · Market premium (spec §4.3.1): mean and median of rivals' published rates by sex, entry age and term, from the last `Report`; tests: equals a hand average for 3 rivals, excludes the player and ruined insurers, "no market yet" when there are none
-- [ ] D · Configurable number of rivals: config lists each insurer and its strategy (e.g. you + 2 to 6 bots); every one uses the same `Insurer` state and `step`
-- [ ] D · Test: a game with 6 bots runs, and a bot's decisions are identical whether it's the only rival or one of six (given the same reports)
+- [ ] D · Configurable number of rivals, **default 10** (Devon, 11 Dec): config lists each insurer, its strategy and its product mix; every one uses the same `Insurer` state and `step`
+- [ ] D · Ten distinct rivals from a few strategies with different parameters (margin, channel mix, target segment, product mix), so the market has gaps to find
+- [ ] D · Test: a game with 10 bots runs, and a bot's decisions are identical whether it's the only rival or one of ten (given the same reports)
+- [ ] D · Check: with 11 insurers sharing $N$, is the player's book big enough for A/E to mean anything within 20 years? If not, raise insurance take-up or $N$ (log the choice)
+- [ ] C · Re-run the Pyodide benchmark with 11 insurers × 3 products (expect a small cost: logit choice is only over shoppers, and valuation is vectorised over all policies whoever holds them)
 
 **`graduation.py`** (A212 tests of an uploaded table against the player's own $A_x$ and $E^c_x$; decided 11 Dec: export + upload + tests in the demo, fitting stays v2)
 - [ ] D · Chi-square (Wilson–Hilferty tail), individual standardised deviations, signs test, cumulative deviations, grouping of signs, serial correlation
@@ -218,6 +223,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 **Custom start**
 - [ ] D · Inherited book: `new_game` lets a naive bot run your company for $k$ warm-up years, then hands it over
 - [ ] D · Start presets in config: start-up (capital, no book), mid-size, big incumbent
+- [ ] D · `market_overview(state)`: observable-only aggregates after the warm-up (who sells what, rate cards, insured share and average price by age band × income band × product); test: no hidden fields, shares sum correctly
 - [ ] D · Test: same seed + preset gives the same starting book
 
 **`sim.py`** (multi-insurer)
@@ -236,7 +242,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Workbench sensitivity panel: nudge mortality, interest or expenses and see premium, profit margin and market rank (against the bots' current prices) move
 - [ ] C · Workbench: "premiums consistent with your data" range from the A/E interval, and the process-vs-parameter risk chart
 - [ ] C · Start screen: presets, starting capital, fixed overhead, horizon slider (20–40 years), time step, number of rivals and their strategies
-- [ ] C · Products screen: launched and locked products, launch cost, capital hit and countdown; per-product tabs in the report and Workbench
+- [ ] C · Products screen: tiers, launched and locked products, launch cost, capital hit and countdown; per-product tabs in the report and Workbench
+- [ ] C · Niche finder on the start screen (spec §4.1.2): rival product and channel map, rate cards, segment heatmap with under-served segments highlighted
 
 **Friday demo:** the full game playable in the browser, ugly but correct.
 
@@ -312,11 +319,12 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tests: dividends and raises keep assets = liabilities + equity; dilution maths by hand for one raise
 - [ ] C · Shareholder panel: share price chart, raise / borrow / dividend controls, board mood
 
-**More products to unlock** (v1.1–v2, each with its own EPVs, reserves, profit test and tests)
-- [ ] D · Bond (mortgage) cover with a reducing sum insured
-- [ ] D · Annuities (longevity risk; needs the improvement trend from the Forecasting lab)
-- [ ] D · Funeral cover (needs family lives; see `ideas.md` couples / children)
-- [ ] D · Unit-linked, once the ALM asset mix exists
+**More products to unlock** (v1.1–v2; each with its own EPVs, reserves, profit test and tests; spec §4.1.1)
+- [ ] D · Funeral, member only (basic; v1.1). Extended-family cover v2 (needs family lives)
+- [ ] D · Whole life (intermediate; v1.1)
+- [ ] D · Life annuity (advanced; v1.1, after the mortality-improvement trend)
+- [ ] D · Unit-linked (advanced; v1.1, after the ALM asset mix)
+- [ ] D · Critical illness / disability (advanced; v2, every morbidity rate an assumption)
 
 **Forecasting lab** (Devon, 11 Dec 2026; v1.1, pieces can slip to v2)
 - [ ] D · Mortality improvement in the hidden truth: a time trend on $\mu$ (by age band, hidden rate), plus the heatwave shocks above. Without it there is nothing to forecast. Test: improvement off reproduces v1
