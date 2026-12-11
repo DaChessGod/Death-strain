@@ -42,8 +42,8 @@ const css = (name) => getComputedStyle(document.documentElement).getPropertyValu
 // ---------- presets for the custom start ----------
 const PRESETS = {
   startup: { label: "🚀 Start-up", desc: "R150m capital, R12m overhead, no book. Every policy is new and overhead bites hard.", capital: 150, overhead: 12, warmup: 0, name: "Ubuntu Life" },
-  mid: { label: "🏢 Mid-size", desc: "R600m capital, R45m overhead, a 5-year book inherited from a naive manager.", capital: 600, overhead: 45, warmup: 5, name: "Highveld Assurance" },
-  big: { label: "🏛️ Big incumbent", desc: "R2.5bn capital, R140m overhead, a 15-year book. Lots of data, lots of legacy pricing.", capital: 2500, overhead: 140, warmup: 15, name: "Jacaranda Mutual" },
+  mid: { label: "🏢 Mid-size", desc: "R300m capital, R45m overhead, a 5-year book inherited from a naive manager.", capital: 300, overhead: 45, warmup: 5, name: "Highveld Assurance" },
+  big: { label: "🏛️ Big incumbent", desc: "R1.2bn capital, R110m overhead, a 15-year book. Lots of data, lots of legacy pricing.", capital: 1200, overhead: 110, warmup: 15, name: "Jacaranda Mutual" },
   custom: { label: "🛠️ Custom", desc: "Set your own capital, overhead and inherited book below." },
 };
 
@@ -122,6 +122,9 @@ function step(h, warm = false) {
   const ch = warm ? { broker: true, direct: true } : G.channels;
   if (!G.cur) G.cur = blankYear();
   const cur = G.cur;
+  const before = warm ? null : snapshot();
+  const qLabel = `Q${G.q} · Year ${G.year}`;
+  const heatOn = G.heatQ > 0, scandalOn = G.scandalQ > 0;
 
   // events (v1.1 teasers) and the fake short rate
   const theta = 0.075, a = 0.23;
@@ -202,16 +205,87 @@ function step(h, warm = false) {
 
   if (!warm) moveDots(nbB, nbD, nb, A, lapses, expiries);
 
+  if (!warm) {
+    const rivalMoves = quarterRivalMoves();
+    const q = {
+      label: qLabel, h, before, after: snapshot(), heatOn, scandalOn, rivalMoves,
+      nb: { broker: nbB, direct: nbD }, ages: { broker: ageSplit(nbB, AGE_W.broker), direct: ageSplit(nbD, AGE_W.direct) },
+      A, E, Aamt, lapses, expiries, premiums, commission, expenses, overhead, claims, interest, V0, V1,
+      claimsList: fakeClaims(A, p), myG, nbShare: nb[0] / Math.max(nb.reduce((s, v) => s + v, 0), 1),
+    };
+    q.profit = premiums + interest - claims - commission - expenses - overhead - (V1 - V0);
+    q.prev = cur.quarters.length ? cur.quarters[cur.quarters.length - 1] : G.lastQ;
+    q.headlines = quarterHeadlines(q);
+    cur.quarters.push(q);
+    G.lastQ = q;
+  }
+
   // clock
   G.q += h * 4;
   if (G.q > 4) closeYear(warm, myG, rivalG);
   G.rateHist.push([G.history.length + (G.q - 1) / 4, G.rate]);
 }
 
+const scrNow = () => 2.576 * Math.sqrt(Math.max(totalPols() * BASE_Q * 1.2, 1)) * G.product.sa * 1.05 + totalPols() * 40;
+function snapshot() {
+  const V = reservesTotal(), scr = scrNow();
+  const cA = G.cum.broker.A + G.cum.direct.A, cE = G.cum.broker.E + G.cum.direct.E;
+  return { assets: G.assets, V, scr, free: G.assets - V - scr, cover: (G.assets - V) / Math.max(scr, 1), pols: totalPols(), cumA: cA, cumAE: cA / Math.max(cE, 1e-9), rate: G.rate };
+}
+// fake age mix of new sales: direct skews younger
+const AGE_BANDS = ["18–29", "30–39", "40–49", "50–64"];
+const AGE_W = { broker: [0.14, 0.34, 0.33, 0.19], direct: [0.31, 0.37, 0.22, 0.10] };
+function ageSplit(n, w) { const j = w.map((x) => x * wobble(0.12)); const t = j.reduce((a, b) => a + b, 0); return j.map((x) => Math.round((n * x) / t)); }
+// fake individual death claims so the report can name notable ones
+const CAUSES = ["natural causes", "heart attack", "stroke", "cancer", "road accident", "respiratory illness", "diabetes complications", "TB", "assault", "unknown (awaiting death certificate)"];
+const PLACES = ["Soweto", "Sandton", "Pretoria East", "Tembisa", "Benoni", "Roodepoort", "Centurion", "Alexandra", "Midrand", "Germiston", "Randburg", "Mamelodi"];
+function fakeClaims(A, p) {
+  const out = [];
+  for (const c of ["broker", "direct"]) {
+    for (let k = 0; k < Math.min(A[c], 60); k++) {
+      const age = 25 + Math.floor(39 * Math.sqrt(rng()));
+      const S = Math.round((p.sa * (c === "broker" ? 1.15 : 0.85) * Math.exp(0.55 * randn() - 0.15)) / 50000) * 50000;
+      out.push({ c, age, sex: rng() < 0.62 ? "M" : "F", S: Math.max(100000, S), months: 1 + Math.floor(rng() * Math.max(6, G.avgDur * 24)), cause: pick(CAUSES), where: pick(PLACES) });
+    }
+  }
+  return out.sort((a, b) => b.S - a.S);
+}
+function quarterRivalMoves() {
+  const moves = [];
+  const nv = G.rivals[0];
+  if (nv.status !== "Ruined" && rng() < 0.25) {
+    const cut = rng() < 0.6;
+    const d = 0.01 + Math.floor(rng() * 3) / 100;
+    nv.lambda = clamp(nv.lambda + (cut ? -d : d), 0.02, 0.2);
+    moves.push(`Naive Mutual ${cut ? "cut" : "raised"} premiums by about ${Math.round(d * 100 * 1.3)}%.`);
+  }
+  if (rng() < 0.15) moves.push(pick(["Credo Life signed an exclusive deal with a large broker network.", "Credo Life hired a new head of pricing.", "Naive Mutual's billboard campaign goes up along the N1.", "Credo Life published its embedded value: up 6%."]));
+  moves.forEach((m) => addNews(m));
+  return moves;
+}
+function quarterHeadlines(q) {
+  const s = (o) => o.broker + o.direct;
+  const A = s(q.A), E = s(q.E), ae = A / Math.max(E, 1e-9), nbTot = s(q.nb);
+  const hl = [];
+  if (q.heatOn) hl.push(`🌡️ Heatwave quarter: ${fmtN(A)} deaths against ${fmtN(E)} expected.`);
+  if (q.scandalOn) hl.push(`📰 Scandal hangover: new business share down to ${pct(q.nbShare, 0)}.`);
+  if (q.after.free < 0 && q.before.free >= 0) hl.push("⚠️ Free assets went negative. The regulator has stopped new business.");
+  if (ae > 1.3 && A >= 5) hl.push(`Heavy claims quarter: A/E ${ae.toFixed(2)}. Bad luck, or a basis that's too light?`);
+  else if (ae < 0.75 && E >= 5) hl.push(`Light claims quarter: A/E ${ae.toFixed(2)}. Don't celebrate too early.`);
+  const top = q.claimsList[0];
+  if (top) hl.push(`Largest claim: ${fmtR(top.S)} for a ${top.age}-year-old ${top.sex === "M" ? "man" : "woman"} from ${top.where} (${top.cause}).`);
+  const prevNb = q.prev ? s(q.prev.nb) : null;
+  if (prevNb && Math.abs(nbTot / prevNb - 1) > 0.12) hl.push(`New sales ${nbTot > prevNb ? "up" : "down"} ${pct(Math.abs(nbTot / prevNb - 1), 0)} on last quarter.`);
+  const early = q.claimsList.filter((c) => c.months <= 6).length;
+  if (early >= 2) hl.push(`${early} claims came from policies less than 6 months old. Anti-selection, or chance?`);
+  if (q.profit < 0 && q.before.pols > 0) hl.push(`Quarter loss of ${fmtR(-q.profit)}.`);
+  return hl.length ? hl : ["A quiet quarter. Nothing unusual in the data."];
+}
+
 function blankYear() {
   const z = () => ({ broker: 0, direct: 0 });
   return { start: totalPols(), nb: z(), A: z(), E: z(), Aamt: z(), Eamt: z(), lapses: z(), expiries: z(),
-    premiums: 0, commission: 0, expenses: 0, overhead: 0, claims: 0, interest: 0, dV: 0 };
+    premiums: 0, commission: 0, expenses: 0, overhead: 0, claims: 0, interest: 0, dV: 0, quarters: [] };
 }
 
 function closeYear(warm, myG, rivalG) {
@@ -222,7 +296,7 @@ function closeYear(warm, myG, rivalG) {
   const eds = {}, ads = {};
   for (const k of ["broker", "direct"]) { eds[k] = c.E[k] * (avgS[k] - vPer); ads[k] = c.Aamt[k] - c.A[k] * vPer; }
   const dsar = G.pols.broker * avgS.broker + G.pols.direct * avgS.direct - V;
-  const scr = 2.576 * Math.sqrt(Math.max(totalPols() * BASE_Q * 1.2, 1)) * p.sa * 1.05 + totalPols() * 40;
+  const scr = scrNow();
   const cumA = G.cum.broker.A + G.cum.direct.A;
   const Z = 1 - Math.exp(-cumA / 450); // FAKE credibility curve, just to make the meter move
   const rec = {
@@ -285,17 +359,101 @@ function play(quarters) {
   const h = G.cfg.dt;
   const steps = h === 1 ? 1 : quarters;
   const yearBefore = G.year;
+  const snap0 = snapshot(), news0 = G.news.length ? G.news[0] : null;
   for (let k = 0; k < steps; k++) {
     step(h);
     if (rng() < 0.12) addNews(pick(RANDOM_NEWS));
     if (statusOf() === "ruin") { G.ruined = true; break; }
     if (G.year > G.cfg.horizon) break;
   }
+  G.ticker = tickerItems(snap0, snapshot(), news0, steps === 1 && h < 1 ? "quarter" : "turn");
   renderAll();
   if (G.ruined) { flashDeaths(); return showRuin(false); }
   if (G.year > G.cfg.horizon) { G.over = true; renderAll(); return showGameOver(); }
   flashDeaths();
+  if (h < 1 && steps === 1) return showQuarter(G.lastQ, G.year > yearBefore);
   if (G.year > yearBefore) showYearEnd(G.history[G.history.length - 1]);
+}
+
+// ---------- "since last turn" ticker ----------
+function tickerItems(a, b, news0, what) {
+  const arrow = (x, y) => (y > x ? "▲" : y < x ? "▼" : "•");
+  const items = [];
+  const dp = b.pols - a.pols;
+  items.push({ t: `Policies ${dp >= 0 ? "+" : "−"}${fmtN(Math.abs(dp))}`, good: dp >= 0 });
+  items.push({ t: `${fmtN(b.cumA - a.cumA)} deaths` });
+  items.push({ t: `Cum. A/E ${a.cumAE ? a.cumAE.toFixed(2) : "—"} → ${b.cumAE.toFixed(2)}`, good: b.cumAE <= a.cumAE || !a.cumAE });
+  items.push({ t: `Assets ${arrow(a.assets, b.assets)} ${fmtR(Math.abs(b.assets - a.assets))}`, good: b.assets >= a.assets });
+  items.push({ t: `Cover ratio ${a.cover.toFixed(2)}× → ${b.cover.toFixed(2)}×`, good: b.cover >= a.cover });
+  if (Math.abs(b.rate - a.rate) > 0.0005) items.push({ t: `Short rate ${pct(a.rate, 2)} → ${pct(b.rate, 2)}` });
+  const fresh = []; for (const n of G.news) { if (n === news0) break; fresh.push(n); }
+  fresh.filter((n) => !n.text.startsWith("Year ")).slice(0, 2).forEach((n) => items.push({ t: n.text.replace(/\.$/, "") }));
+  return { what, items };
+}
+function renderTicker() {
+  const el = $("ticker");
+  if (!G.ticker) { el.innerHTML = `<b>Since last ${G.cfg.dt < 1 ? "quarter" : "year"}:</b> nothing yet. Press Next ${G.cfg.dt < 1 ? "quarter" : "year"}.`; return; }
+  el.innerHTML = `<b>Since last ${G.ticker.what}:</b> ` + G.ticker.items.map((i) => `<span class="${i.good === true ? "up" : i.good === false ? "down" : ""}">${i.t}</span>`).join(`<i>·</i>`);
+}
+
+// ---------- quarterly report ----------
+function showQuarter(q, yearClosed) {
+  const s = (o) => o.broker + o.direct;
+  const A = s(q.A), E = s(q.E), nbT = s(q.nb), prev = q.prev;
+  const tile = (label, val, sub, cls = "") => `<div class="qt ${cls}"><small>${label}</small><b>${val}</b><span>${sub ?? ""}</span></div>`;
+  const vs = (now, then, f) => (then == null ? "" : `${now >= then ? "▲" : "▼"} ${f(Math.abs(now - then))} vs last quarter`);
+  const top = q.claimsList.slice(0, 4);
+  const earliest = q.claimsList.slice().sort((a, b) => a.months - b.months)[0];
+  const youngest = q.claimsList.slice().sort((a, b) => a.age - b.age)[0];
+  const row = (l, v, cls = "") => `<tr class="${cls}"><td>${l}</td><td class="${v < 0 ? "neg" : ""}">${fmtR(v)}</td></tr>`;
+  const netCash = q.premiums + q.interest - q.claims - q.commission - q.expenses - q.overhead;
+  modal(`<h2>📊 ${q.label} report</h2>
+    <div class="headline">${q.headlines.slice(0, 3).map((h) => `<div>${h}</div>`).join("")}</div>
+    <div class="qtiles">
+      ${tile("New policies", fmtN(nbT), vs(nbT, prev && s(prev.nb), fmtN))}
+      ${tile("Deaths", fmtN(A), `${fmtN(E)} expected · A/E ${(A / Math.max(E, 1e-9)).toFixed(2)}`, A > E * 1.2 ? "bad" : "")}
+      ${tile("Claims paid", fmtR(q.claims), vs(q.claims, prev && prev.claims, fmtR))}
+      ${tile("Quarter profit", fmtR(q.profit), vs(q.profit, prev && prev.profit, fmtR), q.profit < 0 ? "bad" : "good")}
+      ${tile("Cover ratio", `${q.after.cover.toFixed(2)}×`, `was ${q.before.cover.toFixed(2)}× · (assets − reserves) ÷ SCR`, q.after.cover < q.before.cover ? "bad" : "good")}
+      ${tile("Your NB market share", pct(q.nbShare, 0), `premium ${fmtR(q.myG)}/yr (age 38, R1m)`)}
+    </div>
+    <div class="rp-grid">
+      <div class="card"><h3>New sales by age</h3><table class="fin">
+        <tr><th>Age</th><th>Broker</th><th>Direct</th><th>Total</th></tr>
+        ${AGE_BANDS.map((b, k) => `<tr><td>${b}</td><td>${fmtN(q.ages.broker[k])}</td><td>${fmtN(q.ages.direct[k])}</td><td>${fmtN(q.ages.broker[k] + q.ages.direct[k])}</td></tr>`).join("")}
+        <tr class="tot"><td>Total</td><td>${fmtN(q.nb.broker)}</td><td>${fmtN(q.nb.direct)}</td><td>${fmtN(nbT)}</td></tr></table>
+        <p class="note">Direct buyers skew younger, but the ones who seek cover out are the ones who worry about their health.</p></div>
+      <div class="card"><h3>Policy movements</h3><table class="fin">
+        <tr><td>In force at start</td><td>${fmtN(q.before.pols)}</td></tr>
+        <tr><td>+ New business</td><td>${fmtN(nbT)}</td></tr>
+        <tr><td>− Deaths</td><td>${fmtN(A)}</td></tr>
+        <tr><td>− Lapses (broker ${fmtN(q.lapses.broker)}, direct ${fmtN(q.lapses.direct)})</td><td>${fmtN(s(q.lapses))}</td></tr>
+        <tr><td>− Expiries</td><td>${fmtN(s(q.expiries))}</td></tr>
+        <tr class="tot"><td>In force at end</td><td>${fmtN(q.after.pols)}</td></tr></table></div>
+      <div class="card"><h3>Cash flow</h3><table class="fin">
+        ${row("Premiums received", q.premiums)}${row("Investment income", q.interest)}${row("Death claims paid", -q.claims)}${row("Commission", -q.commission)}${row("Expenses", -q.expenses)}${row("Overhead", -q.overhead)}
+        ${row("Net cash flow", netCash, "tot")}</table></div>
+      <div class="card"><h3>Reserves and capital</h3><table class="fin">
+        ${row("Reserves at start", q.V0)}${row("Reserves at end", q.V1)}${row("Reserve increase (strain on profit)", -(q.V1 - q.V0))}
+        ${row("Free assets at start", q.before.free)}${row("Free assets at end", q.after.free, "tot")}</table>
+        <p class="note">Not SAM or IFRS 17: a teaching proxy.</p></div>
+    </div>
+    <div class="rp-grid">
+      <div class="card"><h3>Notable claims</h3>${top.length ? `<table class="fin claims">
+        <tr><th>Sum assured</th><th>Who</th><th>Channel</th><th>Policy age</th></tr>
+        ${top.map((c) => `<tr><td>${fmtR(c.S)}</td><td>${c.age}${c.sex}, ${c.where}<br><small class="note">${c.cause}</small></td><td>${c.c}</td><td>${c.months} mo</td></tr>`).join("")}</table>
+        <p class="note">${earliest && earliest.months <= 12 ? `Earliest claim: ${earliest.months} month${earliest.months > 1 ? "s" : ""} after the policy started. ` : ""}${youngest ? `Youngest claimant: ${youngest.age}.` : ""}</p>` : `<p class="note">No death claims this quarter.</p>`}</div>
+      <div class="card"><h3>Market and world</h3><ul class="news">
+        ${q.rivalMoves.map((m) => `<li>${m}</li>`).join("") || "<li>No rival moves this quarter.</li>"}
+        <li>Short rate ${pct(q.before.rate, 2)} → ${pct(q.after.rate, 2)}</li>
+        ${q.heatOn ? "<li>🌡️ Heatwave this quarter</li>" : ""}${q.scandalOn ? "<li>📰 Your brand is still recovering from the scandal</li>" : ""}
+      </ul></div>
+    </div>
+    <p class="note warn">Mockup: every number here is fake. In the real game this report comes from the engine's quarterly Report.</p>
+    <p>${yearClosed ? `<button id="q-year">Open the year-end report →</button>` : G.over || G.ruined ? "" : `<button id="q-next">Next quarter ▸</button>`} <button class="ghost" id="q-close">Close</button></p>`);
+  $("q-close").addEventListener("click", closeModal);
+  if ($("q-next")) $("q-next").addEventListener("click", () => { closeModal(); play(1); });
+  if ($("q-year")) $("q-year").addEventListener("click", () => showYearEnd(G.history[G.history.length - 1]));
 }
 
 // ---------- start screen ----------
@@ -343,6 +501,7 @@ function renderAll() {
 }
 
 function renderTop() {
+  renderTicker();
   $("tb-name").textContent = G.cfg.name;
   const y = Math.min(G.year, G.cfg.horizon);
   $("tb-clock").textContent = G.over ? `Game over · ${G.cfg.horizon} years` : `Year ${y} of ${G.cfg.horizon}${G.cfg.dt < 1 ? ` · Q${G.q}` : ""}`;
@@ -526,7 +685,11 @@ function reportHTML(r) {
       </table>
       <p>Death strain at risk (DSAR) at year end: <b>${fmtR(r.dsar)}</b></p>
       <p class="note">DSAR = what you'd lose if everyone died tomorrow, over and above reserves. Mortality profit = expected minus actual death strain.</p></div>
-  </div>`;
+  </div>
+  ${r.quarters && r.quarters.length > 1 ? `<div class="card"><h3>Quarter by quarter</h3><table class="fin">
+    <tr><th>Quarter</th><th>New policies</th><th>Deaths</th><th>A/E</th><th>Claims</th><th>Lapses</th><th>Profit</th><th>Cover ratio</th></tr>
+    ${r.quarters.map((q) => `<tr><td>${q.label.split(" · ")[0]}</td><td>${fmtN(s(q.nb))}</td><td>${fmtN(s(q.A))}</td><td>${(s(q.A) / Math.max(s(q.E), 1e-9)).toFixed(2)}</td><td>${fmtR(q.claims)}</td><td>${fmtN(s(q.lapses))}</td><td class="${q.profit < 0 ? "neg" : ""}">${fmtR(q.profit)}</td><td>${q.after.cover.toFixed(2)}×</td></tr>`).join("")}
+  </table><p class="note">Quarterly A/E is noisy: a handful of deaths either way swings it. That's why the Experience lab uses cumulative data.</p></div>` : ""}`;
 }
 function bindReportMaths() {
   const b = $("rp-maths"); if (!b) return;
