@@ -124,6 +124,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Poisson 95% interval with Wilson–Hilferty
 - [ ] D · Limited-fluctuation credibility $Z$ and suggested $m$
 - [ ] D · Tests: interval covers the truth in ≈95% of 2,000 seeds; $A = 0$ edge case
+- [ ] D · Premium sensitivity (spec §4.3.1): $G$ at $m_{\text{low}}$, $\widehat{AE}$, $m_{\text{high}}$ and the credibility $m$, via the pricing function; tests: $G(m_{\text{low}}) \le G(\widehat{AE}) \le G(m_{\text{high}})$, width shrinks as deaths grow, $A = 0$ handled
+- [ ] D · Process vs parameter risk series: sd of loss per policy against $N$, premium-range width against deaths observed
 
 **`products.py`**
 - [ ] D · Read the commission Annexure (GN 1015, 2018) and log the cap as `A-COM-01`
@@ -223,6 +225,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Upload a table (CSV): preview, validation messages, choose it as pricing and/or reserving basis, optional scale $m$
 - [ ] C · Graduation tests screen: the six A212 tests with verdicts and a deviations-by-age chart
 - [ ] C · Workbench sensitivity panel: nudge mortality, interest or expenses and see premium, profit margin and market rank (against the bots' current prices) move
+- [ ] C · Workbench: "premiums consistent with your data" range from the A/E interval, and the process-vs-parameter risk chart
 - [ ] C · Start screen: presets, starting capital, fixed overhead, horizon slider (20–40 years), time step, number of rivals and their strategies
 
 **Friday demo:** the full game playable in the browser, ugly but correct.
