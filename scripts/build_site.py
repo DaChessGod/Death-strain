@@ -1,0 +1,40 @@
+# Claude-written. Assembles the static site in _site/ (used by CI and for local testing).
+#   1. copies web/ as is
+#   2. if engine/deathstrain/ exists, zips it into _site/engine.zip for the Pyodide worker
+#   3. writes _site/build.json (engine present?, commit, build time) for the worker to read
+# Standard library only. Usage:  python scripts/build_site.py  then  python -m http.server -d _site
+import datetime
+import json
+import os
+import shutil
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+WEB, ENGINE, OUT = ROOT / "web", ROOT / "engine" / "deathstrain", ROOT / "_site"
+
+
+def main():
+    if OUT.exists():
+        shutil.rmtree(OUT)
+    shutil.copytree(WEB, OUT, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    (OUT / ".nojekyll").touch()  # serve files as they are on GitHub Pages
+    has_engine = ENGINE.is_dir() and any(ENGINE.rglob("*.py"))
+    if has_engine:
+        with zipfile.ZipFile(OUT / "engine.zip", "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(ENGINE.rglob("*.py")):
+                z.write(f, f.relative_to(ENGINE.parent).as_posix())
+        print(f"engine.zip: {len(list(ENGINE.rglob('*.py')))} modules")
+    else:
+        print("engine/deathstrain not found: site built without the engine")
+    build = {
+        "engine": has_engine,
+        "commit": os.environ.get("GITHUB_SHA", "local")[:7],
+        "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+    }
+    (OUT / "build.json").write_text(json.dumps(build, indent=2))
+    print(f"built {OUT}: {build}")
+
+
+if __name__ == "__main__":
+    main()

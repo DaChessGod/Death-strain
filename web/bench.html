@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<!-- Claude-written. Week 1 benchmark page (roadmap.md): placeholder one-year step at 500k and 1M lives. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Death Strain · Pyodide benchmark</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Pyodide <span>benchmark</span></h1>
+  <p class="lede">How long does one simulated year take in this browser, and how much memory does it need?</p>
+  <nav><a href="./">Home</a></nav>
+
+  <p class="warn note"><strong>Placeholder workload.</strong> The "step" timed here is a dummy with no actuarial content
+    (<code>web/py/bench_step.py</code>). It mimics the shape of the real engine step: per-life arrays in the compact dtypes
+    from the spec, a 4-way logit choice, premium and death draws, lapses, A/E-style aggregates by insurer, ageing, and a dot-grid
+    sample. Treat the timings as an order of magnitude for the real step, not a promise.</p>
+
+  <h2>Run</h2>
+  <p>
+    <label><input type="checkbox" class="size" value="100000"> 100k</label>
+    <label><input type="checkbox" class="size" value="250000"> 250k</label>
+    <label><input type="checkbox" class="size" value="500000" checked> 500k (target)</label>
+    <label><input type="checkbox" class="size" value="1000000" checked> 1M (headroom)</label>
+  </p>
+  <p><label>Years per run <input id="years" type="number" value="5" min="2" max="20" style="width:4rem"></label></p>
+  <p><button id="go">Run benchmark</button> <button id="copy" class="ghost" disabled>Copy results as Markdown</button></p>
+  <p class="note">Each size runs in a fresh worker so its memory is measured cleanly. The first load downloads about 10 MB;
+    later loads come from the browser cache.</p>
+  <div id="status" class="status">Idle.</div>
+
+  <h2>Results</h2>
+  <table id="results">
+    <thead><tr>
+      <th>Lives</th><th>Worker start</th><th>Build population</th><th>Step (first)</th><th>Step (median)</th>
+      <th>Arrays per life</th><th>Peak per life</th><th>Python peak</th><th>Wasm heap</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="note"><em>Arrays per life</em> is the resident per-life state; <em>peak per life</em> includes the temporaries inside a step
+    (numpy allocations seen by <code>tracemalloc</code>). The spec's budget is under about 100 bytes per life at peak.
+    <em>Wasm heap</em> is the WebAssembly memory after the run: it never shrinks, so it is the high-water mark for the whole tab.</p>
+
+  <h2>Phase breakdown (median seconds)</h2>
+  <table id="phases"><thead></thead><tbody></tbody></table>
+
+  <h2>Environment</h2>
+  <pre id="env"></pre>
+
+  <footer>Written by Claude (Anthropic) as front-end scaffolding. Compare with native Python: <code>python scripts/bench_native.py</code>.</footer>
+</main>
+<script type="module" src="bench.js"></script>
+</body>
+</html>

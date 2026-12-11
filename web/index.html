@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!-- Claude-written. Week 1 placeholder landing page: proves Pyodide + numpy run in a Web Worker. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Death Strain</title>
+  <meta name="description" content="A browser sandbox of a South African life insurer, run through the actuarial control cycle.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Death <span>Strain</span></h1>
+  <p class="lede">A browser sandbox of a South African life insurer. Work in progress: this page only checks that Python and numpy run in your browser.</p>
+  <nav><a href="bench.html">Benchmark</a></nav>
+
+  <h2>Python in a Web Worker</h2>
+  <div id="status" class="status">Starting the worker…</div>
+
+  <h2>numpy check</h2>
+  <p class="note">Draws 1,000,000 uniforms with a seeded numpy <code>Generator</code> inside the worker and returns their mean and a checksum. The same seed should give the same numbers on every machine.</p>
+  <div id="check" class="status">Waiting for Python…</div>
+
+  <footer>Front end by Claude (Anthropic); engine by Devon. See <code>docs/AUTHORSHIP.md</code>.</footer>
+</main>
+<script type="module">
+  import { PyWorker } from "./lib/py-worker.js";
+  const $ = (id) => document.getElementById(id);
+  const t0 = performance.now();
+  const py = new PyWorker({ onProgress: (m) => ($("status").textContent = m.message) });
+  try {
+    const info = await py.init();
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    $("status").textContent =
+      `Ready in ${secs}s (Pyodide ${info.load_timings_s.pyodide_s.toFixed(1)}s, numpy ${info.load_timings_s.numpy_s.toFixed(1)}s)\n` +
+      `Pyodide ${info.pyodide} · Python ${info.python} · numpy ${info.numpy}\n` +
+      `Engine: ${info.engine.found ? "loaded, version " + info.engine.version : "not built yet"}` +
+      ` · site build ${info.build.commit}`;
+    const r = await py.run(`
+import numpy as np
+x = np.random.default_rng(20261211).random(1_000_000)
+{"mean": float(x.mean()), "sum_first_10": float(x[:10].sum()), "version": np.__version__}
+`);
+    $("check").textContent = `mean = ${r.mean.toFixed(6)}\nsum of first 10 = ${r.sum_first_10.toFixed(12)}`;
+  } catch (err) {
+    $("status").classList.add("err");
+    $("status").textContent = "Failed: " + err.message;
+    $("check").textContent = "—";
+  }
+</script>
+</body>
+</html>

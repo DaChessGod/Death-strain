@@ -1,0 +1,20 @@
+# Authorship
+
+*Started by Claude on 11 Dec 2026; Devon owns this file and keeps it current.*
+
+Death Strain is built by Devon with help from Claude (Anthropic). This file records who wrote what, for transparency and for any Generative AI declaration (for example UP NPN 780).
+
+| Path | Author | Notes |
+|---|---|---|
+| `engine/` | Devon | All engine code. Claude explains, hints and reviews, but never writes engine functions. |
+| `tests/` | Devon | All tests of actuarial values. |
+| `research/` | Devon | Research runners and analysis. |
+| `data/` | Devon | Raw and processed tables. |
+| `docs/` (brief, spec, roadmap, assumptions, ideas) | Devon | Drafted in conversation with Claude; decisions are Devon's. |
+| `web/` | Claude | Front end, Pyodide worker, benchmark page. Every file starts with a "Claude-written" comment. |
+| `scripts/build_site.py`, `scripts/bench_native.py` | Claude | Build and benchmark helpers. |
+| `.github/workflows/` | Claude | GitHub Pages deployment. |
+
+`web/py/bench_step.py` is a placeholder workload for the week 1 benchmark. It has no actuarial content and is not part of the engine.
+
+Conversations with Claude are kept in the Death Strain Claude Project and exported from time to time.
