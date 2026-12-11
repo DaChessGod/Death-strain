@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<!-- Claude-written. Clickable gameplay MOCKUP. Every number on this page is fake (scripted or randomly
+     jittered). No actuarial maths and no engine logic live here: the real engine is Devon's (engine/). -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Death Strain · gameplay mockup (fake data)</title>
+  <meta name="description" content="A clickable mockup of the Death Strain gameplay loop. All numbers are fake.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="mockup.css">
+</head>
+<body>
+<div class="fake-banner" role="note">MOCKUP · FAKE DATA · no real actuarial maths on this page. The real engine is being written by Devon.</div>
+
+<!-- ============ START SCREEN ============ -->
+<section id="start" class="screen">
+  <div class="wrap">
+    <h1>Death <span>Strain</span></h1>
+    <p class="lede">Run a South African life insurer through the actuarial control cycle. Price level term cover, sell it against rival bots, and work out the <em>hidden</em> true mortality of the people you insure from noisy data.</p>
+
+    <h2>1 · Pick a starting company</h2>
+    <div class="presets" id="presets"></div>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>Company</h3>
+        <label class="row">Company name <input id="cfg-name" value="Ubuntu Life"></label>
+        <label class="row">Starting capital <span><input id="cfg-capital" type="number" step="10" min="20"> R m</span></label>
+        <label class="row">Fixed overhead per year <span><input id="cfg-overhead" type="number" step="1" min="0"> R m</span></label>
+        <label class="row">Inherited book (warm-up years run by a naive bot) <span><input id="cfg-warmup" type="number" min="0" max="20"> yrs</span></label>
+        <p class="note">A bigger book spreads the fixed overhead over more policies (economies of scale), but you inherit someone else's pricing mistakes.</p>
+      </div>
+      <div class="card">
+        <h3>World</h3>
+        <label class="row">Province <select id="cfg-province"><option>Gauteng</option><option disabled>Western Cape (v2)</option><option disabled>KwaZulu-Natal (v2)</option></select></label>
+        <label class="row">Simulated lives <span><input id="cfg-lives" type="range" min="100000" max="1000000" step="100000" value="500000"> <b id="cfg-lives-out"></b></span></label>
+        <label class="row">Game length <span><input id="cfg-horizon" type="range" min="5" max="40" step="1" value="20"> <b id="cfg-horizon-out"></b></span></label>
+        <label class="row">Turn length <select id="cfg-dt"><option value="0.25">Quarterly (Next quarter / Next year)</option><option value="1">Yearly</option></select></label>
+        <label class="row">Anti-selection strength <select id="cfg-anti"><option>Mild (default)</option><option>Moderate</option><option>Strong</option></select></label>
+        <label class="row">Seed <input id="cfg-seed" type="number" value="20261211"></label>
+        <p class="note">Same seed + same decisions = the same history, so you can replay a game and try another strategy.</p>
+      </div>
+    </div>
+    <p><button id="btn-start" class="big">Start the company →</button></p>
+    <footer>Mockup by Claude (Anthropic) to show the intended gameplay. Engine by Devon. See <code>docs/AUTHORSHIP.md</code>. <a href="../">Back to site</a></footer>
+  </div>
+</section>
+
+<!-- ============ GAME SCREEN ============ -->
+<section id="game" class="screen hidden">
+  <header class="topbar">
+    <div class="brand">Death <span>Strain</span> <small id="tb-name"></small></div>
+    <div class="clock"><b id="tb-clock"></b><span id="tb-progress" class="progress"><i></i></span></div>
+    <div class="kpis">
+      <div><small>Assets</small><b id="tb-assets"></b></div>
+      <div><small>Free assets</small><b id="tb-free"></b></div>
+      <div><small>Policies</small><b id="tb-pols"></b></div>
+      <div><small>Status</small><b id="tb-status" class="pill"></b></div>
+    </div>
+    <div class="turn">
+      <button id="btn-q">Next quarter ▸</button>
+      <button id="btn-y">Next year ▸▸</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="tabs" id="tabs">
+      <button data-tab="dash" class="on">🏠 Dashboard</button>
+      <button data-tab="lab">🧪 Product lab</button>
+      <button data-tab="market">🏪 Market</button>
+      <button data-tab="report">📒 Year-end report</button>
+      <button data-tab="exp">📈 Experience lab</button>
+      <button data-tab="dots">⚫ Population</button>
+      <button data-tab="events">⚡ Events <em>v1.1</em></button>
+      <hr>
+      <button id="btn-ruin" class="ghost small" title="Preview the ruin screen">💀 Preview ruin</button>
+      <button id="btn-restart" class="ghost small">↺ New game</button>
+    </nav>
+
+    <main class="panes">
+      <!-- DASHBOARD -->
+      <div class="pane" data-pane="dash">
+        <h2>Dashboard</h2>
+        <div class="headline" id="dash-headline"></div>
+        <div class="grid3" id="dash-cards"></div>
+        <div class="grid2">
+          <div class="card"><h3>Assets vs reserves + SCR</h3><svg id="ch-assets" class="chart"></svg>
+            <p class="note">Ruin when assets fall below reserves. Under supervision (no new business) when free assets go negative. <b>Not SAM or IFRS 17: a teaching proxy.</b></p></div>
+          <div class="card"><h3>Your A/E (cumulative, by count)</h3><svg id="ch-ae-mini" class="chart"></svg>
+            <p class="note">Above 1 = more people died than your basis expected.</p></div>
+        </div>
+        <div class="card"><h3>News</h3><ul id="news" class="news"></ul></div>
+        <div class="card loop">
+          <h3>The control cycle</h3>
+          <ol>
+            <li><b>Price</b> a product in the Product lab</li>
+            <li><b>Sell</b> it through channels in the Market</li>
+            <li><b>Live</b> the year: press Next quarter / Next year</li>
+            <li><b>Read</b> the Year-end report</li>
+            <li><b>Learn</b> in the Experience lab: is your basis wrong, or just unlucky?</li>
+            <li><b>Update</b> the basis and go again</li>
+          </ol>
+        </div>
+      </div>
+
+      <!-- PRODUCT LAB -->
+      <div class="pane hidden" data-pane="lab">
+        <h2>Product lab <small>Level term assurance</small></h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Product</h3>
+            <label class="row">Term <select id="p-term"><option>10</option><option selected>15</option><option>20</option><option disabled>25 (later)</option></select> years</label>
+            <label class="row">Sum assured <span>R <input id="p-sa" type="number" step="50000" min="100000"></span></label>
+            <h3>Pricing basis</h3>
+            <label class="row">Mortality table <select id="p-basis"><option value="light">SA85-90 light</option><option value="heavy">SA85-90 heavy</option><option value="am92">AM92 (UK, exam mode)</option></select></label>
+            <label class="row">Basis multiplier m <span><input id="p-m" type="range" min="0.6" max="1.8" step="0.01"> <b id="p-m-out"></b></span></label>
+            <label class="row">Interest rate i <span><input id="p-i" type="range" min="0.02" max="0.12" step="0.0025"> <b id="p-i-out"></b></span></label>
+            <h3>Loadings</h3>
+            <label class="row">Initial expense I <span>R <input id="p-I" type="number" step="50"></span></label>
+            <label class="row">Renewal expense e (p.a.) <span>R <input id="p-e" type="number" step="10"></span></label>
+            <label class="row">Claim expense f <span>R <input id="p-f" type="number" step="100"></span></label>
+            <label class="row">Initial commission c₀ <span><input id="p-c0" type="range" min="0" max="1" step="0.01"> <b id="p-c0-out"></b></span></label>
+            <label class="row">Renewal commission cᵣ <span><input id="p-cr" type="range" min="0" max="0.1" step="0.005"> <b id="p-cr-out"></b></span></label>
+            <div id="p-cap" class="warn hidden"></div>
+            <label class="row">Profit margin λ <span><input id="p-l" type="range" min="0" max="0.3" step="0.01"> <b id="p-l-out"></b></span></label>
+          </div>
+          <div class="card">
+            <h3>Premium for an example life</h3>
+            <label class="row">Age <span><input id="p-age" type="range" min="20" max="50" step="1"> <b id="p-age-out"></b></span></label>
+            <label class="row">Sex <select id="p-sex"><option>Male</option><option>Female</option></select></label>
+            <div class="premium"><small>Annual gross premium G</small><b id="p-G"></b><span id="p-Gm" class="note"></span></div>
+            <div class="stackbar" id="p-bar"></div>
+            <div class="legend" id="p-bar-legend"></div>
+            <p><button id="btn-maths" class="ghost">∑ Show me the maths</button></p>
+            <h3>Premium by age</h3>
+            <svg id="ch-prem-age" class="chart short"></svg>
+            <p class="note">Your price vs the rivals for every entry age. Where you're cheapest, you win the business, and the people who know they're risky shop hardest (anti-selection).</p>
+            <p class="note warn">Fake premium curve. The real one comes from the equivalence principle in Devon's engine.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- MARKET -->
+      <div class="pane hidden" data-pane="market">
+        <h2>Market <small>Gauteng · broker + direct</small></h2>
+        <div class="grid2">
+          <div class="card">
+            <h3>Your channels</h3>
+            <label class="toggle"><input type="checkbox" id="ch-broker" checked> <b>Broker</b> <span class="note">reaches higher incomes; pays commission; lower lapses; slightly healthier lives</span></label>
+            <label class="toggle"><input type="checkbox" id="ch-direct" checked> <b>Direct</b> <span class="note">no commission, more marketing spend; higher lapses; worse mortality (people who seek cover out)</span></label>
+            <label class="toggle disabled"><input type="checkbox" disabled> <b>Bancassurance</b> <span class="note">v2</span></label>
+            <label class="toggle disabled"><input type="checkbox" disabled> <b>Funeral retail</b> <span class="note">v2</span></label>
+          </div>
+          <div class="card">
+            <h3>Price comparison <small id="mk-age"></small></h3>
+            <div id="mk-prices" class="hbars"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Insurers</h3>
+          <table id="mk-table"></table>
+        </div>
+        <div class="card"><h3>New business market share by year</h3><svg id="ch-share" class="chart"></svg><div class="legend" id="share-legend"></div></div>
+      </div>
+
+      <!-- REPORT -->
+      <div class="pane hidden" data-pane="report">
+        <h2>Year-end report <select id="rp-year"></select></h2>
+        <div id="rp-empty" class="note">No completed year yet. Press <b>Next year</b>.</div>
+        <div id="rp-body"></div>
+      </div>
+
+      <!-- EXPERIENCE -->
+      <div class="pane hidden" data-pane="exp">
+        <h2>Experience lab</h2>
+        <div class="seg" id="ex-basis-seg"><button data-v="count" class="on">By count</button><button data-v="amount">By amount</button></div>
+        <div class="seg" id="ex-ch-seg"><button data-v="all" class="on">All</button><button data-v="broker">Broker</button><button data-v="direct">Direct</button></div>
+        <div class="seg" id="ex-cum-seg"><button data-v="cum" class="on">Cumulative</button><button data-v="year">Each year</button></div>
+        <div class="card"><h3>A/E with 95% interval</h3><svg id="ch-ae" class="chart tall"></svg>
+          <p class="note" id="ex-note"></p></div>
+        <div class="grid2">
+          <div class="card">
+            <h3>Credibility</h3>
+            <div class="meter"><i id="ex-z"></i></div>
+            <p id="ex-z-text"></p>
+            <p class="note">Limited-fluctuation credibility: how much should you trust your own data over the table? Few deaths = low credibility.</p>
+          </div>
+          <div class="card">
+            <h3>Update your basis</h3>
+            <p id="ex-suggest"></p>
+            <label class="row">New multiplier m <span><input id="ex-m" type="range" min="0.6" max="1.8" step="0.01"> <b id="ex-m-out"></b></span></label>
+            <p><button id="btn-apply">Apply to next year's pricing</button> <span id="ex-applied" class="note"></span></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- DOTS -->
+      <div class="pane hidden" data-pane="dots">
+        <h2>Population <small id="dots-sub"></small></h2>
+        <div class="dots-wrap">
+          <canvas id="dots" width="800" height="800"></canvas>
+          <div class="dots-side">
+            <div class="legend col" id="dots-legend"></div>
+            <div class="card tip" id="dots-tip"><span class="note">Hover over a dot to meet a simulated person.</span></div>
+            <p class="note">Every dot is a real simulated life (shown 1 in 50). Each one has a hidden true mortality from age, sex, income, smoking and personal frailty. You only ever see who died.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- EVENTS -->
+      <div class="pane hidden" data-pane="events">
+        <h2>Events and interest rates <small class="tag">v1.1 preview</small></h2>
+        <p class="note">Planned for after the demo. In the mockup you can trigger them by hand to see the idea.</p>
+        <div class="card"><h3>Short rate (CIR model, mean reversion half-life ≈ 3 yrs)</h3><svg id="ch-rate" class="chart"></svg></div>
+        <div class="grid3">
+          <div class="card ev"><h3>⚔️ War / crisis</h3><p>Interest rates jump, then drift back. Reserves and asset values move.</p><button data-ev="war">Trigger now</button></div>
+          <div class="card ev"><h3>🌡️ Heatwave</h3><p>Mortality spikes for a quarter, worst for the old and the poor. Is your A/E jump bad luck or a bad basis?</p><button data-ev="heat">Trigger now</button></div>
+          <div class="card ev"><h3>📰 Scandal</h3><p>Your brand takes a hit for a few quarters. New business dries up even if your price is the best.</p><button data-ev="scandal">Trigger now</button></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</section>
+
+<!-- ============ MODALS ============ -->
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="sheet">
+    <button class="x" id="modal-x" aria-label="Close">×</button>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<script src="mockup.js"></script>
+</body>
+</html>
