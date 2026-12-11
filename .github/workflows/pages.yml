@@ -1,6 +1,5 @@
 # Claude-written. Builds the static site and deploys it to GitHub Pages on every push to main.
-# configure-pages tries to switch Pages on itself; if that fails, set
-# repo Settings > Pages > Source: "GitHub Actions" by hand.
+# One-off setup: repo Settings > Pages > Source: "GitHub Actions".
 name: Deploy site
 
 on:
@@ -27,8 +26,6 @@ jobs:
           python-version: "3.14"
       - run: python scripts/build_site.py
       - uses: actions/configure-pages@v6
-        with:
-          enablement: true  # turns Pages on (source: GitHub Actions) if it is off
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
