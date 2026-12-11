@@ -17,6 +17,8 @@ Death Strain is built by Devon with help from Claude (Anthropic). This file reco
 | `scripts/build_site.py`, `scripts/bench_native.py` | Claude | Build and benchmark helpers. |
 | `.github/workflows/` | Claude | GitHub Pages deployment. |
 
+`web/mockup/` is a clickable gameplay mockup that Devon asked for on 11 Dec 2026 to see what he is aiming for. Every number in it is fake (toy curves and seeded random jitter); it contains no actuarial maths and no engine logic, and the real game will not reuse its simulation code.
+
 `web/py/bench_step.py` is a placeholder workload for the week 1 benchmark. It has no actuarial content and is not part of the engine.
 
 Conversations with Claude are kept in the Death Strain Claude Project and exported from time to time.

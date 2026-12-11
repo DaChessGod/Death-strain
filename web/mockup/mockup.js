@@ -1,0 +1,802 @@
+// Claude-written. Death Strain gameplay MOCKUP.
+// ---------------------------------------------------------------------------------------------
+// EVERYTHING HERE IS FAKE. Numbers come from hand-tuned toy curves and seeded random jitter so the
+// screens look alive. There is deliberately NO actuarial maths in this file: no mortality tables,
+// no annuities, no equivalence principle, no real reserves or credibility formulas. The real
+// engine (engine/deathstrain/) is written by Devon; the real UI will call it through the Pyodide
+// worker in ../lib/. Only the layout and interaction ideas here are meant to be reused.
+// ---------------------------------------------------------------------------------------------
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ---------- seeded randomness (so the same seed replays the same mockup) ----------
+let rng = Math.random;
+function seeded(a) {
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function randn() { let u = 0; while (!u) u = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rng()); }
+const wobble = (sd) => Math.max(0.05, 1 + sd * randn());
+const noisyCount = (lam) => Math.max(0, Math.round(lam + Math.sqrt(Math.max(lam, 0)) * randn()));
+const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+
+// ---------- formatting ----------
+function fmtR(v, dp) {
+  const a = Math.abs(v), s = v < 0 ? "−" : "";
+  if (a >= 1e9) return `${s}R${(a / 1e9).toFixed(dp ?? 2)}bn`;
+  if (a >= 1e6) return `${s}R${(a / 1e6).toFixed(dp ?? 1)}m`;
+  if (a >= 1e4) return `${s}R${(a / 1e3).toFixed(dp ?? 0)}k`;
+  return `${s}R${a.toLocaleString("en-ZA", { maximumFractionDigits: 0 })}`;
+}
+const fmtN = (v) => Math.round(v).toLocaleString("en-ZA");
+const pct = (v, d = 1) => `${(v * 100).toFixed(d)}%`;
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+// ---------- presets for the custom start ----------
+const PRESETS = {
+  startup: { label: "🚀 Start-up", desc: "R150m capital, R12m overhead, no book. Every policy is new and overhead bites hard.", capital: 150, overhead: 12, warmup: 0, name: "Ubuntu Life" },
+  mid: { label: "🏢 Mid-size", desc: "R600m capital, R45m overhead, a 5-year book inherited from a naive manager.", capital: 600, overhead: 45, warmup: 5, name: "Highveld Assurance" },
+  big: { label: "🏛️ Big incumbent", desc: "R2.5bn capital, R140m overhead, a 15-year book. Lots of data, lots of legacy pricing.", capital: 2500, overhead: 140, warmup: 15, name: "Jacaranda Mutual" },
+  custom: { label: "🛠️ Custom", desc: "Set your own capital, overhead and inherited book below." },
+};
+
+// Fake "table level" factors so switching table visibly changes things. Not real table ratios.
+const BASIS = { light: { name: "SA85-90 light", f: 1.0 }, heavy: { name: "SA85-90 heavy", f: 1.3 }, am92: { name: "AM92", f: 0.72 } };
+// Hidden "truth" for the mockup: how much worse than SA85-90 light the people you sell to really are.
+const TRUTH = { broker: 1.03, direct: 1.28 };
+const BASE_Q = 0.0027; // fake average yearly death rate of a policyholder on SA85-90 light
+const ANTI = { "Mild (default)": 0.6, Moderate: 1.4, Strong: 2.6 };
+
+// ---------- game state ----------
+let G = null; // the whole mockup game
+
+function defaultProduct() {
+  return { term: 15, sa: 1_000_000, basis: "light", m: 1.0, i: 0.075, I: 1500, e: 420, f: 1200, c0: 0.45, cr: 0.03, lambda: 0.06, age: 35, sex: "Male" };
+}
+
+// Fake premium: a smooth toy curve shaped to look like term pricing. NOT the equivalence principle.
+function fakeQ(age, sex, basis, m) { return 0.00045 * Math.exp(0.082 * (age - 20)) * (sex === "Female" ? 0.62 : 1) * BASIS[basis].f * m; }
+function fakePremium(p, age = p.age, sex = p.sex) {
+  const q = fakeQ(age + p.term * 0.45, sex, p.basis, p.m);
+  const disc = clamp(1 - (p.i - 0.075) * 2.5, 0.7, 1.3);
+  const claims = p.sa * q * disc;
+  const expenses = p.e + p.I / (p.term * 0.55) + p.f * q;
+  const commRate = p.c0 / (p.term * 0.55) + p.cr;
+  const G = (claims + expenses) / Math.max(0.08, 1 - p.lambda - commRate);
+  return { G, claims, expenses, comm: G * commRate, margin: G * p.lambda };
+}
+const commCap = (term) => Math.min(0.0325 * term, 0.85); // spec §4.3, to verify (A-COM-01)
+
+function newGame(cfg) {
+  rng = seeded(Number(cfg.seed) || 1);
+  G = {
+    cfg,
+    product: defaultProduct(),
+    channels: { broker: true, direct: true },
+    year: 1, q: 1, over: false, ruined: false,
+    assets: cfg.capital * 1e6,
+    pols: { broker: 0, direct: 0 },
+    avgDur: 0,
+    truthBook: { broker: TRUTH.broker, direct: TRUTH.direct },
+    cum: { broker: zeroExp(), direct: zeroExp() },
+    history: [], cur: null,
+    rivals: [
+      { key: "naive", name: "Naive Mutual", bot: "Naive bot: SA85-90 light forever, 10% margin", m: 1.0, lambda: 0.10, color: "--rivA", pols: 0, cumA: 0, cumE: 0, capital: 3.5e8, status: "Active" },
+      { key: "cred", name: "Credo Life", bot: "Credibility bot: updates its basis with limited-fluctuation credibility", m: 1.0, lambda: 0.08, color: "--rivB", pols: 0, cumA: 0, cumE: 0, capital: 3.5e8, status: "Active" },
+    ],
+    shareHist: [],
+    rate: 0.075, rateHist: [], brand: 0, scandalQ: 0, heatQ: 0,
+    news: [], appliedM: null,
+  };
+  initDots();
+  // Inherited book: a naive manager runs the company for `warmup` years before you take over.
+  if (cfg.warmup > 0) {
+    const realAssets = G.assets;
+    for (let y = 0; y < cfg.warmup; y++) { for (let k = 0; k < 4; k++) step(0.25, true); }
+    G.history.forEach((h) => (h.inherited = true));
+    G.assets = realAssets + reservesTotal();
+    G.year = 1; G.q = 1;
+    G.rivals.forEach((r) => { r.capital = 3.5e8; r.status = "Active"; });
+    syncDots();
+    addNews(`You take over ${cfg.name} with ${fmtN(totalPols())} policies written by the previous (naive) manager.`);
+  } else {
+    addNews(`${cfg.name} opens its doors with ${fmtR(G.assets)} of capital and no customers.`);
+  }
+  addNews("Rivals: Naive Mutual (naive bot) and Credo Life (credibility bot) are pricing on SA85-90 light.");
+}
+function zeroExp() { return { A: 0, E: 0, Aamt: 0, Eamt: 0 }; }
+const totalPols = () => G.pols.broker + G.pols.direct;
+const reservePer = () => fakePremium(G.product, 38, "Male").G * 0.32 * clamp(G.avgDur / 6, 0.1, 1) * (G.product.term / 15);
+const reservesTotal = () => totalPols() * reservePer();
+
+// ---------- one turn of fake simulation (h = 0.25 for a quarter, 1 for a year) ----------
+function step(h, warm = false) {
+  const p = warm ? { ...defaultProduct(), lambda: 0.1 } : G.product;
+  const ch = warm ? { broker: true, direct: true } : G.channels;
+  if (!G.cur) G.cur = blankYear();
+  const cur = G.cur;
+
+  // events (v1.1 teasers) and the fake short rate
+  const theta = 0.075, a = 0.23;
+  G.rate = Math.max(0.005, G.rate + a * (theta - G.rate) * h + 0.035 * Math.sqrt(G.rate) * Math.sqrt(h) * randn() * 0.4);
+  const heat = G.heatQ > 0 ? 1 + 0.6 * Math.min(1, 0.25 / h) * Math.min(1, h / 0.25) : 1;
+  if (G.heatQ > 0) G.heatQ = Math.max(0, G.heatQ - h / 0.25);
+  const brand = G.scandalQ > 0 ? -1.1 : 0;
+  if (G.scandalQ > 0) G.scandalQ = Math.max(0, G.scandalQ - h / 0.25);
+
+  // market: who buys from whom (toy logit-looking share, not the spec's demand model)
+  const myG = fakePremium(p, 38, "Male").G;
+  const rivalG = G.rivals.map((r) => fakePremium({ ...defaultProduct(), m: r.m, lambda: r.lambda }, 38, "Male").G);
+  const ref = rivalG[0];
+  const insured = totalPols() + G.rivals.reduce((s, r) => s + r.pols, 0);
+  const shoppers = Math.max(0, G.cfg.lives * 0.9 - insured) * 0.08 * h;
+  const supervised = !warm && statusOf() === "sup";
+  const reach = supervised ? 0 : (ch.broker ? 0.62 : 0) + (ch.direct ? 0.48 : 0);
+  const util = [reach * Math.exp(-7 * Math.log(myG / ref) + brand), ...rivalG.map((g, k) => (G.rivals[k].status === "Ruined" ? 0 : 1.1) * Math.exp(-7 * Math.log(g / ref)))];
+  const denom = 1.7 + util.reduce((s, u) => s + u, 0);
+  const nb = util.map((u) => shoppers * (u / denom) * wobble(0.04));
+  const nbB = ch.broker ? (nb[0] * 0.62) / Math.max(reach, 1e-9) : 0;
+  const nbD = nb[0] - nbB;
+
+  // anti-selection: cheaper than the market → you attract a worse mix (fake nudge)
+  const cheap = clamp((ref - myG) / ref, -0.3, 0.3);
+  const anti = ANTI[G.cfg.anti] ?? 0.6;
+  const blend = (old, oldN, add, addN) => (old * oldN + add * addN) / Math.max(oldN + addN, 1);
+  G.truthBook.broker = blend(G.truthBook.broker, G.pols.broker, TRUTH.broker * (1 + anti * cheap * 0.5), nbB);
+  G.truthBook.direct = blend(G.truthBook.direct, G.pols.direct, TRUTH.direct * (1 + anti * cheap * 0.5), nbD);
+
+  const V0 = reservesTotal();
+  let A = { broker: 0, direct: 0 }, E = { broker: 0, direct: 0 }, Aamt = {}, Eamt = {}, lapses = {}, expiries = {};
+  for (const c of ["broker", "direct"]) {
+    G.pols[c] += c === "broker" ? nbB : nbD;
+    const n = G.pols[c];
+    E[c] = n * BASE_Q * BASIS[p.basis].f * p.m * h;
+    A[c] = noisyCount(n * BASE_Q * G.truthBook[c] * heat * h);
+    const avgS = p.sa * (c === "broker" ? 1.15 : 0.85);
+    Eamt[c] = E[c] * avgS;
+    Aamt[c] = A[c] * avgS * wobble(0.5 / Math.sqrt(Math.max(A[c], 1)));
+    lapses[c] = Math.round((n - A[c]) * (c === "broker" ? 0.1 : 0.17) * h * wobble(0.08));
+    const elapsed = (G.history.length + (G.q - 1) / 4);
+    expiries[c] = elapsed > p.term ? Math.round(n * (h / p.term) * 0.6) : 0;
+    G.pols[c] = Math.max(0, n - A[c] - lapses[c] - expiries[c]);
+    cur.nb[c] += c === "broker" ? nbB : nbD;
+    cur.A[c] += A[c]; cur.E[c] += E[c]; cur.Aamt[c] += Aamt[c]; cur.Eamt[c] += Eamt[c];
+    cur.lapses[c] += lapses[c]; cur.expiries[c] += expiries[c];
+    G.cum[c].A += A[c]; G.cum[c].E += E[c]; G.cum[c].Aamt += Aamt[c]; G.cum[c].Eamt += Eamt[c];
+  }
+  G.avgDur = (G.avgDur + h) * (totalPols() / Math.max(totalPols() + nbB + nbD, 1)) + 0.5 * h;
+
+  // money (toy revenue account)
+  const inF = totalPols();
+  const premiums = (inF + (nbB + nbD) / 2) * myG * h;
+  const commission = nbB * myG * p.c0 + premiums * (G.pols.broker / Math.max(inF, 1)) * p.cr;
+  const marketing = nbD * myG * 0.3;
+  const claims = Aamt.broker + Aamt.direct;
+  const expenses = (nbB + nbD) * p.I + inF * p.e * h + (A.broker + A.direct) * p.f + marketing;
+  const overhead = G.cfg.overhead * 1e6 * h;
+  const V1 = reservesTotal();
+  const interest = (G.assets + premiums - commission - expenses - overhead) * (Math.pow(1 + G.rate, h) - 1);
+  G.assets += premiums - commission - expenses - overhead + interest - claims;
+  Object.assign(cur, {
+    premiums: cur.premiums + premiums, commission: cur.commission + commission, expenses: cur.expenses + expenses,
+    overhead: cur.overhead + overhead, claims: cur.claims + claims, interest: cur.interest + interest, dV: cur.dV + (V1 - V0),
+  });
+
+  // rivals (very rough)
+  G.rivals.forEach((r, k) => {
+    r.pols = Math.max(0, r.pols + nb[k + 1] - r.pols * 0.12 * h - r.pols * BASE_Q * 1.2 * h);
+    const a = noisyCount(r.pols * BASE_Q * 1.22 * h), e = r.pols * BASE_Q * r.m * h;
+    r.cumA += a; r.cumE += e;
+    r.capital += r.pols * rivalG[k] * h * (0.05 - 0.9 * (1.22 / r.m - 1)); // scripted: underpricing bleeds capital
+    r.nbYear = (r.nbYear || 0) + nb[k + 1];
+    if (r.capital < 0 && r.status !== "Ruined") { r.status = "Ruined"; if (!warm) addNews(`💀 ${r.name} is ruined. Its policyholders are moved to a run-off administrator.`, true); }
+  });
+  cur.nbAll = (cur.nbAll || [0, 0, 0]).map((v, k) => v + nb[k]);
+
+  if (!warm) moveDots(nbB, nbD, nb, A, lapses, expiries);
+
+  // clock
+  G.q += h * 4;
+  if (G.q > 4) closeYear(warm, myG, rivalG);
+  G.rateHist.push([G.history.length + (G.q - 1) / 4, G.rate]);
+}
+
+function blankYear() {
+  const z = () => ({ broker: 0, direct: 0 });
+  return { start: totalPols(), nb: z(), A: z(), E: z(), Aamt: z(), Eamt: z(), lapses: z(), expiries: z(),
+    premiums: 0, commission: 0, expenses: 0, overhead: 0, claims: 0, interest: 0, dV: 0 };
+}
+
+function closeYear(warm, myG, rivalG) {
+  const c = G.cur;
+  const p = G.product;
+  const V = reservesTotal(), vPer = reservePer();
+  const avgS = { broker: p.sa * 1.15, direct: p.sa * 0.85 };
+  const eds = {}, ads = {};
+  for (const k of ["broker", "direct"]) { eds[k] = c.E[k] * (avgS[k] - vPer); ads[k] = c.Aamt[k] - c.A[k] * vPer; }
+  const dsar = G.pols.broker * avgS.broker + G.pols.direct * avgS.direct - V;
+  const scr = 2.576 * Math.sqrt(Math.max(totalPols() * BASE_Q * 1.2, 1)) * p.sa * 1.05 + totalPols() * 40;
+  const cumA = G.cum.broker.A + G.cum.direct.A;
+  const Z = 1 - Math.exp(-cumA / 450); // FAKE credibility curve, just to make the meter move
+  const rec = {
+    year: warm ? G.history.length + 1 - G.cfg.warmup : G.year, inherited: warm, ...c,
+    end: totalPols(), reserves: V, assets: G.assets, scr, free: G.assets - V - scr, dsar, eds, ads,
+    mp: { broker: eds.broker - ads.broker, direct: eds.direct - ads.direct },
+    cum: JSON.parse(JSON.stringify(G.cum)), Z, m: p.m, basis: p.basis, G: myG, rivalG,
+    rivals: G.rivals.map((r) => ({ name: r.name, pols: r.pols, ae: r.cumA / Math.max(r.cumE, 1), m: r.m, status: r.status })),
+  };
+  rec.profit = rec.premiums + rec.interest - rec.claims - rec.commission - rec.expenses - rec.overhead - rec.dV;
+  G.history.push(rec);
+  const tot = c.nbAll.reduce((s, v) => s + v, 0) || 1;
+  G.shareHist.push(c.nbAll.map((v) => v / tot));
+  // rival bots react once a year
+  const cred = G.rivals[1];
+  const zr = 1 - Math.exp(-cred.cumA / 450);
+  const oldM = cred.m;
+  cred.m = cred.m * (1 - zr * 0.5) + 1.22 * wobble(0.03) * zr * 0.5;
+  if (!warm && Math.abs(cred.m - oldM) > 0.02) addNews(`Credo Life ${cred.m > oldM ? "raised" : "cut"} its prices after its experience review (basis multiplier ${oldM.toFixed(2)} → ${cred.m.toFixed(2)}).`);
+  G.rivals.forEach((r) => (r.nbYear = 0));
+  G.cur = null;
+  G.q = 1;
+  if (warm) return;
+  G.year += 1;
+  const ae = (c.A.broker + c.A.direct) / Math.max(c.E.broker + c.E.direct, 1);
+  addNews(`Year ${rec.year} closed: ${fmtN(c.A.broker + c.A.direct)} deaths vs ${fmtN(c.E.broker + c.E.direct)} expected (A/E ${ae.toFixed(2)}). Profit ${fmtR(rec.profit)}.`, true);
+  if (G.appliedM != null) G.appliedM = null;
+}
+
+function statusOf() {
+  if (!G) return "ok";
+  if (G.ruined) return "ruin";
+  const V = reservesTotal();
+  const last = G.history[G.history.length - 1];
+  const scr = last ? last.scr : 0;
+  if (G.assets < V) return "ruin";
+  if (G.assets - V - scr < 0) return "sup";
+  return "ok";
+}
+
+// ---------- news ----------
+function addNews(text, important) {
+  if (!G) return;
+  const when = `Y${Math.min(G.year, G.cfg.horizon)}${G.cfg.dt < 1 ? " Q" + Math.min(G.q, 4) : ""}`;
+  G.news.unshift({ when, text, important });
+  G.news = G.news.slice(0, 40);
+}
+const RANDOM_NEWS = [
+  "Stats SA releases mid-year population estimates for Gauteng.",
+  "Broker association asks insurers to keep commission inside the regulated cap.",
+  "A big employer in Ekurhuleni announces retrenchments. Lapses may tick up.",
+  "Naive Mutual launches a TV campaign: \"Cover from R99 a month!\"",
+  "Credo Life's appointed actuary presents a new experience study to its board.",
+  "Reinsurers say they are watching South African term mortality closely.",
+];
+
+// ---------- turn buttons ----------
+function play(quarters) {
+  if (!G || G.over) return;
+  const h = G.cfg.dt;
+  const steps = h === 1 ? 1 : quarters;
+  const yearBefore = G.year;
+  for (let k = 0; k < steps; k++) {
+    step(h);
+    if (rng() < 0.12) addNews(pick(RANDOM_NEWS));
+    if (statusOf() === "ruin") { G.ruined = true; break; }
+    if (G.year > G.cfg.horizon) break;
+  }
+  renderAll();
+  if (G.ruined) { flashDeaths(); return showRuin(false); }
+  if (G.year > G.cfg.horizon) { G.over = true; renderAll(); return showGameOver(); }
+  flashDeaths();
+  if (G.year > yearBefore) showYearEnd(G.history[G.history.length - 1]);
+}
+
+// ---------- start screen ----------
+let chosen = "startup";
+function renderPresets() {
+  $("presets").innerHTML = Object.entries(PRESETS).map(([k, v]) => `<button class="preset ${k === chosen ? "on" : ""}" data-k="${k}"><b>${v.label}</b><span>${v.desc}</span></button>`).join("");
+  $$(".preset").forEach((b) => b.addEventListener("click", () => {
+    chosen = b.dataset.k; const v = PRESETS[chosen];
+    if (v.capital != null) { $("cfg-capital").value = v.capital; $("cfg-overhead").value = v.overhead; $("cfg-warmup").value = v.warmup; $("cfg-name").value = v.name; }
+    renderPresets();
+  }));
+}
+function startUI() {
+  const v = PRESETS.startup;
+  $("cfg-capital").value = v.capital; $("cfg-overhead").value = v.overhead; $("cfg-warmup").value = v.warmup;
+  renderPresets();
+  const outs = () => { $("cfg-lives-out").textContent = fmtN($("cfg-lives").value); $("cfg-horizon-out").textContent = `${$("cfg-horizon").value} yrs`; };
+  ["cfg-lives", "cfg-horizon"].forEach((id) => $(id).addEventListener("input", outs)); outs();
+  ["cfg-capital", "cfg-overhead", "cfg-warmup"].forEach((id) => $(id).addEventListener("input", () => { chosen = "custom"; renderPresets(); }));
+  $("btn-start").addEventListener("click", () => {
+    newGame({
+      name: $("cfg-name").value || "Ubuntu Life", capital: +$("cfg-capital").value, overhead: +$("cfg-overhead").value,
+      warmup: clamp(+$("cfg-warmup").value, 0, 20), lives: +$("cfg-lives").value, horizon: +$("cfg-horizon").value,
+      dt: +$("cfg-dt").value, anti: $("cfg-anti").value, seed: $("cfg-seed").value,
+    });
+    $("start").classList.add("hidden"); $("game").classList.remove("hidden");
+    bindProduct(); showTab("dash");
+    window.scrollTo(0, 0);
+  });
+}
+
+// ---------- tabs ----------
+let tab = "dash";
+function showTab(t) {
+  tab = t;
+  $$("#tabs button[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+  $$(".pane").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== t));
+  renderAll();
+}
+
+function renderAll() {
+  if (!G) return;
+  renderTop();
+  ({ dash: renderDash, lab: renderLab, market: renderMarket, report: renderReport, exp: renderExp, dots: renderDots, events: renderEvents }[tab])();
+}
+
+function renderTop() {
+  $("tb-name").textContent = G.cfg.name;
+  const y = Math.min(G.year, G.cfg.horizon);
+  $("tb-clock").textContent = G.over ? `Game over · ${G.cfg.horizon} years` : `Year ${y} of ${G.cfg.horizon}${G.cfg.dt < 1 ? ` · Q${G.q}` : ""}`;
+  $("tb-progress").firstElementChild.style.width = pct((G.history.filter((h) => !h.inherited).length + (G.q - 1) / 4) / G.cfg.horizon, 2);
+  const V = reservesTotal(), last = G.history[G.history.length - 1];
+  $("tb-assets").textContent = fmtR(G.assets);
+  $("tb-free").textContent = fmtR(G.assets - V - (last ? last.scr : 0));
+  $("tb-pols").textContent = fmtN(totalPols());
+  const st = statusOf();
+  $("tb-status").textContent = { ok: "Active", sup: "Under supervision", ruin: "Ruined" }[st];
+  $("tb-status").className = `pill ${st === "ok" ? "" : st}`;
+  $("btn-q").classList.toggle("hidden", G.cfg.dt === 1);
+  $("btn-q").disabled = $("btn-y").disabled = G.over || G.ruined;
+  $("btn-y").textContent = G.cfg.dt === 1 ? "Next year ▸" : G.q === 1 ? "Next year ▸▸" : `Finish year ▸▸`;
+}
+
+const played = () => G.history.filter((h) => !h.inherited);
+
+// ---------- dashboard ----------
+function renderDash() {
+  const last = G.history[G.history.length - 1];
+  const st = statusOf();
+  let head;
+  if (!last) head = "Welcome. Set your price in the <b>Product lab</b>, pick channels in the <b>Market</b>, then press <b>Next quarter</b>.";
+  else {
+    const ae = (last.A.broker + last.A.direct) / Math.max(last.E.broker + last.E.direct, 1);
+    const worst = last.mp.direct < last.mp.broker ? "Direct" : "Broker";
+    const wc = worst.toLowerCase();
+    const extra = last.A[wc] - last.E[wc];
+    head = `Year ${last.year}${last.inherited ? " (inherited)" : ""}: ${worst} channel had <b>${fmtN(Math.abs(extra))} ${extra >= 0 ? "more" : "fewer"} deaths than expected</b>, ${extra >= 0 ? "costing" : "saving"} ${fmtR(Math.abs(last.mp[wc]))}. Overall A/E ${ae.toFixed(2)}, profit ${fmtR(last.profit)}.`;
+  }
+  if (st === "sup") head = `⚠️ <b>Under supervision.</b> Free assets are negative, so you may not write new business until you recover. ` + head;
+  $("dash-headline").innerHTML = head;
+  const prev = G.history[G.history.length - 2];
+  const card = (label, val, d) => `<div class="card stat"><small>${label}</small><b>${val}</b>${d ?? ""}</div>`;
+  const delta = (a, b, f) => (b == null ? "" : `<span class="delta ${a >= b ? "up" : "down"}">${a >= b ? "▲" : "▼"} ${f(Math.abs(a - b))} vs last year</span>`);
+  $("dash-cards").innerHTML = [
+    card("Policies in force", fmtN(totalPols()), last && delta(last.end, prev?.end, fmtN)),
+    card("Your premium (age 38, R1m)", `${fmtR(fakePremium(G.product, 38, "Male").G)}/yr`),
+    card("Last year's profit", last ? fmtR(last.profit) : "—", last && delta(last.profit, prev?.profit, fmtR)),
+    card("Mortality profit", last ? fmtR(last.mp.broker + last.mp.direct) : "—"),
+    card("Credibility Z", last ? pct(last.Z, 0) : "0%"),
+    card("Short rate", pct(G.rate, 2)),
+  ].join("");
+  const hs = G.history;
+  lineChart($("ch-assets"), {
+    series: [
+      { name: "Assets", color: css("--fg"), pts: hs.map((h, k) => [k + 1, h.assets]) },
+      { name: "Reserves", color: css("--rivA"), pts: hs.map((h, k) => [k + 1, h.reserves]) },
+      { name: "Reserves + SCR", color: css("--amber"), dash: "4 3", pts: hs.map((h, k) => [k + 1, h.reserves + h.scr]) },
+    ], yfmt: (v) => fmtR(v, 0), xlab: hs, legend: true,
+  });
+  aeChart($("ch-ae-mini"), "count", "all", "cum", false);
+  $("news").innerHTML = G.news.map((n) => `<li${n.important ? ' style="font-weight:600"' : ""}><b>${n.when}</b>${n.text}</li>`).join("");
+}
+
+// ---------- product lab ----------
+const PFIELDS = [["p-term", "term", Number], ["p-sa", "sa", Number], ["p-basis", "basis", String], ["p-m", "m", Number], ["p-i", "i", Number], ["p-I", "I", Number], ["p-e", "e", Number], ["p-f", "f", Number], ["p-c0", "c0", Number], ["p-cr", "cr", Number], ["p-l", "lambda", Number], ["p-age", "age", Number], ["p-sex", "sex", String]];
+let bound = false;
+function bindProduct() {
+  PFIELDS.forEach(([id, key]) => ($(id).value = G.product[key]));
+  if (bound) return; bound = true;
+  PFIELDS.forEach(([id, key, cast]) => $(id).addEventListener("input", () => {
+    let v = cast($(id).value);
+    if (key === "c0") v = Math.min(v, commCap(G.product.term));
+    G.product[key] = v;
+    if (key === "c0") $(id).value = v;
+    renderAll();
+  }));
+  $("ch-broker").addEventListener("change", (e) => { G.channels.broker = e.target.checked; renderAll(); });
+  $("ch-direct").addEventListener("change", (e) => { G.channels.direct = e.target.checked; renderAll(); });
+}
+function renderLab() {
+  const p = G.product;
+  $("p-m-out").textContent = p.m.toFixed(2); $("p-i-out").textContent = pct(p.i, 2);
+  $("p-c0-out").textContent = pct(p.c0, 0); $("p-cr-out").textContent = pct(p.cr, 1); $("p-l-out").textContent = pct(p.lambda, 0);
+  $("p-age-out").textContent = p.age;
+  const cap = commCap(p.term);
+  $("p-cap").classList.toggle("hidden", p.c0 < cap - 1e-9);
+  $("p-cap").textContent = `Initial commission is capped at ${pct(cap, 1)} of the annual premium for a ${p.term}-year term (2018 regulations, to verify).`;
+  const r = fakePremium(p);
+  $("p-G").textContent = fmtR(r.G);
+  $("p-Gm").textContent = `  ≈ ${fmtR(r.G / 12)} a month for ${fmtR(p.sa)} cover`;
+  const parts = [["Expected claims", r.claims, "--rivA"], ["Commission", r.comm, "--broker"], ["Expenses", r.expenses, "--muted"], ["Margin", r.margin, "--rivB"]];
+  $("p-bar").innerHTML = parts.map(([n, v, c]) => `<div style="flex-grow:${v};background:var(${c})" title="${n}: ${fmtR(v)}"></div>`).join("");
+  $("p-bar-legend").innerHTML = parts.map(([n, v, c]) => `<span><i style="background:var(${c})"></i>${n} ${fmtR(v)} (${pct(v / r.G, 0)})</span>`).join("");
+  const ages = []; for (let a = 20; a <= 50; a++) ages.push(a);
+  lineChart($("ch-prem-age"), {
+    series: [
+      { name: "You", color: css("--you"), width: 2.5, pts: ages.map((a) => [a, fakePremium(p, a).G]) },
+      ...G.rivals.map((rv) => ({ name: rv.name, color: css(rv.color), pts: ages.map((a) => [a, fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, sex: p.sex, m: rv.m, lambda: rv.lambda }, a).G]) })),
+    ], yfmt: (v) => fmtR(v, 0), xfmt: (v) => v, marker: p.age, legend: true,
+  });
+}
+
+function showMaths() {
+  const p = G.product, r = fakePremium(p), n = p.term, x = p.age;
+  const N = (v) => `<span class="num">${v}</span>`;
+  const sub = `${x}:${n}`;
+  modal(`<h2>Show me the maths</h2>
+  <p class="note warn">In the real game every number below comes from Devon's engine (A213 notation, your inputs substituted). In this mockup the EPVs are blank boxes ▢ and the premium is a fake curve.</p>
+  <h3>Equivalence principle, gross premium</h3>
+  <div class="maths">
+    G · ä<sub>${sub}</sub> = S · A¹<sub>${sub}</sub> + I + e · (ä<sub>${sub}</sub> − 1) + c₀ · G + cᵣ · G · (ä<sub>${sub}</sub> − 1) + f · A¹<sub>${sub}</sub> + λ · G · ä<sub>${sub}</sub><br>
+    with S = ${N(fmtR(p.sa))}, I = ${N("R" + p.I)}, e = ${N("R" + p.e)}, f = ${N("R" + p.f)}, c₀ = ${N(pct(p.c0, 0))}, cᵣ = ${N(pct(p.cr, 1))}, λ = ${N(pct(p.lambda, 0))}<br>
+    ä<sub>${sub}</sub> = ▢ &nbsp; A¹<sub>${sub}</sub> = ▢ &nbsp; on ${BASIS[p.basis].name} × ${N(p.m.toFixed(2))} at i = ${N(pct(p.i, 2))}<br>
+    ⇒ G = ${N(fmtR(r.G))} <small>(fake)</small>
+  </div>
+  <h3>Where it comes from</h3>
+  <p>Premiums in = claims + expenses + commission + profit out, in expected present value terms. The annuity ä values the stream of premiums; A¹ values the death benefit. A step-by-step derivation, with each EPV expanded as a sum over ₖpₓ · qₓ₊ₖ · vᵏ⁺¹, would sit here.</p>`);
+}
+
+// ---------- market ----------
+function renderMarket() {
+  $("ch-broker").checked = G.channels.broker; $("ch-direct").checked = G.channels.direct;
+  const p = G.product;
+  $("mk-age").textContent = `(age ${p.age} ${p.sex.toLowerCase()}, ${fmtR(p.sa)}, ${p.term} yrs)`;
+  const rows = [{ name: G.cfg.name + " (you)", g: fakePremium(p).G, c: "--you" }, ...G.rivals.map((r) => ({ name: r.name, g: fakePremium({ ...defaultProduct(), sa: p.sa, term: p.term, age: p.age, sex: p.sex, m: r.m, lambda: r.lambda }).G, c: r.color }))];
+  const mx = Math.max(...rows.map((r) => r.g));
+  const cheapest = Math.min(...rows.map((r) => r.g));
+  $("mk-prices").innerHTML = rows.map((r) => `<div class="hb"><b>${r.name}</b><div style="width:${(r.g / mx) * 100}%;background:var(${r.c})"></div><span>${fmtR(r.g)}${r.g === cheapest ? " ✓" : ""}</span></div>`).join("");
+  const last = G.history[G.history.length - 1];
+  const sh = G.shareHist[G.shareHist.length - 1] || [0, 0, 0];
+  const myAE = (G.cum.broker.A + G.cum.direct.A) / Math.max(G.cum.broker.E + G.cum.direct.E, 1);
+  $("mk-table").innerHTML = `<tr><th>Insurer</th><th>Strategy</th><th>Policies</th><th>NB share last yr</th><th>Cum. A/E</th><th>Status</th></tr>` +
+    `<tr><td><b>${G.cfg.name}</b></td><td style="text-align:left">You</td><td>${fmtN(totalPols())}</td><td>${pct(sh[0], 0)}</td><td>${last ? myAE.toFixed(2) : "—"}</td><td>${{ ok: "Active", sup: "Supervision", ruin: "Ruined" }[statusOf()]}</td></tr>` +
+    G.rivals.map((r, k) => `<tr><td>${r.name}</td><td style="text-align:left" class="note">${r.bot}</td><td>${fmtN(r.pols)}</td><td>${pct(sh[k + 1], 0)}</td><td>${r.cumE > 50 ? (r.cumA / r.cumE).toFixed(2) : "—"}</td><td>${r.status}</td></tr>`).join("");
+  const colors = [css("--you"), css(G.rivals[0].color), css(G.rivals[1].color)];
+  lineChart($("ch-share"), {
+    series: [G.cfg.name, ...G.rivals.map((r) => r.name)].map((name, k) => ({ name, color: colors[k], width: k ? 1.5 : 2.5, pts: G.shareHist.map((s, y) => [y + 1, s[k]]) })),
+    yfmt: (v) => pct(v, 0), ymin: 0, xlab: G.history, legend: true,
+  });
+}
+
+// ---------- year-end report ----------
+let reportYear = null;
+function renderReport() {
+  const hs = G.history;
+  $("rp-empty").classList.toggle("hidden", hs.length > 0);
+  const sel = $("rp-year");
+  sel.innerHTML = hs.map((h, k) => `<option value="${k}">Year ${yearLabel(k)}</option>`).join("");
+  if (!hs.length) { $("rp-body").innerHTML = ""; return; }
+  if (reportYear == null || reportYear >= hs.length) reportYear = hs.length - 1;
+  sel.value = reportYear;
+  $("rp-body").innerHTML = reportHTML(hs[reportYear]);
+  bindReportMaths();
+}
+function yearLabel(k) {
+  const inh = G.history.filter((h) => h.inherited).length;
+  return k < inh ? `${k - inh + 1} (inherited)` : `${k - inh + 1}`;
+}
+function reportHTML(r) {
+  const s = (o) => o.broker + o.direct;
+  const row = (l, v, cls = "") => `<tr class="${cls}"><td class="${cls === "sub" ? "sub" : ""}">${l}</td><td class="${v < 0 ? "neg" : ""}">${typeof v === "number" ? fmtR(v) : v}</td></tr>`;
+  const ae = s(r.A) / Math.max(s(r.E), 1);
+  const k = G.history.indexOf(r);
+  return `
+  <div class="headline">Annual report of <b>${G.cfg.name}</b>, year ${yearLabel(k)}. Profit <b>${fmtR(r.profit)}</b>; ${fmtN(s(r.A))} death claims against ${fmtN(s(r.E))} expected on your basis (A/E ${ae.toFixed(2)}).</div>
+  <div class="rp-grid">
+    <div class="card"><h3>Policies</h3><table class="fin">
+      <tr><th></th><th>Broker</th><th>Direct</th><th>Total</th></tr>
+      <tr><td>In force at start</td><td colspan="2"></td><td>${fmtN(r.start)}</td></tr>
+      <tr><td>New business</td><td>${fmtN(r.nb.broker)}</td><td>${fmtN(r.nb.direct)}</td><td>${fmtN(s(r.nb))}</td></tr>
+      <tr><td>Deaths</td><td>${fmtN(r.A.broker)}</td><td>${fmtN(r.A.direct)}</td><td>${fmtN(s(r.A))}</td></tr>
+      <tr><td>Lapses</td><td>${fmtN(r.lapses.broker)}</td><td>${fmtN(r.lapses.direct)}</td><td>${fmtN(s(r.lapses))}</td></tr>
+      <tr><td>Expiries</td><td>${fmtN(r.expiries.broker)}</td><td>${fmtN(r.expiries.direct)}</td><td>${fmtN(s(r.expiries))}</td></tr>
+      <tr class="tot"><td>In force at end</td><td colspan="2"></td><td>${fmtN(r.end)}</td></tr></table></div>
+    <div class="card"><h3>Revenue account</h3><table class="fin">
+      ${row("Premiums", r.premiums)}${row("Investment income", r.interest)}${row("Death claims", -r.claims)}${row("Commission", -r.commission)}
+      ${row("Expenses (initial, renewal, claim, marketing)", -r.expenses)}${row("Fixed overhead", -r.overhead)}${row("Increase in reserves", -r.dV)}
+      ${row("Profit for the year", r.profit, "tot")}</table></div>
+    <div class="card"><h3>Balance sheet (end of year)</h3><table class="fin">
+      ${row("Assets", r.assets)}${row("Net premium reserves", -r.reserves)}${row("Capital requirement (SCR proxy, 1-in-200)", -r.scr)}
+      ${row("Free assets", r.free, "tot")}</table>
+      <p class="note"><b>Not SAM or IFRS 17: a teaching proxy.</b></p></div>
+    <div class="card"><h3>Death strain <button class="ghost small" id="rp-maths">∑ maths</button></h3><table class="fin">
+      <tr><th></th><th>Broker</th><th>Direct</th><th>Total</th></tr>
+      <tr><td>Expected death strain (EDS)</td><td>${fmtR(r.eds.broker)}</td><td>${fmtR(r.eds.direct)}</td><td>${fmtR(s(r.eds))}</td></tr>
+      <tr><td>Actual death strain (ADS)</td><td>${fmtR(r.ads.broker)}</td><td>${fmtR(r.ads.direct)}</td><td>${fmtR(s(r.ads))}</td></tr>
+      <tr class="tot"><td>Mortality profit</td><td class="${r.mp.broker < 0 ? "neg" : ""}">${fmtR(r.mp.broker)}</td><td class="${r.mp.direct < 0 ? "neg" : ""}">${fmtR(r.mp.direct)}</td><td class="${s(r.mp) < 0 ? "neg" : ""}">${fmtR(s(r.mp))}</td></tr>
+      </table>
+      <p>Death strain at risk (DSAR) at year end: <b>${fmtR(r.dsar)}</b></p>
+      <p class="note">DSAR = what you'd lose if everyone died tomorrow, over and above reserves. Mortality profit = expected minus actual death strain.</p></div>
+  </div>`;
+}
+function bindReportMaths() {
+  const b = $("rp-maths"); if (!b) return;
+  b.addEventListener("click", () => {
+    const r = G.history[reportYear];
+    modal(`<h2>Show me the maths: mortality profit</h2>
+      <p class="note warn">Mockup: the formulas are what the real screen will show; the numbers are fake.</p>
+      <div class="maths">
+        DSAR<sub>t</sub> = Σ (S − ₜ₊₁V) over policies in force<br>
+        EDS = Σ q<sub>x+t</sub> · (S − ₜ₊₁V) &nbsp;&nbsp; (q from <i>your</i> basis)<br>
+        ADS = Σ over deaths (S − ₜ₊₁V)<br>
+        Mortality profit = EDS − ADS = <span class="num">${fmtR(r.eds.broker + r.eds.direct)}</span> − <span class="num">${fmtR(r.ads.broker + r.ads.direct)}</span> = <span class="num">${fmtR(r.mp.broker + r.mp.direct)}</span>
+      </div>
+      <p>A negative mortality profit means more death strain than your basis allowed for: either bad luck, or your basis is too light. The Experience lab helps you tell which.</p>`);
+  });
+}
+function showYearEnd(r) {
+  reportYear = G.history.indexOf(r);
+  modal(`<h2>📒 Year ${yearLabel(reportYear)} complete</h2>${reportHTML(r)}<p><button id="ye-exp">Go to the Experience lab →</button> <button class="ghost" id="ye-close">Keep playing</button></p>`);
+  bindReportMaths();
+  $("ye-exp").addEventListener("click", () => { closeModal(); showTab("exp"); });
+  $("ye-close").addEventListener("click", closeModal);
+}
+
+// ---------- experience lab ----------
+const ex = { basis: "count", ch: "all", cum: "cum" };
+function aeSeries(basis, ch, mode) {
+  return G.history.map((h, k) => {
+    const pickCh = (o) => (ch === "all" ? o.broker + o.direct : o[ch]);
+    let A, E;
+    if (mode === "cum") {
+      const c = h.cum; const get = (f) => (ch === "all" ? c.broker[f] + c.direct[f] : c[ch][f]);
+      A = get(basis === "count" ? "A" : "Aamt"); E = get(basis === "count" ? "E" : "Eamt"); var deaths = get("A");
+    } else {
+      A = pickCh(basis === "count" ? h.A : h.Aamt); E = pickCh(basis === "count" ? h.E : h.Eamt); var deaths = pickCh(h.A);
+    }
+    const ae = A / Math.max(E, 1e-9);
+    const w = (1.96 / Math.sqrt(Math.max(deaths, 1))) * ae * (basis === "amount" ? 1.4 : 1); // fake band width
+    return { x: k + 1, ae, lo: Math.max(0, ae - w), hi: ae + w, inherited: h.inherited };
+  });
+}
+function aeChart(svg, basis, ch, mode, big) {
+  const s = aeSeries(basis, ch, mode);
+  lineChart(svg, {
+    series: [{ name: "A/E", color: css("--you"), width: 2.5, pts: s.map((p) => [p.x, p.ae]), band: s.map((p) => [p.x, p.lo, p.hi]) }],
+    yfmt: (v) => v.toFixed(2), refY: 1, xlab: G.history, ymin: 0.4, ymax: 2.0, dots: big,
+  });
+}
+function renderExp() {
+  aeChart($("ch-ae"), ex.basis, ex.ch, ex.cum, true);
+  const last = G.history[G.history.length - 1];
+  const inh = G.history.filter((h) => h.inherited).length;
+  $("ex-note").textContent = (inh ? `Years ≤ 0 are the inherited book. ` : "") + (ex.basis === "amount" ? "By amount is noisier: a few big policies swing it, so the interval is wider than a simple Poisson one." : "The band narrows as deaths pile up. If the whole band sits above 1, your basis is probably too light.") + " (Fake band in this mockup.)";
+  const Z = last ? last.Z : 0;
+  $("ex-z").style.width = pct(Z, 1);
+  const deaths = G.cum.broker.A + G.cum.direct.A;
+  $("ex-z-text").innerHTML = `Z = <b>${pct(Z, 0)}</b> from ${fmtN(deaths)} deaths so far. Full credibility needs about 1,082 deaths (90% probability of being within 5%).`;
+  const ae = deaths ? (G.cum.broker.A + G.cum.direct.A) / Math.max(G.cum.broker.E + G.cum.direct.E, 1) : 1;
+  const suggest = clamp(G.product.m * (Z * ae + (1 - Z)), 0.6, 1.8);
+  $("ex-suggest").innerHTML = last ? `Your data says A/E = <b>${ae.toFixed(2)}</b>. Blending it with your current basis using Z gives a suggested multiplier of <b>${suggest.toFixed(2)}</b> (now ${G.product.m.toFixed(2)}).` : "Play a year first.";
+  if (document.activeElement !== $("ex-m")) $("ex-m").value = last ? suggest.toFixed(2) : G.product.m;
+  $("ex-m-out").textContent = (+$("ex-m").value).toFixed(2);
+  $("ex-applied").textContent = G.appliedM != null ? `Applied m = ${G.appliedM.toFixed(2)}.` : "";
+}
+
+// ---------- events (v1.1 teaser) ----------
+function renderEvents() {
+  lineChart($("ch-rate"), { series: [{ name: "Short rate", color: css("--accent"), width: 2, pts: G.rateHist }], yfmt: (v) => pct(v, 1), refY: 0.075, ymin: 0, xfmt: (v) => `Y${Math.floor(v) - G.history.filter((h) => h.inherited).length + 1}` });
+}
+function trigger(ev) {
+  if (ev === "war") { G.rate += 0.045; addNews("⚔️ Conflict abroad: the rand slides and short rates jump 4.5 points. Expect them to drift back.", true); }
+  if (ev === "heat") { G.heatQ = 1; addNews("🌡️ Heatwave across Gauteng. Hospitals report a spike in deaths among the elderly.", true); }
+  if (ev === "scandal") { G.scandalQ = 3; addNews(`📰 Scandal: ${G.cfg.name} accused of mis-selling. Your brand takes a hit for three quarters.`, true); }
+  renderAll();
+}
+
+// ---------- dot grid ----------
+// codes: 0 uninsured, 1 you-broker, 2 you-direct, 3 rival A, 4 rival B, 5 died just now, 6 died earlier
+let dots = null, recentDeaths = [];
+function initDots() {
+  const n = Math.round(G.cfg.lives / 50);
+  dots = { n, code: new Uint8Array(n), age: new Uint8Array(n), sex: new Uint8Array(n), inc: new Uint8Array(n), smoke: new Uint8Array(n) };
+  for (let i = 0; i < n; i++) { dots.age[i] = 18 + Math.floor(rng() * 47); dots.sex[i] = rng() < 0.5 ? 1 : 0; dots.inc[i] = 1 + Math.floor(rng() * 5); dots.smoke[i] = rng() < 0.2 ? 1 : 0; }
+}
+function flip(from, to, count) {
+  let k = Math.round(count / 50 + (rng() - 0.5));
+  if (k <= 0) return [];
+  const idx = [];
+  for (let tries = 0; tries < dots.n * 3 && idx.length < k; tries++) {
+    const i = Math.floor(rng() * dots.n);
+    if (from.includes(dots.code[i])) { dots.code[i] = to; idx.push(i); }
+  }
+  return idx;
+}
+function moveDots(nbB, nbD, nb, A, lapses, expiries) {
+  for (let i = 0; i < dots.n; i++) if (dots.code[i] === 5) dots.code[i] = 6;
+  flip([0], 1, nbB); flip([0], 2, nbD); flip([0], 3, nb[1]); flip([0], 4, nb[2]);
+  recentDeaths.push(...flip([1], 5, A.broker), ...flip([2], 5, A.direct), ...flip([0, 3, 4], 5, (A.broker + A.direct) * 3));
+  flip([1], 0, lapses.broker + expiries.broker); flip([2], 0, lapses.direct + expiries.direct);
+  syncDots();
+}
+// keep the dot counts in line with the book sizes (1 dot = 50 lives)
+function syncDots() {
+  const target = [0, G.pols.broker, G.pols.direct, G.rivals[0].pols, G.rivals[1].pols].map((v) => Math.round(v / 50));
+  for (let c = 1; c <= 4; c++) {
+    let have = 0; for (let i = 0; i < dots.n; i++) if (dots.code[i] === c) have++;
+    if (have < target[c]) flip([0], c, (target[c] - have) * 50);
+    else if (have > target[c]) flip([c], 0, (have - target[c]) * 50);
+  }
+}
+const DOTC = () => [css("--unins"), css("--broker"), css("--direct"), css("--rivA"), css("--rivB"), "#ff2d2d", css("--muted")];
+function renderDots() {
+  const cv = $("dots"), ctx = cv.getContext("2d");
+  const cols = Math.ceil(Math.sqrt(dots.n)), cell = cv.width / cols, r = Math.max(1, cell * 0.36);
+  const C = DOTC();
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  for (let i = 0; i < dots.n; i++) {
+    const c = dots.code[i];
+    ctx.fillStyle = C[c];
+    ctx.globalAlpha = c === 6 ? 0.35 : 1;
+    ctx.beginPath(); ctx.arc((i % cols) * cell + cell / 2, Math.floor(i / cols) * cell + cell / 2, c === 6 ? r * 0.5 : r, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  const counts = [0, 0, 0, 0, 0, 0, 0]; for (let i = 0; i < dots.n; i++) counts[dots.code[i]]++;
+  const names = ["Uninsured", "You · broker", "You · direct", "Naive Mutual", "Credo Life", "Died this turn", "Died earlier"];
+  $("dots-legend").innerHTML = names.map((n, k) => `<span><i style="background:${C[k]}"></i>${n}: ${fmtN(counts[k])} dots</span>`).join("");
+  $("dots-sub").textContent = `${fmtN(G.cfg.lives)} simulated adults in Gauteng · 1 dot = 50 lives`;
+}
+function flashDeaths() {
+  if (tab !== "dots" || !recentDeaths.length) { recentDeaths = []; return; }
+  const cv = $("dots"), ctx = cv.getContext("2d"), cols = Math.ceil(Math.sqrt(dots.n)), cell = cv.width / cols;
+  const list = recentDeaths; recentDeaths = [];
+  let f = 0;
+  const tick = () => {
+    renderDots();
+    ctx.strokeStyle = "#ff2d2d"; ctx.lineWidth = 2;
+    for (const i of list) { ctx.beginPath(); ctx.arc((i % cols) * cell + cell / 2, Math.floor(i / cols) * cell + cell / 2, cell * (0.5 + f / 6), 0, 7); ctx.globalAlpha = 1 - f / 12; ctx.stroke(); }
+    ctx.globalAlpha = 1;
+    if (++f < 12) requestAnimationFrame(tick); else renderDots();
+  };
+  tick();
+}
+function dotTip(e) {
+  const cv = $("dots"), rect = cv.getBoundingClientRect();
+  const cols = Math.ceil(Math.sqrt(dots.n));
+  const cx = Math.floor(((e.clientX - rect.left) / rect.width) * cols), cy = Math.floor(((e.clientY - rect.top) / rect.height) * cols);
+  const i = cy * cols + cx; if (i < 0 || i >= dots.n) return;
+  const c = dots.code[i];
+  const who = ["No cover", `Insured with you (broker), cover ${fmtR(G.product.sa * 1.15)}`, `Insured with you (direct), cover ${fmtR(G.product.sa * 0.85)}`, "Insured with Naive Mutual", "Insured with Credo Life", "Died this turn", "Died"][c];
+  $("dots-tip").innerHTML = `<b>Life #${(i * 50 + 17).toLocaleString("en-ZA")}</b><br>Age ${dots.age[i]}, ${dots.sex[i] ? "female" : "male"}, income band ${dots.inc[i]}, ${dots.smoke[i] ? "smoker" : "non-smoker"}<br>${who}<br>True mortality: <b>🔒 hidden</b> (frailty is never shown)`;
+}
+
+// ---------- ruin and game over ----------
+function showRuin(preview) {
+  const hs = played();
+  const badMP = hs.filter((h) => h.mp.broker + h.mp.direct < 0).length;
+  const ae = (G.cum.broker.A + G.cum.direct.A) / Math.max(G.cum.broker.E + G.cum.direct.E, 1);
+  modal(`<div class="skull">💀</div><h2>${G.cfg.name} is ruined${preview ? " (preview)" : ""}</h2>
+    <p>Assets fell below reserves in year ${Math.min(G.year, G.cfg.horizon)}. The regulator has placed the company in run-off. Your policyholders are moved to another insurer.</p>
+    <h3>Post-mortem</h3>
+    <ul>
+      <li>Your cumulative A/E was <b>${ae.toFixed(2)}</b>: ${ae > 1.05 ? "your basis was too light. People died faster than you priced for." : "mortality was roughly in line. Look at expenses and overhead instead."}</li>
+      <li>You had negative mortality profit in <b>${badMP} of ${hs.length}</b> years.</li>
+      <li>Fixed overhead of ${fmtR(G.cfg.overhead * 1e6)} a year over ${fmtN(totalPols())} policies is ${fmtR((G.cfg.overhead * 1e6) / Math.max(totalPols(), 1))} per policy.</li>
+      <li>Direct business was ${G.truthBook.direct > G.truthBook.broker * 1.1 ? "much" : "a bit"} worse than broker business: the hidden truth below shows why.</li>
+    </ul>
+    ${revealHTML()}
+    <p><button id="ruin-new">Start a new company</button> ${preview ? '<button class="ghost" id="ruin-back">Back to the game</button>' : ""}</p>`, true);
+  $("ruin-new").addEventListener("click", () => { closeModal(); restart(); });
+  if (preview) $("ruin-back").addEventListener("click", closeModal);
+}
+function revealHTML() {
+  const p = G.product, mine = BASIS[p.basis].f * p.m;
+  return `<h3>🔓 The hidden truth</h3><table><tr><th>Channel</th><th>True mortality vs SA85-90 light</th><th>Your basis</th><th>Verdict</th></tr>
+    ${["broker", "direct"].map((c) => { const t = G.truthBook[c]; return `<tr><td>${c[0].toUpperCase() + c.slice(1)}</td><td>${t.toFixed(2)}×</td><td>${mine.toFixed(2)}×</td><td>${t > mine * 1.05 ? "Underpriced" : t < mine * 0.95 ? "Overpriced" : "About right"}</td></tr>`; }).join("")}</table>
+    <p class="note">In the real game the truth comes from UN SA mortality × Gauteng calibration × sex, income and smoker multipliers × gamma frailty, plus selection by channel.</p>`;
+}
+function showGameOver() {
+  const hs = played();
+  const total = hs.reduce((s, h) => s + h.profit, 0);
+  modal(`<h2>🏁 ${G.cfg.horizon} years complete</h2>
+    <p>${G.cfg.name} survived. Total profit over the game: <b>${fmtR(total)}</b>. Final assets ${fmtR(G.assets)}, ${fmtN(totalPols())} policies in force.</p>
+    ${revealHTML()}
+    <p><button id="go-new">Play again</button> <button class="ghost" id="go-close">Look around</button></p>`);
+  $("go-new").addEventListener("click", () => { closeModal(); restart(); });
+  $("go-close").addEventListener("click", closeModal);
+}
+function restart() { G = null; $("game").classList.add("hidden"); $("start").classList.remove("hidden"); window.scrollTo(0, 0); }
+
+// ---------- modal ----------
+function modal(html, ruined = false) {
+  $("modal-body").innerHTML = html;
+  $("modal").querySelector(".sheet").classList.toggle("ruined", ruined);
+  $("modal").classList.remove("hidden");
+  $("modal").scrollTop = 0;
+}
+function closeModal() { $("modal").classList.add("hidden"); renderAll(); }
+
+// ---------- tiny SVG line chart ----------
+function lineChart(svg, o) {
+  const W = svg.clientWidth || 600, H = svg.clientHeight || 220;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const m = { l: 58, r: 12, t: 10, b: o.legend ? 40 : 24 };
+  const all = o.series.flatMap((s) => [...s.pts.map((p) => p[1]), ...(s.band || []).flatMap((b) => [b[1], b[2]])]);
+  const xs = o.series.flatMap((s) => s.pts.map((p) => p[0]));
+  if (!xs.length) { svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">No data yet. Play a year.</text>`; return; }
+  let y0 = o.ymin ?? Math.min(...all, o.refY ?? Infinity), y1 = Math.max(...all, o.refY ?? -Infinity);
+  if (o.ymax != null) y1 = Math.max(o.ymax, Math.min(y1, o.ymax * 1.5));
+  if (o.ymin == null) y0 = Math.min(y0, 0);
+  if (y1 - y0 < 1e-9) y1 = y0 + 1;
+  const x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + 1);
+  const X = (v) => m.l + ((v - x0) / (x1 - x0)) * (W - m.l - m.r), Y = (v) => H - m.b - ((clamp(v, y0, y1) - y0) / (y1 - y0)) * (H - m.t - m.b);
+  let g = `<g class="grid">`;
+  for (let k = 0; k <= 4; k++) { const v = y0 + ((y1 - y0) * k) / 4; g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${o.yfmt(v)}</text>`; }
+  g += `</g>`;
+  const ticks = Math.min(10, Math.round(x1 - x0));
+  for (let k = 0; k <= ticks; k++) {
+    const v = x0 + ((x1 - x0) * k) / Math.max(ticks, 1);
+    const lab = o.xfmt ? o.xfmt(v) : o.xlab ? yearLabel(Math.round(v) - 1).replace(" (inherited)", "") : v.toFixed(0);
+    g += `<text x="${X(v)}" y="${H - m.b + 15}" text-anchor="middle">${lab}</text>`;
+  }
+  if (o.refY != null) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(o.refY)}" y2="${Y(o.refY)}" stroke="${css("--muted")}" stroke-dasharray="5 4"/>`;
+  if (o.marker != null) g += `<line x1="${X(o.marker)}" x2="${X(o.marker)}" y1="${m.t}" y2="${H - m.b}" stroke="${css("--muted")}" stroke-dasharray="2 3"/>`;
+  for (const s of o.series) {
+    if (s.band && s.band.length) {
+      const up = s.band.map((b) => `${X(b[0])},${Y(b[2])}`).join(" "), dn = s.band.slice().reverse().map((b) => `${X(b[0])},${Y(b[1])}`).join(" ");
+      g += `<polygon points="${up} ${dn}" fill="${s.color}" opacity=".15"/>`;
+    }
+    g += `<polyline fill="none" stroke="${s.color}" stroke-width="${s.width || 1.5}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""} points="${s.pts.map((p) => `${X(p[0])},${Y(p[1])}`).join(" ")}"/>`;
+    if (o.dots || s.pts.length === 1) g += s.pts.map((p) => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="3" fill="${s.color}"/>`).join("");
+  }
+  if (o.legend) {
+    let lx = m.l;
+    for (const s of o.series) { g += `<rect x="${lx}" y="${H - 14}" width="10" height="10" rx="2" fill="${s.color}"/><text x="${lx + 14}" y="${H - 5}">${s.name}</text>`; lx += 24 + s.name.length * 6.2; }
+  }
+  // shade inherited years
+  if (o.xlab && G.history.some((h) => h.inherited)) {
+    const inh = G.history.filter((h) => h.inherited).length;
+    if (inh >= x0) g = `<rect x="${m.l}" y="${m.t}" width="${Math.max(0, X(inh + 0.5) - m.l)}" height="${H - m.t - m.b}" fill="${css("--line")}" opacity=".45"/>` + g;
+  }
+  svg.innerHTML = g;
+}
+
+// ---------- wiring ----------
+function wire() {
+  $$("#tabs button[data-tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  $("btn-q").addEventListener("click", () => play(1));
+  $("btn-y").addEventListener("click", () => play(5 - G.q));
+  $("btn-maths").addEventListener("click", showMaths);
+  $("btn-ruin").addEventListener("click", () => showRuin(true));
+  $("btn-restart").addEventListener("click", restart);
+  $("modal-x").addEventListener("click", closeModal);
+  $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+  $("rp-year").addEventListener("change", (e) => { reportYear = +e.target.value; renderReport(); });
+  for (const [id, key] of [["ex-basis-seg", "basis"], ["ex-ch-seg", "ch"], ["ex-cum-seg", "cum"]]) {
+    $$(`#${id} button`).forEach((b) => b.addEventListener("click", () => { ex[key] = b.dataset.v; $$(`#${id} button`).forEach((x) => x.classList.toggle("on", x === b)); renderExp(); }));
+  }
+  $("ex-m").addEventListener("input", () => ($("ex-m-out").textContent = (+$("ex-m").value).toFixed(2)));
+  $("btn-apply").addEventListener("click", () => {
+    G.product.m = +$("ex-m").value; G.appliedM = G.product.m; $("p-m").value = G.product.m;
+    addNews(`You updated your pricing basis: multiplier now ${G.product.m.toFixed(2)} on ${BASIS[G.product.basis].name}.`, true);
+    renderAll();
+  });
+  $$("[data-ev]").forEach((b) => b.addEventListener("click", () => {
+    trigger(b.dataset.ev); b.textContent = "Triggered: see News and play on"; b.disabled = true;
+    setTimeout(() => { b.textContent = "Trigger now"; b.disabled = false; }, 2500);
+  }));
+  $("dots").addEventListener("mousemove", dotTip);
+  window.addEventListener("resize", () => renderAll());
+  startUI();
+}
+wire();
