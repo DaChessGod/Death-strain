@@ -302,6 +302,15 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tests: dividends and raises keep assets = liabilities + equity; dilution maths by hand for one raise
 - [ ] C · Shareholder panel: share price chart, raise / borrow / dividend controls, board mood
 
+**Forecasting lab** (Devon, 11 Dec 2026; v1.1, pieces can slip to v2)
+- [ ] D · Mortality improvement in the hidden truth: a time trend on $\mu$ (by age band, hidden rate), plus the heatwave shocks above. Without it there is nothing to forecast. Test: improvement off reproduces v1
+- [ ] D · Published "national statistics" each year: crude population death rates by age and sex from the whole simulated population (observable, like a Stats SA release), so there's enough data to fit a trend
+- [ ] D · Rates: fit Vasicek / CIR to the observed rate history (least squares on the discretised SDE, or MLE); fitted $a, b, \sigma$, half-life, forecast fan chart; true parameters revealed at game end
+- [ ] D · Mortality: A/E trend by calendar year on the insurer's own data, and a simple Lee–Carter-style drift on $\log m_{x,t}$ fitted to the national statistics; forecast fan
+- [ ] D · Optional: apply a forecast to the pricing / reserving basis (improvement factors on the chosen table)
+- [ ] D · Tests: fitting a long simulated CIR path recovers $a, b, \sigma$ within tolerance; fitting data with a known drift recovers the drift; R cross-check of one fit
+- [ ] C · Forecasting lab page: rate and mortality fan charts, fitted parameters, "reveal the truth" at game end
+
 - [ ] D · Stress tests and scenarios on the capital screen: mortality +x%, rate shock, mass lapse; SCR and free assets before and after
 - [ ] C · Stress-test panel and scenario picker on the capital screen
 - [ ] D · **Reinforcement-learning bot** (after the demo): observes its own A/E, market share and capital; acts on premium change and channel mix; rewarded on profit and survival
