@@ -54,9 +54,11 @@ Think of it as nested dataclasses. Per-life data are numpy arrays of the same le
 
 ### 2.2 `People` (one array per column, length = number of lives ever created)
 
+*Update 11 Dec 2026:* policy columns (insurer, channel, start, entry age, term, sum insured, premium) move to a separate **`Policies`** table, one row per policy, with exit quarter and exit reason (death / lapse / expiry / in force). A person can lapse and buy again, so per-person columns would overwrite history the experience export needs. `People` keeps a pointer to the person's current policy. Durations are in quarters too.
+
 | Column | dtype | Hidden? | Notes |
 |---|---|---|---|
-| `age` | `uint8` | no | Age last birthday at start of year |
+| `age` | `uint16` | no | Age in quarters (decided 11 Dec: both time steps share one representation); ages 18+ |
 | `sex` | `uint8` | no | 0 = M, 1 = F |
 | `income_band` | `uint8` | no | 1 to 5 |
 | `smoker` | `bool` | no | Observable, but not a rating factor in the demo |
@@ -234,7 +236,7 @@ Planned, not parked. Details in `ideas.md`. To keep the door open, `State` reser
 
 ### 6.5 Competitors: any number, same rules
 
-Every rival has the same `Insurer` state and goes through the same `step` as you; a bot is just a function from its own reports to a `Decisions` object. So the number of competitors is a config value (you + 2 to 6 bots in the demo, strategies chosen per bot). The demo ships naive and credibility bots; overreactor is stretch; fortress and volume chaser are v2.
+Every rival has the same `Insurer` state and goes through the same `step` as you; a bot is just a function from its own reports to a `Decisions` object. So the number of competitors is a config value (you + 10 bots by default, decided 11 Dec 2026, strategies and product mixes chosen per bot). The demo ships naive and credibility bots; overreactor is stretch; fortress and volume chaser are v2.
 
 **Reinforcement-learning bot (after the demo).** It observes its own A/E, market share and capital each quarter, picks a premium change and channel mix, and is rewarded on profit and survival. Train natively over seeded batch runs in `research/`, then ship the learned policy as a small table or weights file that runs in Pyodide. Research angle: does a learned pricer beat the credibility rule under anti-selection? It's Devon's code (bots and research).
 

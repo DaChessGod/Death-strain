@@ -10,8 +10,14 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 
 ## Now
 
-> **Devon:** Mortality first (reordered 11 Dec). Week 1: the small part of `tables.py` the world needs, then `state.py`, then `population.py`.
-> **Claude:** Table loader; Stats SA Gauteng age/sex shares and $e_0$ (pulled forward so `population.py` and the calibration have real inputs).
+### Start here (Sat 12 Dec)
+
+1. **Design `tables.py` part 1 on paper first:** for each function, write down its inputs, its output, and the formula. Suggested first one: a $q_x$ vector in, ${}_kp_x$ for $k = 0, 1, \dots$ out, via `np.cumprod` (R's `cumprod`). Then fractional ages ${}_hq_{x+u}$ (UDD and constant force), then $\mathring e_x$.
+2. **Create `engine/deathstrain/tables.py` and `tests/test_tables.py`.** Write the tests from the list below (AM92 against *Formulae and Tables*, quarterly steps multiply back to $p_x$, flat $\mu$ gives $\mathring e_0 \approx 1/\mu$), then the functions. You can ask Claude to write a scoped piece you've designed; it gets logged in `docs/AUTHORSHIP.md`.
+3. **Run `uv run pytest`** until green, commit, and ask for a review in the engine thread.
+4. **Then `state.py`, then `population.py`.** `population.py` uses placeholder age/sex shares until Claude's Stats SA CSV lands; keep the shares as an input so swapping is one line.
+
+> **Claude this week:** table loader (CSVs → numpy arrays); Stats SA Gauteng age/sex shares (ages 18+) and $e_0$ CSVs.
 
 *Why this order:* population → deaths → policy records → export is the part Devon finds coolest, and it only needs survival probabilities and fractional ages from `tables.py`. Annuities, premiums and select tables aren't needed until pricing, so they move to the start of week 3.
 
