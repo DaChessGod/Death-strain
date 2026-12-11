@@ -10,12 +10,14 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 
 ## Now
 
-> **Devon:** Week 1, `tables.py` → AM92 tests.
-> **Claude:** Week 1 wrap-up; then the table loader and dot grid.
+> **Devon:** Mortality first (reordered 11 Dec). Week 1: the small part of `tables.py` the world needs, then `state.py`, then `population.py`.
+> **Claude:** Table loader; Stats SA Gauteng age/sex shares and $e_0$ (pulled forward so `population.py` and the calibration have real inputs).
+
+*Why this order:* population → deaths → policy records → export is the part Devon finds coolest, and it only needs survival probabilities and fractional ages from `tables.py`. Annuities, premiums and select tables aren't needed until pricing, so they move to the start of week 3.
 
 ---
 
-## Week 1 · Fri 11 – Thu 17 Dec · *Foundations: tables*
+## Week 1 · Fri 11 – Thu 17 Dec · *Foundations: survival, state, population*
 
 **Set-up**
 - [x] D+C · Python 3.14, uv, VS Code, pytest, git on the laptop; repo cloned
@@ -24,52 +26,38 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [x] C · Pyodide benchmark page live; numbers recorded (500k = 158 ms/step)
 - [x] D · Answer the open questions (turn length, starting position, events): see `game-loop.md` §6
 
-**Data plumbing**
+**Data plumbing (Claude)**
 - [ ] C · Table loader outside `engine/`: CSVs → numpy arrays, same code for tests and the browser worker
+- [ ] C · Stats SA P0302 (2025): Gauteng population by 5-year age group and sex, ages 18–65 → CSV (pulled forward from week 2)
+- [ ] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → CSV, with source note in `sources.md` (pulled forward)
 
-**`tables.py`** (the first vectorisation exercise)
+**`tables.py` part 1** (only what the world needs; the first vectorisation exercise)
 - [ ] D · ${}_kp_x$ from a $q_x$ vector with `np.cumprod`
-- [ ] D · Select version: 2D array (entry age × duration) for $q_{[x]}, q_{[x]+1}, \dots$ then ultimate
-- [ ] D · $A^1_{x:\overline{n}|}$ and $\ddot a_{x:\overline{n}|}$ for all entry ages at once
-- [ ] D · Net premium $P = S A^1 / \ddot a$
-- [ ] D · Basis multiplier: $q^b = \min(1, m\, q^{\text{tab}})$
-- [ ] D · Fractional ages: ${}_hq_{x+u}$ for a time step $h$ under UDD and under constant force (pick one as the basis assumption, log it)
-- [ ] D · $\ddot a^{(4)}_{x:\overline{n}|}$ and the quarterly-premium net premium
-- [ ] D · Tests: AM92 at 4% matches *Formulae and Tables* ($\ddot a_{[x]}$, $A_{[x]}$ at a few ages)
-- [ ] D · Tests: edge cases ($n = 1$, $m = 0$, $q = 1$ at the end of the table)
-- [ ] D · Tests: four quarterly steps multiply back to the annual $p_x$; $\ddot a^{(4)} \approx \ddot a - \tfrac{3}{8}(1 - v^n\,{}_np_x)$
-- [ ] D · Plot AM92 vs SA85-90 light/heavy vs UN SA on one log chart
-- [ ] D+C · Review of `tables.py`; merge to main
+- [ ] D · Fractional ages: ${}_hq_{x+u}$ for a time step $h$ under UDD and under constant force (the hidden truth uses constant force; pick the player's basis assumption later and log it)
+- [ ] D · Complete expectation of life $\mathring e_x$ under constant force within each year of age (needed for the province calibration)
+- [ ] D · Tests: AM92 ${}_kp_x$ and $\mathring e_x$ against *Formulae and Tables* at a few ages
+- [ ] D · Tests: four quarterly steps multiply back to the annual $p_x$ (both UDD and constant force); $h = 1$ gives $q_x$; $q = 1$ at the end of the table
+- [ ] D · Test: a flat force $\mu$ gives $\mathring e_0 \approx 1/\mu$ (long table)
 
-**Friday demo:** AM92 tests green; benchmark live. Update the roadmap's current-phase line.
-
----
-
-## Week 2 · Fri 18 – Wed 23 Dec · *The world: population and mortality*
-
-**Data (Claude)**
-- [ ] C · Stats SA P0302 (2025): Gauteng population by 5-year age group and sex, ages 18–65 → CSV
-- [ ] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → CSV, with source note in `sources.md`
-
-**`state.py`** (the "stats" object; do this first so every module knows where its data lives)
-- [ ] D · `GameConfig` dataclass: province, $N$, time step `dt` (1 or ¼ year), horizon in years, start conditions, every assumption parameter with its `A-` ID, tables as arrays
+**`state.py`** (minimal now; `Insurer`, `Decisions`, `Report` grow later)
+- [ ] D · `GameConfig` dataclass: province, $N$, `dt` (1 or ¼), horizon, every assumption parameter with its `A-` ID, tables as arrays
 - [ ] D · Ages and policy durations stored in quarters (`uint16`), so both time steps share one representation
 - [ ] D · `People` arrays with compact dtypes (`game-loop.md` §2.2)
-- [ ] D · `Insurer`, `Decisions`, `Report`, `DebugReport`, `State` dataclasses
 - [ ] D · Seed handling: `SeedSequence` streams per (year, stream); fix `spec.md` §13 signature
 - [ ] D · Test: memory per life under 100 B at $N = 500{,}000$
 
-**Ratio borrowing** (`spec.md` §4.2.1, general $p_x$ case since SA85-90 is unisex)
-- [ ] D · Decide $p_x$ (female share in 1985–90 SA data) and log it as an assumption
-- [ ] D · Female and male SA85-90 light/heavy from the AF92/AM92 ratio
-- [ ] D · Test: weighted average reproduces SA85-90 at every age
-
 **`population.py`**
-- [ ] D · Draw $N$ lives by Gauteng age/sex shares, uniform age within group
+- [ ] D · Draw $N$ lives by Gauteng age/sex shares, uniform age (in quarters) within group
 - [ ] D · Income band and smoker flag (assumed prevalences)
-- [ ] D · Gamma frailty, mean 1, variance $\sigma^2$
-- [ ] D · New 18-year-old cohort each year; ageing by 1
-- [ ] D · Tests: shares match inputs; frailty mean ≈ 1, variance ≈ $\sigma^2$; same seed → same people
+- [ ] D · Gamma frailty, mean 1, variance $\sigma^2$ (and $\sigma^2 = 0$ means everyone is exactly 1)
+- [ ] D · New 18-year-old cohort each year; ageing by `dt`
+- [ ] D · Tests: shares match inputs within sampling error; frailty mean ≈ 1, variance ≈ $\sigma^2$; same seed → same people; dtypes as planned
+
+**Friday demo:** survival and fractional-age tests green; a synthetic Gauteng population you can histogram. Update the roadmap's current-phase line.
+
+---
+
+## Week 2 · Fri 18 – Wed 23 Dec · *Deaths and the insurer's experience data*
 
 **`mortality.py`**
 - [ ] D · $\mu^{\text{pop}}$ from the UN table; $q = 1 - e^{-\mu}$
@@ -77,19 +65,27 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Province multiplier by bisection on $\mathring e_0$
 - [ ] D · Channel selection factor $M_{\text{sel}}(c, d)$
 - [ ] D · Death draws from the deaths stream, with $q$ over one step: $1 - e^{-\mu\, dt}$
-- [ ] D · Tests: $e_0$ calibration within 0.1 years; mean deaths ≈ $\sum q$ across seeds
+- [ ] D · Tests: $e_0$ calibration within 0.1 years; mean deaths ≈ $\sum q$ across seeds; dead stay dead; changing another stream's seed doesn't change who dies
 
-**`experience.py`**
-- [ ] D · A/E by count and by amount, by channel, annual and cumulative
-- [ ] D · Poisson 95% interval with Wilson–Hilferty
-- [ ] D · Limited-fluctuation credibility $Z$ and suggested $m$
-- [ ] D · Tests: interval covers the truth in ≈95% of 2,000 seeds; $A = 0$ edge case
+**Policy records** (new, for the export; observable only)
+- [ ] D · `Policies` table, one row per policy (not per person, because a person can lapse and buy again): person id, insurer, channel, entry quarter, entry age in quarters, sex, term, sum insured, exit quarter, exit reason (death / lapse / expiry / in force)
+- [ ] D · Stub book: each quarter a fixed share of eligible uninsured people buy (no pricing yet), a flat lapse rate $1-(1-w)^{dt}$, expiry at term. Replaced by `market.py` and `lapses.py` in week 4
+- [ ] D · Export function: returns the insurer's policy records as plain columns (no file I/O in the engine), from an allow-list of observable fields only
+- [ ] D · Tests: exported columns equal the allow-list (no frailty, no true $q$); in force at end = entries − deaths − lapses − expiries; exported deaths match the simulated deaths of policyholders; entry ≤ exit for every row
+
+**Exposure and crude rates** (the player's side of the export; native, in `research/`)
+- [ ] D · Pick an age definition and rate interval (e.g. age last birthday, life year) and write it down
+- [ ] D · Central exposure $E^c_x$ from entry and exit quarters (left-truncated entries, right-censored lapses, expiries and the valuation date)
+- [ ] D · Initial exposure $E_x$; decide where a death sits inside its quarter, and why the discrete-quarter engine makes that choice matter
+- [ ] D · Crude $\hat q_x = A_x / E_x$ and $\hat\mu_{x+½} = A_x / E^c_x$
+- [ ] D · Tests: $\sum E^c$ equals the census sum (in-force count × ¼ over all quarters); a big book with frailty and all multipliers switched off recovers the UN $q_x$ within its confidence band
+- [ ] D · R cross-check of exposures for a 5-policy toy book worked by hand
 
 **Front end (Claude)**
 - [ ] C · Static dot grid on Canvas (1 dot = 50 lives) fed by a fake array
 - [ ] C · JSON mock of `Report` matching Devon's dataclass, for building screens before the engine is ready
 
-**Friday demo (Tue 23 Dec):** a synthetic Gauteng population dying at the right rate; dot grid on the site.
+**Friday demo (Tue 23 Dec):** a Gauteng population dying at the right rate, a stub insurer's policy records exported, and crude rates by age plotted against the UN table.
 
 ---
 
@@ -100,6 +96,30 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 ---
 
 ## Week 3 · Fri 2 – Thu 8 Jan · *One insurer, 20 years*
+
+**`tables.py` part 2** (moved from week 1; needed before pricing)
+- [ ] D · Select version: 2D array (entry age × duration) for $q_{[x]}, q_{[x]+1}, \dots$ then ultimate
+- [ ] D · $A^1_{x:\overline{n}|}$ and $\ddot a_{x:\overline{n}|}$ for all entry ages at once
+- [ ] D · Net premium $P = S A^1 / \ddot a$
+- [ ] D · Basis multiplier: $q^b = \min(1, m\, q^{\text{tab}})$
+- [ ] D · $\ddot a^{(4)}_{x:\overline{n}|}$ and the quarterly-premium net premium
+- [ ] D · Tests: AM92 at 4% matches *Formulae and Tables* ($\ddot a_{[x]}$, $A_{[x]}$ at a few ages); edge cases ($n = 1$, $m = 0$); $\ddot a^{(4)} \approx \ddot a - \tfrac{3}{8}(1 - v^n\,{}_np_x)$
+- [ ] D · Plot AM92 vs SA85-90 light/heavy vs UN SA on one log chart
+- [ ] D+C · Review of `tables.py`; merge to main
+
+**Ratio borrowing** (`spec.md` §4.2.1, general $p_x$ case since SA85-90 is unisex)
+- [ ] D · Decide $p_x$ (female share in 1985–90 SA data) and log it as an assumption
+- [ ] D · Female and male SA85-90 light/heavy from the AF92/AM92 ratio
+- [ ] D · Test: weighted average reproduces SA85-90 at every age
+
+**`state.py` part 2**
+- [ ] D · `Insurer`, `Decisions`, `Report`, `DebugReport`, `State` dataclasses
+
+**`experience.py`** (A/E on the insurer's basis)
+- [ ] D · A/E by count and by amount, by channel, annual and cumulative
+- [ ] D · Poisson 95% interval with Wilson–Hilferty
+- [ ] D · Limited-fluctuation credibility $Z$ and suggested $m$
+- [ ] D · Tests: interval covers the truth in ≈95% of 2,000 seeds; $A = 0$ edge case
 
 **`products.py`**
 - [ ] D · Read the commission Annexure (GN 1015, 2018) and log the cap as `A-COM-01`
@@ -184,6 +204,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Market screen: shares by insurer and channel
 - [ ] C · A/E band chart over time; credibility meter
 - [ ] C · Live dot grid (insurer colours, deaths, new sales)
+- [ ] C · "Export my experience" button: download the policy records as CSV, with a data dictionary
 - [ ] C · Workbench sensitivity panel: nudge mortality, interest or expenses and see premium, profit margin and market rank (against the bots' current prices) move
 - [ ] C · Start screen: presets, starting capital, fixed overhead, horizon slider (20–40 years), time step, number of rivals and their strategies
 
