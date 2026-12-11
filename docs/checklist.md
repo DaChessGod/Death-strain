@@ -1,0 +1,204 @@
+# Death Strain: task checklist
+
+*Started by Claude on 11 Dec 2026 · Every task to the lecturer demo, in build order. Tick a box by changing `[ ]` to `[x]` in the repo copy (`docs/checklist.md`); Claude keeps the project-files copy in sync. Claude ticks its own items and keeps this in step with `roadmap.md` (weeks) and `game-loop.md` (how a turn works).*
+
+**Who:** **D** = Devon (engine code, tests, analysis, assumptions) · **C** = Claude (front end, data scripts, docs, git housekeeping) · **D+C** = Devon decides or writes, Claude supports.
+
+Within a week, do tasks top to bottom: each one only needs things above it.
+
+---
+
+## Now
+
+> **Devon:** Week 1, `tables.py` → AM92 tests.
+> **Claude:** Week 1 wrap-up; then the table loader and dot grid.
+
+---
+
+## Week 1 · Fri 11 – Thu 17 Dec · *Foundations: tables*
+
+**Set-up**
+- [x] D+C · Python 3.14, uv, VS Code, pytest, git on the laptop; repo cloned
+- [x] C · Repo scaffold, Pages deploy, smoke test
+- [x] C · Mortality CSVs from SOA and UN (AM92, AF92, SA85-90 light/heavy/combined, WPP 2024 SA)
+- [x] C · Pyodide benchmark page live; numbers recorded (500k = 158 ms/step)
+- [ ] D · Answer the open questions in `game-loop.md` §6 (turn length, starting position, events)
+
+**Data plumbing**
+- [ ] C · Table loader outside `engine/`: CSVs → numpy arrays, same code for tests and the browser worker
+
+**`tables.py`** (the first vectorisation exercise)
+- [ ] D · ${}_kp_x$ from a $q_x$ vector with `np.cumprod`
+- [ ] D · Select version: 2D array (entry age × duration) for $q_{[x]}, q_{[x]+1}, \dots$ then ultimate
+- [ ] D · $A^1_{x:\overline{n}|}$ and $\ddot a_{x:\overline{n}|}$ for all entry ages at once
+- [ ] D · Net premium $P = S A^1 / \ddot a$
+- [ ] D · Basis multiplier: $q^b = \min(1, m\, q^{\text{tab}})$
+- [ ] D · Tests: AM92 at 4% matches *Formulae and Tables* ($\ddot a_{[x]}$, $A_{[x]}$ at a few ages)
+- [ ] D · Tests: edge cases ($n = 1$, $m = 0$, $q = 1$ at the end of the table)
+- [ ] D · Plot AM92 vs SA85-90 light/heavy vs UN SA on one log chart
+- [ ] D+C · Review of `tables.py`; merge to main
+
+**Friday demo:** AM92 tests green; benchmark live. Update the roadmap's current-phase line.
+
+---
+
+## Week 2 · Fri 18 – Wed 23 Dec · *The world: population and mortality*
+
+**Data (Claude)**
+- [ ] C · Stats SA P0302 (2025): Gauteng population by 5-year age group and sex, ages 18–65 → CSV
+- [ ] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → CSV, with source note in `sources.md`
+
+**`state.py`** (the "stats" object; do this first so every module knows where its data lives)
+- [ ] D · `GameConfig` dataclass: province, $N$, every assumption parameter with its `A-` ID, tables as arrays
+- [ ] D · `People` arrays with compact dtypes (`game-loop.md` §2.2)
+- [ ] D · `Insurer`, `Decisions`, `Report`, `DebugReport`, `State` dataclasses
+- [ ] D · Seed handling: `SeedSequence` streams per (year, stream); fix `spec.md` §13 signature
+- [ ] D · Test: memory per life under 100 B at $N = 500{,}000$
+
+**Ratio borrowing** (`spec.md` §4.2.1, general $p_x$ case since SA85-90 is unisex)
+- [ ] D · Decide $p_x$ (female share in 1985–90 SA data) and log it as an assumption
+- [ ] D · Female and male SA85-90 light/heavy from the AF92/AM92 ratio
+- [ ] D · Test: weighted average reproduces SA85-90 at every age
+
+**`population.py`**
+- [ ] D · Draw $N$ lives by Gauteng age/sex shares, uniform age within group
+- [ ] D · Income band and smoker flag (assumed prevalences)
+- [ ] D · Gamma frailty, mean 1, variance $\sigma^2$
+- [ ] D · New 18-year-old cohort each year; ageing by 1
+- [ ] D · Tests: shares match inputs; frailty mean ≈ 1, variance ≈ $\sigma^2$; same seed → same people
+
+**`mortality.py`**
+- [ ] D · $\mu^{\text{pop}}$ from the UN table; $q = 1 - e^{-\mu}$
+- [ ] D · Income and smoker multipliers, normalised to average 1
+- [ ] D · Province multiplier by bisection on $\mathring e_0$
+- [ ] D · Channel selection factor $M_{\text{sel}}(c, d)$
+- [ ] D · Death draws from the deaths stream
+- [ ] D · Tests: $e_0$ calibration within 0.1 years; mean deaths ≈ $\sum q$ across seeds
+
+**`experience.py`**
+- [ ] D · A/E by count and by amount, by channel, annual and cumulative
+- [ ] D · Poisson 95% interval with Wilson–Hilferty
+- [ ] D · Limited-fluctuation credibility $Z$ and suggested $m$
+- [ ] D · Tests: interval covers the truth in ≈95% of 2,000 seeds; $A = 0$ edge case
+
+**Front end (Claude)**
+- [ ] C · Static dot grid on Canvas (1 dot = 50 lives) fed by a fake array
+- [ ] C · JSON mock of `Report` matching Devon's dataclass, for building screens before the engine is ready
+
+**Friday demo (Tue 23 Dec):** a synthetic Gauteng population dying at the right rate; dot grid on the site.
+
+---
+
+## 24 Dec – 1 Jan · Break
+
+- [ ] D · Rest. (At most, reread A213 reserves notes.)
+
+---
+
+## Week 3 · Fri 2 – Thu 8 Jan · *One insurer, 20 years*
+
+**`products.py`**
+- [ ] D · Read the commission Annexure (GN 1015, 2018) and log the cap as `A-COM-01`
+- [ ] D · Gross premium formula with $I, e, f, c_0, c_r, \lambda$; price list $G[\text{sex}, \text{entry age}]$
+- [ ] D · Validate `Decisions` (cap, term, ages)
+- [ ] D · Premium breakdown (claims, commission, expenses, margin) for the UI bar
+- [ ] D · Tests: $G$ reduces to $P$ when expenses, commission and margin are 0; R cross-check of a few premiums
+
+**`valuation.py`**
+- [ ] D · Net premium reserve ${}_tV$ for every in-force policy (vectorised)
+- [ ] D · DSAR, EDS, ADS, mortality profit by channel
+- [ ] D · Decide: revalue old policies when $m$ changes? (`game-loop.md` §5)
+- [ ] D · Tests: ${}_0V = 0$, ${}_nV = 0$, recursion at every duration, prospective = retrospective, profit = EDS − ADS
+
+**`capital.py`**
+- [ ] D · Cash flows: premiums, commission, expenses, interest, claims
+- [ ] D · SCR proxy, free assets, status (active / supervision / ruined)
+- [ ] D · Starting capital default (calibrate later in play-testing)
+- [ ] D · Tests: asset roll-forward by hand for a 3-policy toy book
+
+**`sim.py`** (single insurer)
+- [ ] D · `new_game(config, seed)` (`game-loop.md` §3)
+- [ ] D · `step` in the order of `game-loop.md` §4, with new business stubbed (fixed number of buyers)
+- [ ] D · 20-year run to completion or ruin
+- [ ] D · Tests: determinism (same seed + decisions → identical reports); reports contain no hidden fields
+
+**Front end (Claude)**
+- [ ] C · Product lab: basis picker, term, expenses, commission (capped), margin; live premium bar
+- [ ] C · Year-end report screen (against the mock): in force, cash flows, reserves, death strain, A/E
+- [ ] C · Balance sheet panel: assets, reserves, SCR, free assets, status
+- [ ] C · "Next year" button and year counter
+
+**Friday demo:** one insurer survives (or doesn't) for 20 years natively.
+
+---
+
+## Week 4 · Fri 9 – Thu 15 Jan · *Market and rivals*
+
+**`market.py`**
+- [ ] D · Who shops (probability $s$)
+- [ ] D · Channel reach by income band and age
+- [ ] D · Logit choice with reference price and self-knowledge $\kappa$; one uniform per shopper
+- [ ] D · Write new policies (sum insured draw, price lookup)
+- [ ] D · Tests: choice shares match logit probabilities across seeds; $\kappa = 0$ means no anti-selection
+
+**`lapses.py`**
+- [ ] D · Lapse rates by duration and channel; lapsed people rejoin the uninsured pool
+- [ ] D · Tests: lapse counts ≈ rates across seeds
+
+**`bots.py`**
+- [ ] D · Naive bot ($m = 1$, SA85-90 light, 10% margin)
+- [ ] D · Credibility bot (limited-fluctuation update)
+- [ ] D · Test: bots read only their own `Report`
+
+**`sim.py`** (multi-insurer)
+- [ ] D · Replace the stub with `market.py`; you + 2 bots in one step
+- [ ] D · **Validation check:** broker book A/E lands between SA85-90 light and heavy (if not, fix income multipliers before anything else)
+
+**Front end (Claude)**
+- [ ] C · Build script zips the real engine; worker runs `new_game` and `step`
+- [ ] C · Table loader wired into the worker
+- [ ] C · Market screen: shares by insurer and channel
+- [ ] C · A/E band chart over time; credibility meter
+- [ ] C · Live dot grid (insurer colours, deaths, new sales)
+
+**Friday demo:** the full game playable in the browser, ugly but correct.
+
+---
+
+## Week 5 · Fri 16 – Thu 22 Jan · *Play-test and polish*
+
+- [ ] D · Play-test 5+ full games; log bugs
+- [ ] D · Fix bugs (Claude reviews each fix)
+- [ ] D · Calibrate starting capital: naive survives an average run but not a bad one
+- [ ] D · `assumptions.md` complete, every `A-` ID with source or "assumption"
+- [ ] D · Native batch script: 1,000 bot runs; one research plot
+- [ ] C · Every assumption visible in the UI ("Assumptions" drawer)
+- [ ] C · "Show me the maths" with KaTeX for premiums, reserves, death strain, A/E
+- [ ] C · Loading screen with progress; "about the maths" page while Pyodide boots
+- [ ] C · Dot-grid flash and fade
+- [ ] C · Seed shown; replay from seed + decision log
+- [ ] C · "Not SAM or IFRS 17: a teaching proxy" label
+
+**Friday demo:** a shareable URL.
+
+---
+
+## Week 6 · Fri 23 – Sun 25 Jan · *Demo*
+
+- [ ] D · One-page concept note for the lecturer
+- [ ] D · 5-minute demo script; rehearse once
+- [ ] C · About page; AI and authorship note (`AUTHORSHIP.md` up to date)
+- [ ] D+C · Final check against the demo checklist in `roadmap.md`
+
+**Lecturer demo ready.**
+
+---
+
+## Stretch (pull forward if ahead of schedule)
+
+- [ ] D · Overreactor bot
+- [ ] D · Bühlmann credibility option
+- [ ] D · All nine provinces (Claude does the Stats SA data)
+- [ ] C · Post-mortem screen on ruin
+- [ ] D · Exam mode questions (Devon writes them); C builds the screen
+- [ ] D+C · Native vs Pyodide determinism test
