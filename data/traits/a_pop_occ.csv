@@ -1,0 +1,25 @@
+education,row_type,occupation_class,p,p_low,p_high,source_id,tag,note
+1,employed,1,0.03,0.019,0.041,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+1,employed,2,0.52,0.34,0.7,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+1,employed,3,0.25,0.16,0.34,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+1,employed,4,0.2,0.13,0.27,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+2,employed,1,0.1,0.065,0.14,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+2,employed,2,0.45,0.29,0.61,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+2,employed,3,0.25,0.16,0.34,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+2,employed,4,0.2,0.13,0.27,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+3,employed,1,0.35,0.23,0.47,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+3,employed,2,0.35,0.23,0.47,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+3,employed,3,0.17,0.11,0.23,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+3,employed,4,0.13,0.085,0.18,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+4,employed,1,0.8,0.52,1.0,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+4,employed,2,0.12,0.078,0.16,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+4,employed,3,0.05,0.033,0.068,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+4,employed,4,0.03,0.019,0.041,S08;S09,assumed,employed only; cross-tab assumed but reproduces Gauteng occupation marginal ~0.42/0.30/0.16/0.12 (check in md)
+1,not_employed_18-64,not_employed,0.73,0.65,0.81,S08;S09,adjusted,share not employed (unemployed+inactive) among adults in that age group; kept separate from occupation classes
+1,not_employed_65+,not_employed,0.97,0.89,1.0,S08;S09,adjusted,share not employed (unemployed+inactive) among adults in that age group; kept separate from occupation classes
+2,not_employed_18-64,not_employed,0.69,0.61,0.77,S08;S09,adjusted,share not employed (unemployed+inactive) among adults in that age group; kept separate from occupation classes
+2,not_employed_65+,not_employed,0.95,0.87,1.0,S08;S09,adjusted,share not employed (unemployed+inactive) among adults in that age group; kept separate from occupation classes
+3,not_employed_18-64,not_employed,0.53,0.45,0.61,S08;S09,adjusted,share not employed (unemployed+inactive) among adults in that age group; kept separate from occupation classes
+3,not_employed_65+,not_employed,0.92,0.84,1.0,S08;S09,adjusted,share not employed (unemployed+inactive) among adults in that age group; kept separate from occupation classes
+4,not_employed_18-64,not_employed,0.25,0.17,0.33,S08;S09,adjusted,share not employed (unemployed+inactive) among adults in that age group; kept separate from occupation classes
+4,not_employed_65+,not_employed,0.88,0.8,0.96,S08;S09,adjusted,share not employed (unemployed+inactive) among adults in that age group; kept separate from occupation classes

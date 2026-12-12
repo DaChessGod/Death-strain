@@ -12,5 +12,5 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["engine"]
+pythonpath = ["engine", "."]
 testpaths = ["tests"]
