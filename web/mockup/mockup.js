@@ -76,12 +76,96 @@ function fakePremium(p, age = p.age, sex = p.sex) {
 }
 const commCap = (term) => Math.min(0.0325 * term, 0.85); // spec §4.3, to verify (A-COM-01)
 
+// ---------- operations: start from scratch and grow (docs/growth.md; FAKE game-scale numbers) ----------
+const ROLES = {
+  uw: { name: "Underwriter", icon: "🩺", salary: 550000, cap: 300, unit: "applications a quarter" },
+  ops: { name: "Operations (admin + claims)", icon: "🗂️", salary: 320000, cap: 1500, unit: "policies in force" },
+  act: { name: "Actuary", icon: "📐", salary: 1400000, cap: 1, unit: "actuarial project a quarter" },
+};
+const OFFICES = [
+  { name: "Small", desks: 6, move: 0, rent: 3000 },
+  { name: "Medium", desks: 15, move: 6e5, rent: 2800 },
+  { name: "Large", desks: 40, move: 1.5e6, rent: 2500 },
+  { name: "Head office building", desks: 100, move: 4e6, rent: 2200 },
+];
+const HEAD_OFFICE = 1.5e6, HO_DESKS = 2, M0 = 250000, MEDICAL = 600, OUTSOURCE = 100, BROKER_FEE = 5e5;
+const RESEARCH = {
+  stats: { name: "Industry statistics", fee: 150000, what: "Insured share and average price by age band × income band" },
+  mort: { name: "Industry mortality study", fee: 300000, what: "Pooled A/E of the whole market against SA85-90, by age band" },
+  lapse: { name: "Industry lapse study", fee: 150000, what: "Lapse rates by channel and policy year across the market" },
+  exps: { name: "Industry expense survey", fee: 100000, what: "Incumbents' unit costs (initial, renewal, claim) by size" },
+};
+function newOps() {
+  return { staff: { uw: 1, ops: 1, act: 1 }, pending: { uw: 0, ops: 0, act: 0 }, office: 0, officeMove: null, marketing: 250000,
+    broker: "none", research: {}, projects: 0, projectLog: [], oneOff: [], ledger: [], planned: 5000 };
+}
+const desksUsed = (o = G.ops) => HO_DESKS + Object.keys(ROLES).reduce((t, k) => t + o.staff[k] + o.pending[k], 0);
+const reachMult = (M) => 1 - Math.exp(-M / M0);
+// one actuarial project per actuary per quarter; repricing uses one
+function useProject(what) {
+  const o = G.ops;
+  if (o.projectLog.includes(what)) return true;
+  o.projectLog.push(what); o.projects += 1;
+  return o.projects <= o.staff.act;
+}
+// apply hires, office moves and broker agreements that arrive at the start of a quarter
+function opsArrivals() {
+  const o = G.ops;
+  const hired = Object.keys(ROLES).filter((k) => o.pending[k] > 0).map((k) => `${o.pending[k]} ${ROLES[k].name.split(" ")[0].toLowerCase()}${o.pending[k] > 1 ? "s" : ""}`);
+  Object.keys(ROLES).forEach((k) => { o.staff[k] += o.pending[k]; o.pending[k] = 0; });
+  if (hired.length) addNews(`👋 New staff start work: ${hired.join(", ")}.`);
+  if (o.officeMove != null) { o.office = o.officeMove; o.officeMove = null; addNews(`🏢 You move into a ${OFFICES[o.office].name.toLowerCase()} office (${OFFICES[o.office].desks} desks).`, true); }
+  if (o.broker === "pending") { o.broker = "live"; G.channels.broker = true; addNews("🤝 Broker agreements are live. Brokers start sending you applications.", true); }
+  o.projects = 0; o.projectLog = [];
+}
+// this quarter's expense ledger; split = shares to [initial, renewal, claim, overhead, one-off]
+function opsLedger(h, assessed, inF, nNew, nClaims, nbD, lost, label) {
+  const o = G.ops, q = h / 0.25, off = OFFICES[o.office];
+  const rentPerDesk = off.rent * 12 * h;
+  const free = off.desks - HO_DESKS - o.staff.uw - o.staff.ops - o.staff.act;
+  const lines = [
+    ["Underwriter salaries", o.staff.uw * ROLES.uw.salary * h, [1, 0, 0, 0, 0]],
+    ["Medical evidence", assessed * MEDICAL, [1, 0, 0, 0, 0]],
+    ["Marketing", o.marketing * q, [1, 0, 0, 0, 0]],
+    ["Operations salaries", o.staff.ops * ROLES.ops.salary * h, [0, 0.95, 0.05, 0, 0]],
+    ["Outsourced admin", Math.max(0, inF - o.staff.ops * ROLES.ops.cap) * OUTSOURCE * q, [0, 0.95, 0.05, 0, 0]],
+    ["Actuarial salaries", o.staff.act * ROLES.act.salary * h, [0, 0, 0, 1, 0]],
+    ["Head office", HEAD_OFFICE * h, [0, 0, 0, 1, 0]],
+    ["Rent: underwriting desks", o.staff.uw * rentPerDesk, [1, 0, 0, 0, 0]],
+    ["Rent: operations desks", o.staff.ops * rentPerDesk, [0, 0.95, 0.05, 0, 0]],
+    ["Rent: other desks", (HO_DESKS + o.staff.act + Math.max(0, free)) * rentPerDesk, [0, 0, 0, 1, 0]],
+    ...o.oneOff.map(([n, a, kind]) => [n, a, kind === "research" ? [0, 0, 0, 1, 0] : [0, 0, 0, 0, 1]]),
+  ];
+  o.oneOff = [];
+  const by = [0, 0, 0, 0, 0];
+  lines.forEach(([, a, sp]) => sp.forEach((w, k) => (by[k] += a * w)));
+  const rec = { label, h, lines, by, nNew, inF, nClaims, nbD, lost, assessed,
+    use: { uw: assessed / Math.max(1, o.staff.uw * ROLES.uw.cap * q), ops: inF / Math.max(1, o.staff.ops * ROLES.ops.cap), act: o.projects / Math.max(1, o.staff.act) } };
+  o.ledger.push(rec); o.ledger = o.ledger.slice(-8);
+  return rec;
+}
+// trailing-year expense analysis: unit costs and the expense result against the pricing assumptions
+function expenseAnalysis() {
+  const L = G.ops.ledger.slice(-4);
+  if (!L.length) return null;
+  const sum = (f) => L.reduce((t, r) => t + f(r), 0);
+  const yrs = sum((r) => r.h), by = [0, 1, 2, 3, 4].map((k) => sum((r) => r.by[k]));
+  const nNew = sum((r) => r.nNew), nClaims = sum((r) => r.nClaims), inF = sum((r) => r.inF) / L.length;
+  const I = nNew >= 1 ? by[0] / nNew : NaN, e = inF >= 1 ? by[1] / (inF * yrs) : NaN, f = nClaims >= 1 ? by[2] / nClaims : NaN; // NaN = no data yet
+  const ohYear = by[3] / Math.max(yrs, 1e-9);
+  const p = G.product;
+  const result = (p.I * nNew - by[0]) + (p.e * inF * yrs - by[1]) + (p.f * nClaims - by[2]) - by[3] - by[4];
+  return { L, yrs, by, nNew, nClaims, inF, I, e, f, ohYear, ohPerPol: ohYear / Math.max(inF, 1), ohPlanned: ohYear / Math.max(G.ops.planned, 1),
+    mktPerDirect: sum((r) => r.lines[2][1]) / Math.max(sum((r) => r.nbD), 1), lost: sum((r) => r.lost), result };
+}
+
 function newGame(cfg) {
   rng = seeded(Number(cfg.seed) || 1);
   G = {
     cfg,
     product: defaultProduct(),
-    channels: { broker: true, direct: true },
+    channels: { broker: false, direct: true },
+    ops: newOps(),
     year: 1, q: 1, over: false, ruined: false,
     assets: cfg.capital * 1e6,
     pols: { broker: 0, direct: 0 },
@@ -125,7 +209,7 @@ const RIVAL_NAMES = { naive: "Naive Mutual", cred: "Credo Life", over: "Jumpy As
 const RIVAL_COLS = ["#3b6ea8", "#3f8f6b", "#8e5ea2", "#c2410c", "#64748b", "#0e7490"];
 function makeRivals(strats) {
   const seen = {};
-  return strats.map((k, i) => ({ key: k, name: RIVAL_NAMES[k] + ((seen[k] = (seen[k] || 0) + 1) > 1 ? ` ${["", "", "II", "III", "IV", "V", "VI"][seen[k]]}` : ""), ...STRATS[k], bot: STRATS[k].bot, color: RIVAL_COLS[i], pols: 0, cumA: 0, cumE: 0, capital: 3.5e8, status: "Active",
+  return strats.map((k, i) => ({ key: k, name: RIVAL_NAMES[k] + ((seen[k] = (seen[k] || 0) + 1) > 1 ? ` ${["", "", "II", "III", "IV", "V", "VI"][seen[k]]}` : ""), ...STRATS[k], bot: STRATS[k].bot, color: RIVAL_COLS[i], pols: 6000 + ((i * 2731) % 5) * 900, cumA: 0, cumE: 0, capital: 3.5e8, status: "Active",
     tilt: [((i * 37) % 7 - 3) * 0.004, ((i * 53) % 5 - 2) * 0.006], lastAE: 1 }));
 }
 const rcol = (r) => r.color; // rivals store plain colours
@@ -143,6 +227,7 @@ function step(h, warm = false) {
   const before = warm ? null : snapshot();
   const qLabel = `Q${G.q} · Year ${G.year}`;
   const heatOn = G.heatQ > 0, scandalOn = G.scandalQ > 0;
+  if (!warm && G.ops) opsArrivals();
 
   // events (v1.1 teasers) and the fake short rate
   const theta = 0.075, a = 0.23;
@@ -158,14 +243,21 @@ function step(h, warm = false) {
   const rivalG = G.rivals.map((r) => fakePremium({ ...defaultProduct(), m: r.m, lambda: r.lambda, tilt: r.tilt }, 38, "Male").G);
   const ref = rivalG[0];
   const insured = totalPols() + G.rivals.reduce((s, r) => s + r.pols, 0);
-  const shoppers = Math.max(0, G.cfg.lives * 0.9 - insured) * 0.08 * h;
+  const shoppers = Math.max(0, G.cfg.lives * 0.9 - insured) * 0.08 * h * 0.4; // fake market scaled so a start-up's volumes fit growth.md capacities
   const supervised = !warm && statusOf() === "sup";
-  const reach = supervised ? 0 : (ch.broker ? 0.62 : 0) + (ch.direct ? 0.48 : 0);
+  const mkt = warm || !G.ops ? 1 : reachMult(G.ops.marketing); // marketing budget scales direct reach (growth.md §4.3)
+  const reach = supervised ? 0 : (ch.broker ? 0.62 : 0) + (ch.direct ? 0.48 * mkt : 0);
   const util = [reach * Math.exp(-7 * Math.log(myG / ref) + brand), ...rivalG.map((g, k) => (G.rivals[k].status === "Ruined" ? 0 : 1.1 * (G.rivals[k].reach || 1)) * Math.exp(-7 * Math.log(g / ref)))];
   const denom = 1.7 + util.reduce((s, u) => s + u, 0);
   const nb = util.map((u) => shoppers * (u / denom) * wobble(0.04));
-  const nbB = ch.broker ? (nb[0] * 0.62) / Math.max(reach, 1e-9) : 0;
-  const nbD = nb[0] - nbB;
+  let nbB = ch.broker ? (nb[0] * 0.62) / Math.max(reach, 1e-9) : 0;
+  let nbD = nb[0] - nbB;
+  // underwriting capacity (growth.md §4.1): applications above capacity are declined as lost sales
+  let lost = 0, assessed = nbB + nbD;
+  if (!warm && G.ops) {
+    const cap = G.ops.staff.uw * ROLES.uw.cap * (h / 0.25);
+    if (assessed > cap) { const sc = cap / assessed; lost = assessed - cap; nbB *= sc; nbD *= sc; nb[0] *= sc; assessed = cap; }
+  }
 
   // anti-selection: cheaper than the market → you attract a worse mix (fake nudge)
   const cheap = clamp((ref - myG) / ref, -0.3, 0.3);
@@ -201,10 +293,18 @@ function step(h, warm = false) {
   const inF = totalPols();
   const premiums = (inF + (nbB + nbD) / 2) * myG * h;
   const commission = nbB * myG * p.c0 + premiums * (G.pols.broker / Math.max(inF, 1)) * p.cr;
-  const marketing = nbD * myG * 0.3;
   const claims = Aamt.broker + Aamt.direct;
-  const expenses = (nbB + nbD) * p.I + inF * p.e * h + (A.broker + A.direct) * p.f + marketing;
-  const overhead = G.cfg.overhead * 1e6 * h + (G.debt || 0) * 0.11 * h; // debt interest rides on overhead
+  let expenses, overhead, led = null;
+  if (warm || !G.ops) {
+    expenses = (nbB + nbD) * p.I + inF * p.e * h + (A.broker + A.direct) * p.f + nbD * myG * 0.3;
+    overhead = G.cfg.overhead * 1e6 * h + (G.debt || 0) * 0.11 * h;
+  } else {
+    // the engine pays the actual ledger, not the pricing assumptions I, e, f (growth.md §6.1)
+    led = opsLedger(h, assessed, inF, nbB + nbD, A.broker + A.direct, nbD, lost, qLabel);
+    expenses = led.by[0] + led.by[1] + led.by[2];
+    overhead = led.by[3] + led.by[4] + (G.debt || 0) * 0.11 * h; // debt interest rides on overhead
+    if (lost >= 1) addNews(`📋 ${fmtN(lost)} applications turned away: not enough underwriters to assess them.`, lost > 50);
+  }
   const V1 = reservesTotal();
   const interest = (G.assets + premiums - commission - expenses - overhead) * (Math.pow(1 + G.rate, h) - 1);
   G.assets += premiums - commission - expenses - overhead + interest - claims;
@@ -236,7 +336,7 @@ function step(h, warm = false) {
       label: qLabel, h, before, after: snapshot(), heatOn, scandalOn, rivalMoves,
       nb: { broker: nbB, direct: nbD }, ages: { broker: ageSplit(nbB, AGE_W.broker), direct: ageSplit(nbD, AGE_W.direct) },
       incs: { broker: ageSplit(nbB, INC_W.broker), direct: ageSplit(nbD, INC_W.direct) },
-      A, E, Aamt, lapses, expiries, premiums, commission, expenses, overhead, claims, interest, V0, V1,
+      A, E, Aamt, lapses, expiries, premiums, commission, expenses, overhead, claims, interest, V0, V1, lost, led,
       claimsList: fakeClaims(A, p), myG, nbShare: nb[0] / Math.max(nb.reduce((s, v) => s + v, 0), 1),
     };
     q.profit = premiums + interest - claims - commission - expenses - overhead - (V1 - V0);
@@ -317,6 +417,7 @@ function quarterHeadlines(q) {
   if (prevNb && Math.abs(nbTot / prevNb - 1) > 0.12) hl.push(`New sales ${nbTot > prevNb ? "up" : "down"} ${pct(Math.abs(nbTot / prevNb - 1), 0)} on last quarter.`);
   const early = q.claimsList.filter((c) => c.months <= 6).length;
   if (early >= 2) hl.push(`${early} claims came from policies less than 6 months old. Anti-selection, or chance?`);
+  if (q.lost >= 1) hl.push(`📋 ${fmtN(q.lost)} applications declined for lack of underwriters. Hire on the Operations tab.`);
   if (q.profit < 0 && q.before.pols > 0) hl.push(`Quarter loss of ${fmtR(-q.profit)}.`);
   return hl.length ? hl : ["A quiet quarter. Nothing unusual in the data."];
 }
@@ -527,12 +628,9 @@ function renderPresets() {
   }));
 }
 function startUI() {
-  const v = PRESETS.startup;
-  $("cfg-capital").value = v.capital; $("cfg-overhead").value = v.overhead; $("cfg-warmup").value = v.warmup;
-  renderPresets();
+  // from scratch is the only start now (growth.md); the 11 Dec presets and inherited book are gone
   const outs = () => { $("cfg-lives-out").textContent = fmtN($("cfg-lives").value); $("cfg-horizon-out").textContent = `${$("cfg-horizon").value} yrs`; };
   ["cfg-lives", "cfg-horizon"].forEach((id) => $(id).addEventListener("input", outs)); outs();
-  ["cfg-capital", "cfg-overhead", "cfg-warmup"].forEach((id) => $(id).addEventListener("input", () => { chosen = "custom"; renderPresets(); }));
   const DEF_STRATS = ["naive", "cred", "over", "volume", "fortress", "rl"];
   let rivalStrats = DEF_STRATS.slice(0, 2);
   const drawRivals = () => {
@@ -545,8 +643,8 @@ function startUI() {
   $("cfg-nriv").addEventListener("change", drawRivals); drawRivals();
   $("btn-start").addEventListener("click", () => {
     newGame({
-      name: $("cfg-name").value || "Ubuntu Life", capital: +$("cfg-capital").value, overhead: +$("cfg-overhead").value,
-      warmup: clamp(+$("cfg-warmup").value, 0, 20), lives: +$("cfg-lives").value, horizon: +$("cfg-horizon").value,
+      name: $("cfg-name").value || "Ubuntu Life", capital: +$("cfg-capital").value, overhead: HEAD_OFFICE / 1e6,
+      warmup: 0, lives: +$("cfg-lives").value, horizon: +$("cfg-horizon").value,
       dt: +$("cfg-dt").value, anti: $("cfg-anti").value, seed: $("cfg-seed").value, rivals: rivalStrats.slice(),
     });
     $("start").classList.add("hidden"); $("game").classList.remove("hidden");
@@ -567,7 +665,7 @@ function showTab(t) {
 function renderAll() {
   if (!G) return;
   renderTop();
-  ({ dash: renderDash, lab: renderLab, market: renderMarket, report: renderReport, exp: renderExp, dots: renderDots, events: renderEvents, invest: renderInvest, holders: renderHolders, forecast: renderForecast }[tab])();
+  ({ dash: renderDash, lab: renderLab, ops: renderOps, market: renderMarket, report: renderReport, exp: renderExp, dots: renderDots, events: renderEvents, invest: renderInvest, holders: renderHolders, forecast: renderForecast }[tab])();
 }
 
 function renderTop() {
@@ -650,13 +748,20 @@ function bindProduct() {
     if (key === "c0") v = Math.min(v, commCap(G.product.term));
     G.product[key] = v;
     if (key === "c0") $(id).value = v;
+    if (!["age", "sex"].includes(key)) useProject("Reprice level term");
     renderAll();
   }));
-  $("ch-broker").addEventListener("change", (e) => { G.channels.broker = e.target.checked; renderAll(); });
+  $("ch-broker").addEventListener("change", (e) => {
+    if (G.ops.broker !== "live") { e.target.checked = false; showTab("ops"); return; }
+    G.channels.broker = e.target.checked; renderAll();
+  });
   $("ch-direct").addEventListener("change", (e) => { G.channels.direct = e.target.checked; renderAll(); });
 }
 function renderLab() {
   const p = G.product;
+  const o = G.ops, over = o.projects > o.staff.act;
+  $("p-proj").innerHTML = `📐 Actuarial projects this quarter: <b>${o.projects} of ${o.staff.act}</b> used${o.projectLog.length ? ` (${o.projectLog.join(", ")})` : ""}. Changing a price or basis uses one.` +
+    (over ? ` <b class="warnc">Over capacity: in the real game this change would wait until next quarter. Hire another actuary on the Operations tab.</b>` : "");
   $("p-m-out").textContent = p.m.toFixed(2); $("p-i-out").textContent = pct(p.i, 2);
   $("p-c0-out").textContent = pct(p.c0, 0); $("p-cr-out").textContent = pct(p.cr, 1); $("p-l-out").textContent = pct(p.lambda, 0);
   $("p-age-out").textContent = p.age;
@@ -1064,6 +1169,8 @@ function showMaths() {
 
 // ---------- market ----------
 function renderMarket() {
+  $("ch-broker").disabled = G.ops.broker !== "live";
+  $("ch-broker").parentElement.title = G.ops.broker === "live" ? "" : "Sign broker agreements on the Operations tab first";
   $("ch-broker").checked = G.channels.broker; $("ch-direct").checked = G.channels.direct;
   const p = G.product;
   $("mk-age").textContent = `(age ${p.age} ${p.sex.toLowerCase()}, ${fmtR(p.sa)}, ${p.term} yrs)`;
@@ -1670,6 +1777,93 @@ function wire() {
   $("up-use").addEventListener("click", () => { $("up-used").textContent = `${uploaded.name} is now your pricing basis (mockup: premiums unchanged).`; addNews(`You switched your pricing basis to your own graduated table (${uploaded.name}).`, true); });
   $$("#dots-seg button").forEach((b) => b.addEventListener("click", () => { dotMode = b.dataset.v; $$("#dots-seg button").forEach((x) => x.classList.toggle("on", x === b)); renderDots(); }));
   window.addEventListener("resize", () => renderAll());
+  wireOps();
   startUI();
 }
+// ---------- operations tab (growth.md; FAKE numbers) ----------
+const SPLIT_NAMES = ["Initial", "Renewal", "Claim", "Overhead", "One-off"];
+function researchResult(k) {
+  const y = G.ops.research[k];
+  const t = (rows) => `<table class="fin">${rows}</table>`;
+  if (k === "stats") return t(`<tr><th>Age band</th>${["Band 1", "2", "3", "4", "Band 5"].map((b) => `<th>${b}</th>`).join("")}</tr>` +
+    AGE_BANDS.map((a, i) => `<tr><td>${a}</td>${[0, 1, 2, 3, 4].map((b) => { const sh = clamp(0.04 + 0.07 * b + 0.03 * i - 0.02 * Math.abs(b - 3) + 0.01 * Math.sin(3 * i + b + y), 0.02, 0.6); return `<td${sh < 0.12 && b >= 2 ? ' class="neg"' : ""}>${pct(sh, 0)}</td>`; }).join("")}</tr>`).join("")) +
+    `<p class="note">Insured share by segment (fake). Red = under-served segments worth a look in the niche finder.</p>`;
+  if (k === "mort") return t(`<tr><th>Age band</th><th>Industry A/E vs SA85-90 light</th><th>95% interval</th></tr>` +
+    AGE_BANDS.map((a, i) => { const ae = [1.08, 1.12, 1.17, 1.21][i] + 0.02 * Math.sin(y + i); return `<tr><td>${a}</td><td>${ae.toFixed(2)}</td><td>${(ae - 0.06).toFixed(2)}–${(ae + 0.06).toFixed(2)}</td></tr>`; }).join("")) +
+    `<p class="note">Use this as the complement in your credibility blend: m = Z·(your A/E) + (1 − Z)·(industry A/E). With no data of your own, Z = 0 and you lean on this.</p>`;
+  if (k === "lapse") return t(`<tr><th>Channel</th><th>Year 1</th><th>Year 2</th><th>Year 3+</th></tr><tr><td>Broker</td><td>14%</td><td>10%</td><td>6%</td></tr><tr><td>Direct</td><td>24%</td><td>15%</td><td>8%</td></tr>`) + `<p class="note">Market-wide lapse rates (fake). Feed them into lapse-supported pricing.</p>`;
+  if (k === "exps") return t(`<tr><th>Insurer size</th><th>Initial per policy</th><th>Renewal per policy a year</th><th>Claim</th></tr><tr><td>Under 5,000 policies</td><td>R2,900</td><td>R780</td><td>R4,100</td></tr><tr><td>5,000–20,000</td><td>R1,900</td><td>R520</td><td>R2,600</td></tr><tr><td>Over 20,000</td><td>R1,400</td><td>R390</td><td>R1,900</td></tr>`) + `<p class="note">Economies of scale in one table (fake): the incumbents' unit costs are lower because their overhead is spread wider.</p>`;
+  return "";
+}
+function renderOps() {
+  const o = G.ops, off = OFFICES[o.office], used = desksUsed(), last = o.ledger[o.ledger.length - 1];
+  const ea = expenseAnalysis(), p = G.product;
+  const capNow = (k) => k === "uw" ? `${fmtN(o.staff.uw * ROLES.uw.cap)} applications a quarter` : k === "ops" ? `${fmtN(o.staff.ops * ROLES.ops.cap)} policies` : `${o.staff.act} project${o.staff.act > 1 ? "s" : ""} a quarter`;
+  const useBar = (u) => `<span class="usebar"><i style="width:${clamp(u, 0, 1) * 100}%;background:var(${u > 1 ? "--accent" : u > 0.85 ? "--amber" : "--ok"})"></i></span> ${pct(u, 0)}`;
+  const team = Object.entries(ROLES).map(([k, r]) => `<tr><td style="text-align:left">${r.icon} <b>${r.name}</b><br><small class="note">${fmtR(r.salary)} a year · each handles ${fmtN(r.cap)} ${r.unit}</small></td>
+    <td>${o.staff[k]}${o.pending[k] ? ` <small class="note">+${o.pending[k]} starting next quarter</small>` : ""}</td><td>${capNow(k)}</td><td>${last ? useBar(last.use[k]) : "—"}</td>
+    <td><button class="small" data-hire="${k}" ${used >= off.desks ? "disabled title='No free desks: move to a bigger office'" : ""}>Hire (${fmtR(0.15 * r.salary)} fee)</button>
+    <button class="small ghost" data-fire="${k}" ${o.staff[k] <= (k === "act" ? 1 : 0) ? "disabled" : ""}>Let go</button></td></tr>`).join("");
+  const nextOff = OFFICES[o.office + 1];
+  const research = Object.entries(RESEARCH).map(([k, r]) => `<div class="rs"><b>${r.name}</b> <small class="note">${fmtR(r.fee)}</small><br><small>${r.what}</small><br>
+    ${o.research[k] ? `<details open><summary>Bought in year ${o.research[k]}</summary>${researchResult(k)}</details>` : `<button class="small" data-research="${k}">Buy report</button>`}</div>`).join("");
+  const lineRows = last ? last.lines.filter(([, a]) => a > 0.5).map(([n, a, sp]) => `<tr><td style="text-align:left">${n}</td><td>${fmtR(a)}</td><td style="text-align:left" class="note">${sp.map((w, i) => (w ? `${SPLIT_NAMES[i]}${w < 1 ? ` ${pct(w, 0)}` : ""}` : "")).filter(Boolean).join(", ")}</td></tr>`).join("") +
+    `<tr class="tot"><td style="text-align:left">Total</td><td>${fmtR(last.lines.reduce((t, l) => t + l[1], 0))}</td><td></td></tr>` : "";
+  const cmp = (lab, ass, act, unit) => isNaN(act) ? `<tr><td style="text-align:left">${lab}</td><td>${fmtR(ass)}</td><td>—</td><td class="note">no data yet</td></tr>` : `<tr><td style="text-align:left">${lab}</td><td>${fmtR(ass)}${unit}</td><td>${fmtR(act)}${unit}</td><td class="${act > ass ? "neg" : ""}">${act > ass ? "▲ overrun" : "▼ under"} ${fmtR(Math.abs(act - ass))}</td></tr>`;
+  $("ops-root").innerHTML = `
+  <div class="headline">You built this from nothing. Every rand below lands in the <b>expense ledger</b>, and the ledger is how you set the expense assumptions in your prices. <small class="note">Mockup: fake, game-scale numbers. Design in <code>docs/growth.md</code>.</small></div>
+  <div class="card"><h3>Team</h3>
+    <table class="fin"><tr><th style="text-align:left">Role</th><th>Staff</th><th>Capacity</th><th>Used last quarter</th><th></th></tr>${team}
+    <tr><td style="text-align:left">🏛️ <b>Head office</b><br><small class="note">CEO, compliance, audit, IT: fixed</small></td><td>${HO_DESKS} desks</td><td colspan="2">${fmtR(HEAD_OFFICE)} a year</td><td></td></tr></table>
+    <p class="note">Hires start next quarter. Short of underwriters → applications are declined (lost sales${last && last.lost >= 1 ? `: <b>${fmtN(last.lost)} last quarter</b>` : ""}). Short of operations → admin is outsourced at about twice the cost. Each actuary gives one <b>actuarial project</b> a quarter (reprice, new basis, or half a product launch); the maths screens are always open. You can't let your last actuary go: the regulator needs one.</p></div>
+  <div class="grid2">
+    <div class="card"><h3>Office</h3>
+      <p><b>${off.name}</b>, rented: <b>${used} of ${off.desks}</b> desks used, ${fmtR(off.rent)} per desk a month.</p>
+      <span class="usebar wide"><i style="width:${(used / off.desks) * 100}%;background:var(${used >= off.desks ? "--accent" : "--ok"})"></i></span>
+      ${o.officeMove != null ? `<p>Moving to a <b>${OFFICES[o.officeMove].name.toLowerCase()}</b> office next quarter.</p>` : nextOff ? `<p><button class="small" data-move="1">Move to ${nextOff.name.toLowerCase()} (${nextOff.desks} desks, ${fmtR(nextOff.move)} once, ${fmtR(nextOff.rent)}/desk/month)</button></p>` : "<p>Biggest office already.</p>"}
+      <p class="note">Desks cap your headcount. Bigger offices are cheaper per desk. <em>After the demo: buy a building instead, and borrow to pay for it.</em></p></div>
+    <div class="card"><h3>Sales</h3>
+      <label class="row">Marketing budget <span><input type="range" id="ops-mkt" min="0" max="1500000" step="50000" value="${o.marketing}"> <b>${fmtR(o.marketing)}</b> a quarter</span></label>
+      <p class="note">Direct reach = full reach × (1 − e<sup>−M/R250k</sup>) = <b>${pct(reachMult(o.marketing), 0)}</b>. Diminishing returns: the second R250k buys much less than the first.${ea && ea.mktPerDirect ? ` Last year it cost you <b>${fmtR(ea.mktPerDirect)}</b> of marketing per direct policy sold.` : ""}</p>
+      <p>${o.broker === "live" ? "🤝 <b>Broker agreements live.</b> You pay commission per policy (switch the channel on and off in the Market)." : o.broker === "pending" ? "🤝 Broker agreements signed: live next quarter." : `<button class="small" data-broker="1">Sign broker agreements (${fmtR(BROKER_FEE)} once)</button>`}</p>
+      <p class="note">Marketing is a fixed budget you spend whether or not anything sells; broker commission is paid per policy sold. Fixed vs variable acquisition cost.</p></div>
+  </div>
+  <div class="card"><h3>Research <small>external statistics you pay for · your own data is always free</small></h3><div class="rgrid">${research}</div>
+    <p class="note"><em>After the demo: hire a research analyst who produces a report a quarter (research funded through wages).</em></p></div>
+  <div class="grid2">
+    <div class="card"><h3>Expense ledger <small>${last ? last.label : "after your first quarter"}</small></h3>
+      ${last ? `<table class="fin"><tr><th style="text-align:left">Line</th><th>Amount</th><th style="text-align:left">Allocated to</th></tr>${lineRows}</table>` : `<p class="note">Press Next quarter to see where the money goes.</p>`}</div>
+    <div class="card"><h3>Expense analysis <small>trailing ${ea ? ea.L.length : 0} quarter${ea && ea.L.length === 1 ? "" : "s"}</small></h3>
+      ${ea ? `<table class="fin"><tr><th style="text-align:left">Unit cost</th><th>Your assumption</th><th>Actual</th><th></th></tr>
+        ${cmp("Initial I per new policy", p.I, ea.I, "")}${cmp("Renewal e per policy a year", p.e, ea.e, "")}${cmp("Claim f per claim", p.f, ea.f, "")}</table>
+        <p class="note">Î = initial costs ÷ new policies = ${fmtR(ea.by[0])} ÷ ${fmtN(ea.nNew)} = ${fmtR(ea.I)}<br>ê = renewal costs ÷ (average in force × years) = ${fmtR(ea.by[1])} ÷ (${fmtN(ea.inF)} × ${ea.yrs.toFixed(2)}) = ${fmtR(ea.e)}<br>
+        Overhead ${fmtR(ea.ohYear)} a year = ${fmtR(ea.ohPerPol)} per policy today, or ${fmtR(ea.ohPlanned)} spread over a planned
+        <input type="number" id="ops-planned" value="${o.planned}" step="500" min="500" style="width:6rem"> policies.</p>
+        <p>Expense result: <b class="${ea.result < 0 ? "warnc" : ""}">${ea.result < 0 ? "overrun" : "surplus"} ${fmtR(Math.abs(ea.result))}</b> <small class="note">= (I − Î)·new + (e − ê)·in force·years + (f − f̂)·claims − overhead − one-offs</small></p>
+        <button data-useexp="1">Use my expense analysis in pricing</button>
+        <p class="note">Sets I = Î, e = ê + overhead over your planned volume, f = f̂ in the Product lab (uses an actuarial project). Spread overhead over today's small book and you're too dear to sell; over the volume you hope for and you under-charge if it doesn't come.</p>`
+        : `<p class="note">After your first quarter you'll see unit costs here and how they compare with the I, e, f you priced with.</p>`}</div>
+  </div>`;
+}
+function wireOps() {
+  const root = $("ops-root");
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b || !G) return;
+    const o = G.ops;
+    if (b.dataset.hire) { const k = b.dataset.hire; if (desksUsed() >= OFFICES[o.office].desks) return; o.pending[k] += 1; o.oneOff.push([`Recruitment: ${ROLES[k].name.split(" ")[0].toLowerCase()}`, 0.15 * ROLES[k].salary]); }
+    if (b.dataset.fire) { const k = b.dataset.fire; if (o.staff[k] <= (k === "act" ? 1 : 0)) return; o.staff[k] -= 1; o.oneOff.push([`Severance: ${ROLES[k].name.split(" ")[0].toLowerCase()}`, ROLES[k].salary / 12]); }
+    if (b.dataset.move && o.officeMove == null && o.office < OFFICES.length - 1) { o.officeMove = o.office + 1; o.oneOff.push([`Office move to ${OFFICES[o.officeMove].name.toLowerCase()}`, OFFICES[o.officeMove].move]); }
+    if (b.dataset.broker && o.broker === "none") { o.broker = "pending"; o.oneOff.push(["Broker agreements", BROKER_FEE]); }
+    if (b.dataset.research) { const k = b.dataset.research; o.research[k] = Math.min(G.year, G.cfg.horizon); o.oneOff.push([`Research: ${RESEARCH[k].name.toLowerCase()}`, RESEARCH[k].fee, "research"]); }
+    if (b.dataset.useexp) { const ea = expenseAnalysis(); if (ea && !isNaN(ea.I + ea.e + ea.f)) { G.product.I = Math.round(ea.I / 10) * 10; G.product.e = Math.round((ea.e + ea.ohPlanned) / 10) * 10; G.product.f = Math.round(ea.f / 10) * 10; useProject("Reprice level term"); bindProduct(); addNews(`📐 Expense basis updated from your own expense analysis: I = ${fmtR(G.product.I)}, e = ${fmtR(G.product.e)}, f = ${fmtR(G.product.f)}.`, true); } }
+    renderAll();
+  });
+  root.addEventListener("change", (e) => {
+    if (!G) return;
+    if (e.target.id === "ops-mkt") { G.ops.marketing = +e.target.value; renderAll(); }
+    if (e.target.id === "ops-planned") { G.ops.planned = Math.max(500, +e.target.value || 5000); renderAll(); }
+  });
+  root.addEventListener("input", (e) => { if (e.target.id === "ops-mkt") e.target.nextElementSibling.textContent = fmtR(+e.target.value); });
+}
+
 wire();
