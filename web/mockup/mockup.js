@@ -107,7 +107,7 @@ const RESEARCH = {
 };
 function newOps() {
   return { staff: { uw: 1, ops: 1, aval: 1, apri: 0, aprod: 0 }, pending: { uw: 0, ops: 0, aval: 0, apri: 0, aprod: 0 }, office: 0, officeMove: null, marketing: 250000,
-    uwLevel: { broker: "full", direct: "full" }, owned: false, building: 0, buyOnMove: false, mortgage: 0, mortQ: 0, sub: 0, subQ: 0,
+    uwLevel: { broker: "full", direct: "full" }, owned: false, building: 0, buyOnMove: false, mortgage: 0, mortQ: 0, sub: 0, subQ: 0, subRate: 0, covenant: false, facility: 0,
     broker: "none", research: {}, projects: 0, projectLog: [], oneOff: [], ledger: [], planned: 5000 };
 }
 const desksUsed = (o = G.ops) => HO_DESKS + Object.keys(ROLES).reduce((t, k) => t + o.staff[k] + o.pending[k], 0);
@@ -123,6 +123,16 @@ function useProject(what) {
 // borrowing and owned buildings (growth.md §4.7): deductions in the supervision test
 const deductions = (scr) => (G && G.ops ? 0.5 * G.ops.building + G.ops.mortgage + Math.max(0, G.ops.sub - 0.5 * scr) : 0);
 const freeOf = (V, scr) => G.assets - V - scr - deductions(scr);
+// loan price depends on health (growth.md §4.7.1 B)
+const coverNow = () => snapshot().cover;
+const subSpread = () => { const c = coverNow(); return c >= 2 ? 0.03 : c >= 1.5 ? 0.05 : 0.07; };
+// standby facility (§4.7.1 C): drawn automatically as subordinated debt when free assets go negative
+function opsFacility() {
+  const o = G.ops;
+  if (!o.facility || o.sub || statusOf() !== "sup") return;
+  o.sub = o.facility; o.subRate = PRIME + 0.05; o.subQ = G.history.length * 4 + G.q - 1 + 20; G.assets += o.sub; o.facility = 0;
+  addNews(`🛟 Standby facility drawn: ${fmtR(o.sub)} of subordinated debt keeps you writing business.`, true);
+}
 // apply hires, office moves and broker agreements that arrive at the start of a quarter
 function opsArrivals() {
   const o = G.ops;
@@ -135,7 +145,9 @@ function opsArrivals() {
     if (o.buyOnMove) { o.owned = true; o.building = BUY_PRICE[o.office]; }
     addNews(`🏢 You move into a ${OFFICES[o.office].name.toLowerCase()} office (${OFFICES[o.office].desks} desks, ${o.owned ? "owned" : "rented"}).`, true);
   }
-  if (o.sub > 0 && G.history.length * 4 + G.q - 1 >= o.subQ) { G.assets -= o.sub; addNews(`🏦 Subordinated loan of ${fmtR(o.sub)} repaid.`, true); o.sub = 0; }
+  if (o.building) o.building *= Math.pow(1.05, 0.25); // property grows about 5% a year (§4.7.1 E)
+  if (o.sub > 0 && !o.covenant && coverNow() < 1.2) { o.covenant = true; o.subRate += 0.03; addNews(`⚠️ Loan covenant breached (cover ratio under 1.2): your subordinated loan rate rises to ${pct(o.subRate, 1)}.`, true); }
+  if (o.sub > 0 && G.history.length * 4 + G.q - 1 >= o.subQ) { o.covenant = false; G.assets -= o.sub; addNews(`🏦 Subordinated loan of ${fmtR(o.sub)} repaid.`, true); o.sub = 0; }
   if (o.broker === "pending") { o.broker = "live"; G.channels.broker = true; addNews("🤝 Broker agreements are live. Brokers start sending you applications.", true); }
   o.projects = 0; o.projectLog = [];
 }
@@ -147,7 +159,7 @@ function opsLedger(h, assessed, inF, nNew, nClaims, nbD, lost, label) {
   const free = off.desks - HO_DESKS - o.staff.uw - o.staff.ops - nAct;
   const rentPD = o.owned ? 0 : rentPerDesk;
   // loans: interest is overhead; mortgage principal repaid as a 40-quarter annuity (not an expense)
-  const rq = (PRIME + 0.015) * h, mortInt = o.mortgage * rq, subInt = o.sub * (PRIME + 0.05) * h;
+  const rq = (PRIME + 0.015) * h, mortInt = o.mortgage * rq, subInt = o.sub * o.subRate * h;
   if (o.mortgage > 0) { const pay = o.mortgage * rq / (1 - Math.pow(1 + rq, -Math.max(1, o.mortQ))); const princ = Math.min(o.mortgage, pay - mortInt); o.mortgage -= princ; G.assets -= princ; o.mortQ = Math.max(1, o.mortQ - 1); }
   const lines = [
     ["Underwriter salaries", o.staff.uw * ROLES.uw.salary * h, [1, 0, 0, 0, 0]],
@@ -163,6 +175,7 @@ function opsLedger(h, assessed, inF, nNew, nClaims, nbD, lost, label) {
     ["Building maintenance", o.building * 0.015 * h, [0, 0, 0, 1, 0]],
     ["Mortgage interest", mortInt, [0, 0, 0, 1, 0]],
     ["Subordinated loan interest", subInt, [0, 0, 0, 1, 0]],
+    ["Standby facility fee", o.facility * 0.005 * h, [0, 0, 0, 1, 0]],
     ...o.oneOff.map(([n, a, kind]) => [n, a, kind === "research" ? [0, 0, 0, 1, 0] : [0, 0, 0, 0, 1]]),
   ];
   o.oneOff = [];
@@ -555,6 +568,7 @@ function play(quarters) {
   const snap0 = snapshot(), news0 = G.news.length ? G.news[0] : null;
   for (let k = 0; k < steps; k++) {
     step(h);
+    if (G.ops) opsFacility();
     if (rng() < 0.12) addNews(pick(RANDOM_NEWS));
     const st = statusOf();
     if (st === "ruin") { G.ruined = true; break; }
@@ -1878,7 +1892,10 @@ function renderOps() {
       <p class="note">Less underwriting means more sales, fewer underwriters and no medical fees, but you keep the people other insurers decline. Their extra deaths are happening <b>now</b>, not in 20 years, so watch A/E in the first two policy years.${(() => { const L = G.history[G.history.length - 1]; return L ? ` Last year's A/E: <b>${((L.A.broker + L.A.direct) / Math.max(L.E.broker + L.E.direct, 1e-9)).toFixed(2)}</b>.` : ""; })()}</p></div>
     <div class="card"><h3>Borrowing <small>prime ${pct(PRIME, 1)} (game value)</small></h3>
       <p>🏠 <b>Mortgage:</b> ${o.mortgage > 0 ? `${fmtR(o.mortgage)} outstanding at ${pct(PRIME + 0.015, 1)}, ${o.mortQ} quarters left.` : o.owned ? `<button class="small" data-mortgage="1">Borrow ${fmtR(0.7 * o.building)} against your building (70%, 10 years, ${pct(PRIME + 0.015, 1)})</button>` : "needs an owned building."}</p>
-      <p>🏦 <b>Subordinated loan:</b> ${o.sub > 0 ? `${fmtR(o.sub)} at ${pct(PRIME + 0.05, 1)}, repaid in one go in ${Math.max(0, o.subQ - (G.history.length * 4 + G.q - 1))} quarters.` : (() => { const amt = Math.max(1e6, Math.round((0.5 * scrNow()) / 1e6) * 1e6); return `<button class="small" data-sub="${amt}">Borrow ${fmtR(amt)} (50% of SCR, 5 years, ${pct(PRIME + 0.05, 1)})</button>`; })()}</p>
+      <p>🏦 <b>Subordinated loan:</b> ${o.sub > 0 ? `${fmtR(o.sub)} at ${pct(o.subRate, 1)}${o.covenant ? " (covenant breached)" : ""}, repaid in one go in ${Math.max(0, o.subQ - (G.history.length * 4 + G.q - 1))} quarters.` : statusOf() === "sup" ? "refused: banks won't lend to an insurer under supervision. Borrow before you need it." : (() => { const amt = Math.max(1e6, Math.round((0.5 * scrNow()) / 1e6) * 1e6); return `<button class="small" data-sub="${amt}">Borrow ${fmtR(amt)} (50% of SCR, 5 years, ${pct(PRIME + subSpread(), 1)})</button>`; })()}</p>
+      <p class="note">Rate = prime + 3% at a cover ratio of 2 or more, +5% from 1.5, +7% below 1.5 (yours now: ${coverNow().toFixed(2)}). Covenant: below 1.2 the rate rises another 3%.</p>
+      <p>🛟 <b>Standby facility:</b> ${o.facility ? `${fmtR(o.facility)} arranged (fee ${fmtR(o.facility * 0.005)} a year). Drawn automatically if free assets go negative.` : o.sub ? "not available while a subordinated loan is out." : statusOf() === "sup" ? "too late: arrange it while healthy." : (() => { const amt = Math.max(1e6, Math.round((0.5 * scrNow()) / 1e6) * 1e6); return `<button class="small" data-facility="${amt}">Arrange ${fmtR(amt)} (0.5% a year fee)</button>`; })()}</p>
+      ${(() => { const L = G.history[G.history.length - 1]; if (!L) return ""; const own = G.assets - reservesTotal() - o.mortgage - o.sub; const roc = L.profit / Math.max(own, 1); return `<p>📊 Return on your own capital last year: <b>${pct(roc, 1)}</b> against a borrowing rate of ${pct(PRIME + subSpread(), 1)}. ${roc > PRIME + subSpread() ? "Your business earns more than debt costs, so borrowing to grow adds value." : "Debt costs more than your business earns right now: borrowing only buys time."}</p>`; })()}
       <p class="note">A plain loan adds cash and an equal debt, so free assets don't move. A subordinated loan ranks <b>behind policyholders</b>, so up to 50% of the SCR it counts as capital: it lifts free assets now, costs about 15% a year, and must be repaid in five years whether or not the growth came. Interest goes in the ledger as overhead.</p></div>
   </div>
   <div class="card"><h3>Research <small>external statistics you pay for · your own data is always free</small></h3><div class="rgrid">${research}</div>
@@ -1911,7 +1928,8 @@ function wireOps() {
     }
     if (b.dataset.buyhere && !o.owned && o.office > 0) { o.owned = true; o.building = BUY_PRICE[o.office]; addNews(`🏠 You buy your ${OFFICES[o.office].name.toLowerCase()} office for ${fmtR(o.building)}.`, true); }
     if (b.dataset.mortgage && o.owned && !o.mortgage) { o.mortgage = 0.7 * o.building; o.mortQ = 40; G.assets += o.mortgage; addNews(`🏠 Mortgage of ${fmtR(o.mortgage)} taken out over 10 years.`, true); }
-    if (b.dataset.sub && !o.sub) { o.sub = +b.dataset.sub; o.subQ = G.history.length * 4 + G.q - 1 + 20; G.assets += o.sub; addNews(`🏦 Subordinated loan of ${fmtR(o.sub)} at ${pct(PRIME + 0.05, 1)}, repayable in 5 years.`, true); }
+    if (b.dataset.facility && !o.facility) { o.facility = +b.dataset.facility; addNews(`🛟 Standby credit facility of ${fmtR(o.facility)} arranged.`); }
+    if (b.dataset.sub && !o.sub && statusOf() !== "sup") { o.subRate = PRIME + subSpread(); o.sub = +b.dataset.sub; o.subQ = G.history.length * 4 + G.q - 1 + 20; G.assets += o.sub; addNews(`🏦 Subordinated loan of ${fmtR(o.sub)} at ${pct(o.subRate, 1)}, repayable in 5 years.`, true); }
     if (b.dataset.broker && o.broker === "none") { o.broker = "pending"; o.oneOff.push(["Broker agreements", BROKER_FEE]); }
     if (b.dataset.research) { const k = b.dataset.research; o.research[k] = Math.min(G.year, G.cfg.horizon); o.oneOff.push([`Research: ${RESEARCH[k].name.toLowerCase()}`, RESEARCH[k].fee, "research"]); }
     if (b.dataset.useexp) { const ea = expenseAnalysis(); if (ea && !isNaN(ea.I + ea.e + ea.f)) { G.product.I = Math.round(ea.I / 10) * 10; G.product.e = Math.round((ea.e + ea.ohPlanned) / 10) * 10; G.product.f = Math.round(ea.f / 10) * 10; useProject("Reprice level term"); bindProduct(); addNews(`📐 Expense basis updated from your own expense analysis: I = ${fmtR(G.product.I)}, e = ${fmtR(G.product.e)}, f = ${fmtR(G.product.f)}.`, true); } }

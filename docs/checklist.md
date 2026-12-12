@@ -252,6 +252,9 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Actuarial teams (valuation, pricing, product): 1 project per actuary per quarter; valuation actuaries are generalists in Q1–Q3 and do the year-end valuation in Q4; launch = 2 product projects
 - [ ] D · Offices: buy instead of rent (50% counts towards free assets, maintenance, sell later)
 - [ ] D · Mortgage (70% of building, 10 years) and subordinated loan (up to 50% of SCR, 5-year bullet, counts as capital); free assets and ruin test updated (`growth.md` §4.7)
+- [ ] D · Loans worth taking (`growth.md` §4.7.1): spread by cover ratio and refused under supervision, covenant at cover 1.2; standby credit facility (commitment fee, auto-draw); property growth 5% a year; return on capital in the report
+- [ ] C · Workbench: product IRR next to the current borrowing rate
+- [ ] D · Stretch: strain financing (reinsurer funds 80% of a cohort's acquisition costs, repaid from its future premiums)
 - [ ] D · Research menu: industry statistics, industry mortality study, lapse study, expense survey (observable aggregates only)
 - [ ] D · Expense ledger, fixed allocation keys, unit costs $\hat I, \hat e, \hat f$ over the trailing year, expense result; `capital.py` pays the ledger, not $I, e, f$
 - [ ] D · Launch gate: cover ratio ≥ 1.5

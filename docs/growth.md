@@ -149,6 +149,23 @@ $$
 $$
 Supervision if free assets < 0; ruin if $\text{assets} - \text{mortgage} < V$. Interest on both loans goes in the expense ledger as overhead. The trade-off the player faces: the sub loan buys growth now at about 15% a year, and has to be repaid in five years whether or not the growth came; buying a building swaps rent for interest and a 50% capital haircut. The full v1.1 shareholders and debt plan (share issues, dividends, ratings) builds on this.
 
+#### 4.7.1 Making loans worth taking (Devon, 12 Dec: "think of ways to make loans more useful")
+
+A loan is useful when it does something the player can't do with their own money, or does it more cheaply. Proposed set, with Claude's recommendation on what goes in the demo:
+
+| # | Idea | Why it's useful | Target |
+|---|---|---|---|
+| A | **Subordinated loan counts as capital** (above) | Lifts free assets: get out of supervision, or pass the cover-ratio gate for a product launch (§4.5) without waiting years for profits | **demo** |
+| B | **Price depends on your health.** Spread over prime = 3% + 2% for each step the cover ratio falls (≥2: +3%, 1.5–2: +5%, 1–1.5: +7%); refused under supervision. A **covenant**: if the cover ratio drops below 1.2 while the loan is out, the spread rises by 3% | "Borrow before you need it": healthy insurers borrow cheaply, desperate ones can't. Makes the timing a real decision | **demo** |
+| C | **Standby credit facility.** Arrange it while healthy for a commitment fee of 0.5% a year on the limit; if free assets go negative at a quarter end it's drawn automatically as subordinated debt (up to its limit), so one bad claims quarter doesn't stop new business | Insurance for the insurer: contingent capital, which real insurers buy | **demo** |
+| D | **Leverage shown in the numbers.** The annual report shows *return on capital* (profit after interest ÷ your own capital), and the Workbench profit test shows the product's IRR next to your current borrowing rate: "IRR 18% vs loan 15.5%: borrowing to write this business adds value" | Debt pays when business earns more than it costs. Ties the profit test (A213) to a business decision. No score is needed (the game stays a sandbox, brief §4): it's a number the player can judge themselves by | **demo** |
+| E | **Property values grow** about 5% a year **[assumption]**. With rent at about 10% of a building's price, owning returns about 15% a year against a 12% mortgage, but costs a 50% capital haircut up front | Makes buying with a mortgage a sensible long-run choice instead of a strictly worse one | **demo** |
+| F | **Strain financing ("financing reinsurance").** A reinsurer pays you, up front, a share (say 80%) of a cohort's first-year acquisition costs, and is repaid with interest out of that cohort's future premiums. If the cohort lapses or dies faster, repayments shrink and the reinsurer loses: a loan that carries risk | The real SA answer to new business strain. Very A213: it's the profit signature, financed. Needs per-cohort cash flows (the profit test already builds them) | demo stretch |
+| G | **Cash vs invested assets.** Split assets into cash and bonds; one-offs (offices, launches, a big claim) must be paid from cash, and selling bonds early loses money when rates have risen. A short-term overdraft covers the gap | A liquidity reason to borrow; fits the v1.1 asset mix and CIR rates | v1.1 |
+| H | **Interest is tax-deductible** (27% company tax), dividends aren't | The classic reason firms prefer debt; needs tax, which the game doesn't model yet | v2 |
+
+Bots follow a simple rule for A–C (take a sub loan when the cover ratio is under 1.3 and the price allows it), so the industry statistics show who is leveraged and who goes bust from it.
+
 ## 5. Research: paying for statistics
 
 **Your own data is always free:** your reports, A/E, credibility and the policy export. Research buys **external** statistics, the kind a real insurer gets from ASISA, consultants or reinsurers. Demo version: buy a report from a menu; each purchase gives the latest edition, refreshed yearly.
@@ -229,7 +246,7 @@ The demo (25 Jan) already has a lot in it, so the light version keeps to one new
 | Underwriters, operations, and actuaries in 3 teams (valuation, pricing, product) | Experience team, salary level, turnover, ramp-up, sales force, research analyst |
 | Underwriting level per channel: full, simplified, none | Rating loadings, waiting periods |
 | Offices: 4 sizes, desk cap, rent or buy | Moving property values |
-| Mortgage and subordinated loan | Shares, dividends, ratings (v1.1) |
+| Mortgage and subordinated loan; health-based pricing and covenant; standby facility; return on capital and IRR vs loan rate; property growth | Strain financing (stretch), cash vs bonds (v1.1), tax (v2), shares, dividends, ratings (v1.1) |
 | Marketing budget on the direct channel; broker signing fee | Brand building, more channels |
 | Research: 4 one-off reports | Research via wages, more reports |
 | Expense ledger, fixed allocation keys, unit costs, "use my expense analysis", expense result | Player-set keys, inflation |
@@ -238,13 +255,13 @@ The demo (25 Jan) already has a lot in it, so the light version keeps to one new
 
 **Engine work (Devon's):** a new `operations.py` (staff, teams, offices, capacity, ledger, expense analysis, research, loans), plus changes in `state.py` (`Insurer` and `Decisions` fields), `market.py` (marketing on reach, underwriting levels and declines, capacity cap), `capital.py` (pay the ledger, not $I, e$; free assets and ruin with buildings and loans), `experience.py` (A/E by underwriting level and duration), `bots.py` (staffing rule, start-up bots) and `sim.py` (step order).
 
-The demo scope grew with the 12 Dec answers (underwriting levels, teams, buying and borrowing). Each piece is small, but together they're roughly a week of engine work; if week 4 slips, the order to drop is: sub loan → buying offices → simplified underwriting level. **Front end (Claude's):** an Operations screen (team, office, budgets, research) and the expense analysis panel in the report and Workbench. A fake-data version is in the mockup.
+The demo scope grew with the 12 Dec answers (underwriting levels, teams, buying and borrowing). Each piece is small, but together they're roughly a week of engine work; if week 4 slips, the order to drop is: standby facility → health-based loan pricing → sub loan → buying offices → simplified underwriting level. **Front end (Claude's):** an Operations screen (team, office, budgets, research) and the expense analysis panel in the report and Workbench. A fake-data version is in the mockup.
 
 ## 9. Decisions (Devon, 12 Dec 2026)
 
 1. **Rivals:** a mix, with a few established incumbents; start-up bots allow more rivals (§2).
 2. **Underwriting:** the player decides, including no underwriting, as long as it's punished promptly (§4.6).
 3. **Actuaries:** limit what you can change, in teams such as product and pricing (§4.1).
-4. **Borrowing and buying offices:** in the demo (§4.2, §4.7).
-5. **Allocation keys:** fixed and visible in the demo (Claude explained them in the thread; Devon to confirm).
+4. **Borrowing and buying offices:** in the demo (§4.2, §4.7). Devon asked for ways to make loans more useful: §4.7.1 (A–E proposed for the demo, F as stretch).
+5. **Allocation keys:** fixed and visible in the demo (confirmed by Devon after Claude explained them in the thread).
 6. **Numbers:** placeholders until play-testing.
