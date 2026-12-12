@@ -72,7 +72,7 @@ Think of it as nested dataclasses. Per-life data are numpy arrays of the same le
 | `frailty` | `float32` | **yes** | $Z_i$, fixed for life. Plan: $\ln Z_i = \sum_k \beta_k \cdot \text{trait}_{ik} + \text{hidden residual}$, so underwriting reveals part of the risk |
 | `propensity` | `float32` | **yes** | $\eta_i$, personal appetite for insurance in the mixed-logit demand model, fixed for life |
 | `alive` | `bool` | no | Dead people stay in the arrays (so dot-grid indices never move) |
-| `policy_id` | `int32` | no | −1 = no cover, else the row of the person's current policy in `Policies` |
+| `policy_id` | `int32` | no | **To change (12 Dec):** a person can hold several policies at once, so `Policies.person` is the source of truth and this column goes (or becomes a derived count of in-force policies) |
 
 "Underwriting" columns are known to an insurer only for people it underwrites (`UNDERWRITING_COLUMNS` in `state.py`); hidden columns are never shown or exported (`HIDDEN_COLUMNS`). Coded columns use 0 for "not set yet". `q_true` is not stored on `People`: it is recomputed each step and kept in the debug report.
 

@@ -32,6 +32,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [x] D · Answer the open questions (turn length, starting position, events): see `game-loop.md` §6
 
 **Data plumbing (Claude)**
+- [ ] C · AM92 ultimate at ages 17–18: the SOA copy starts at 19, but the population is 18+. Devon reads $q_{17}, q_{18}$ (or $l_{17}, l_{18}, l_{19}$) from *Formulae and Tables*; Claude adds them to `data/tables/am92_ultimate.csv` with a source note and a test. Until then, don't use AM92 as a basis for 18-year-olds
 - [ ] C · Table loader outside `engine/`: CSVs → numpy arrays, same code for tests and the browser worker
 - [ ] C · Stats SA P0302 (2025): Gauteng population by 5-year age group and sex, ages 18 and over (incl. the open top group) → CSV (pulled forward from week 2)
 - [ ] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → CSV, with source note in `sources.md` (pulled forward)
@@ -76,6 +77,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tests: $e_0$ calibration within 0.1 years; mean deaths ≈ $\sum q$ across seeds; dead stay dead; changing another stream's seed doesn't change who dies
 
 **Policy records** (new, for the export; observable only)
+- [ ] D · A person can hold **several policies at once** (e.g. level term plus funeral; Devon, 12 Dec), so `Policies.person` is the source of truth. Drop `People.policy_id` from `state.py` (or keep only a derived count of in-force policies); tests: two policies on one life both pay out when that life dies, and each gets its own exposure record
 - [ ] D · `Policies` table, one row per policy (not per person, because a person can lapse and buy again): person id, insurer, channel, entry quarter, exact age at entry, sex, term, sum insured, exit quarter, exit reason (death / lapse / expiry / in force)
 - [ ] D · Stub book: each quarter a fixed share of eligible uninsured people buy (no pricing yet), a flat lapse rate $1-(1-w)^{dt}$, expiry at term. Replaced by `market.py` and `lapses.py` in week 4
 - [ ] D · Export function: returns the insurer's policy records as plain columns (no file I/O in the engine), from an allow-list of observable fields only
