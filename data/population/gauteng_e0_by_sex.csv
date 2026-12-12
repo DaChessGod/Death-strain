@@ -1,0 +1,13 @@
+period,sex,e0,tag,note
+2001-2006,male,54.9,data,"Stats SA P0302 2026, Fig 11 (males, p.15) and Fig 12 (females, p.16); read from chart data labels, provincial five-year period averages"
+2001-2006,female,60.1,data,"Stats SA P0302 2026, Fig 11 (males, p.15) and Fig 12 (females, p.16); read from chart data labels, provincial five-year period averages"
+2006-2011,male,57.6,data,"Stats SA P0302 2026, Fig 11 (males, p.15) and Fig 12 (females, p.16); read from chart data labels, provincial five-year period averages"
+2006-2011,female,62.8,data,"Stats SA P0302 2026, Fig 11 (males, p.15) and Fig 12 (females, p.16); read from chart data labels, provincial five-year period averages"
+2011-2016,male,63.1,data,"Stats SA P0302 2026, Fig 11 (males, p.15) and Fig 12 (females, p.16); read from chart data labels, provincial five-year period averages"
+2011-2016,female,68.6,data,"Stats SA P0302 2026, Fig 11 (males, p.15) and Fig 12 (females, p.16); read from chart data labels, provincial five-year period averages"
+2016-2021,male,64.4,data,"Stats SA P0302 2026, Fig 11 (males, p.15) and Fig 12 (females, p.16); read from chart data labels, provincial five-year period averages"
+2016-2021,female,70.2,data,"Stats SA P0302 2026, Fig 11 (males, p.15) and Fig 12 (females, p.16); read from chart data labels, provincial five-year period averages"
+2021-2026,male,66.1,data,"Stats SA P0302 2026, Fig 11 (males, p.15) and Fig 12 (females, p.16); read from chart data labels, provincial five-year period averages"
+2021-2026,female,71.4,data,"Stats SA P0302 2026, Fig 11 (males, p.15) and Fig 12 (females, p.16); read from chart data labels, provincial five-year period averages"
+2026 (national),male,65.5,data,"South Africa, annual 2026: Stats SA P0302 2026 Appendix 2 p.29 and Summary p.vii; for the Gauteng/national ratio"
+2026 (national),female,71.0,data,"South Africa, annual 2026: Stats SA P0302 2026 Appendix 2 p.29 and Summary p.vii; for the Gauteng/national ratio"

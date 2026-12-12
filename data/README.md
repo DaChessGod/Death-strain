@@ -59,3 +59,8 @@ python scripts/build_tables.py all   # fetch + build + check
 7. **AM92 ultimate ages 17–18 come from *Formulae and Tables*, not SOA** (added 12 Dec 2026). The SOA copy of table 2360 starts the ultimate column at 19, but F&T prints it from 17 (radix $l_{17} = 10{,}000$). Devon typed $q_{17} = 0.000600$ and $q_{18} = 0.000594$ from the printed book; `build_tables.py` adds them (`FT_EXTRA_ULTIMATE`). Check: with them, $10{,}000 \prod_{x=17}^{19}(1-q_x) = 9982.2006 = l_{20}$ as printed.
 
 Note: in this first run the files in `data/raw/soa/` are slimmed copies of the SOA exports (the rate values only, without SOA's descriptive metadata), and the copy of `data/raw/wpp/` holds only the 2023 South Africa rows and the columns the script uses, because it was extracted in the browser with HTTP range requests rather than the full download. Running `fetch` on your machine replaces both with every year from 1950 to 2023 (all columns). The CSVs it builds are the same.
+
+## Population data (`population/`, 12 Dec 2026)
+
+- `gauteng_age_sex_2026.csv`: Gauteng adults 18+ by age group and sex, counts and shares, from Stats SA P0302 (2026 mid-year) Table 10(a). Built by `scripts/build_age_sex_shares.py`. Only 18–19 is derived (2/5 of the published 15–19).
+- `gauteng_e0_by_sex.csv`: Gauteng life expectancy at birth by sex for five-year periods 2001–2006 to 2021–2026 (Stats SA P0302 2026, Figures 11 and 12), plus national 2026 annual values. Values come from the charts' data labels, not a table. `mortality.py` calibrates the province multiplier on the 2021–2026 row (66.1 male, 71.4 female); the 2025 edition printed 65.3 and 71.2 for the same period, so treat them as good to about ±1 year.

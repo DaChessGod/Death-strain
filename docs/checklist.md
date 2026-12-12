@@ -35,7 +35,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [x] C · AM92 ultimate at ages 17–18: added $q_{17} = 0.000600$, $q_{18} = 0.000594$ from *Formulae and Tables* (Devon typed them, 12 Dec); with them, $10{,}000 \prod (1-q)$ from 17 reproduces the printed $l_{20} = 9982.2006$; new radix test
 - [ ] C · Table loader outside `engine/`: CSVs → numpy arrays, same code for tests and the browser worker
 - [x] C · Stats SA P0302 (2026 mid-year, Table 10(a)): Gauteng population by 5-year age group and sex, ages 18 and over (incl. the open top group) → `data/population/gauteng_age_sex_2026.csv`; 18–19 is 2/5 of the published 15–19, the open 80+ group is spread over 80–100
-- [ ] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → CSV, with source note in `sources.md` (pulled forward)
+- [x] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → `data/population/gauteng_e0_by_sex.csv` (66.1 M / 71.4 F; read from chart labels, 2025 edition printed 65.3 / 71.2)
 
 **`tables.py` part 1** (only what the world needs; the first vectorisation exercise)
 - [x] D · ${}_kp_x$ from a $q_x$ vector with `np.cumprod`
