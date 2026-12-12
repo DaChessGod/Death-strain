@@ -26,7 +26,7 @@ GAUTENG_2026 = [
     (75, 89015, 115832),
     (80, 47003, 84827),
 ]
-TOP_UPPER = 100  # the 80+ group is spread over 80 to 100 (spec section 2)
+TOP_UPPER = 110  # the 80+ group is spread over 80 to 110, shaped by survival (spec section 2)
 OUT = Path(__file__).resolve().parent.parent / "data" / "population" / "gauteng_age_sex_2026.csv"
 
 
@@ -51,7 +51,7 @@ def main() -> None:
             else:
                 tag, note = "data", "Stats SA P0302 2026 Table 10(a), Gauteng"
                 if lo == 80:
-                    note += "; open 80+ group spread over 80-100"
+                    note += "; open 80+ group spread over 80-110, shaped by WPP survival"
             w.writerow([lo, hi, sex, count, f"{count / total:.6f}", tag, note])
     print(f"wrote {OUT} ({total:,} adults 18+)")
 
