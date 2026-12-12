@@ -4,16 +4,26 @@ Claude-assisted (12 Dec 2026): written to Devon's design in the "Build mortality
 thread. Logged in docs/AUTHORSHIP.md.
 
 Plan, built in pieces:
-  1. MortalityAssumptions: the multiplier values, each with an A- ID   <- this file so far
-  2. combined trait multiplier, normalised to average 1 by age band and sex
+  1. MortalityAssumptions: the multiplier values, each with an A- ID   (done, PR 30)
+  2. combined trait multiplier, normalised to average 1 by age band and sex   (done)
   3. province multiplier M_prov (ages 18+ only), bisected so e0 hits the Gauteng target
   4. draw_deaths: q_i = 1 - (1 - q_base)^M_i, with q_base from tables.hqu
 """
 
 from dataclasses import dataclass
 
-from deathstrain.population import N_AGE_BANDS, N_BMI, N_INCOME, N_OCCUPATION, CONDITION_ORDER
-from deathstrain.state import assumption
+import numpy as np
+
+from deathstrain.population import (
+    CONDITION_ORDER,
+    N_AGE_BANDS,
+    N_BMI,
+    N_INCOME,
+    N_OCCUPATION,
+    N_SEXES,
+    trait_age_band,
+)
+from deathstrain.state import CONDITION_FLAGS, People, assumption
 
 # Every value below is an ASSUMPTION chosen by Devon (12 Dec 2026), not data.
 # Tuples are indexed like the People codes minus 1 (income_band 1 is index 0).
@@ -82,3 +92,63 @@ class MortalityAssumptions:
             raise ValueError(f"hiv must be above 0, got {self.hiv!r}")
         if not all(0 <= v <= 1 for v in self.age_taper):
             raise ValueError(f"age_taper values must be from 0 to 1, got {self.age_taper!r}")
+
+
+# ---------------------------------------------------------------------------
+# Part 2: the combined trait multiplier
+# Claude-assisted (12 Dec 2026): written to Devon's design in the "Build mortality.py" thread.
+# ---------------------------------------------------------------------------
+
+
+def raw_multiplier(people: People, t: float, ma: MortalityAssumptions) -> np.ndarray:
+    """Each person's trait multiplier before normalising: the product of the six trait factors.
+
+    Every factor f has its excess shrunk by the age taper, 1 + taper * (f - 1), so relative
+    risks fade in old age. Frailty and the province multiplier are not in here.
+    """
+    band = trait_age_band(people.age(t))
+    taper = np.asarray(ma.age_taper, dtype=float)[band]
+    smoker_r = np.asarray(ma.smoker_ratio, dtype=float)[band]
+
+    factors = [
+        np.asarray(ma.income, dtype=float)[people.income_band.astype(int) - 1],
+        np.where(people.smoker, 1 + ma.smoker_gap * (smoker_r - 1), 1.0),
+        np.asarray(ma.bmi, dtype=float)[people.bmi_band.astype(int) - 1],
+        np.where(people.hiv, ma.hiv, 1.0),
+        np.asarray(ma.occupation, dtype=float)[people.occupation_class.astype(int) - 1],
+    ]
+    # Conditions: several multiply, so one factor per condition flag
+    for name, mult in zip(CONDITION_ORDER, ma.conditions):
+        has = (people.conditions & np.uint8(CONDITION_FLAGS[name])) != 0
+        factors.append(np.where(has, mult, 1.0))
+
+    product = np.ones(len(people))
+    for f in factors:
+        product *= 1 + taper * (f - 1)
+    return product
+
+
+def normalisation(people: People, t: float, ma: MortalityAssumptions) -> np.ndarray:
+    """Average raw multiplier of the living in each [age band, sex] cell (1.0 if a cell is empty).
+
+    Compute it once on the starting population and keep it in the config, so that dividing
+    by it makes the average life's trait multiplier 1 at the start.
+    """
+    raw = raw_multiplier(people, t, ma)
+    band = trait_age_band(people.age(t))
+    alive = people.alive
+    norm = np.ones((N_AGE_BANDS, N_SEXES))
+    for b in range(N_AGE_BANDS):
+        for sex in range(N_SEXES):
+            cell = alive & (band == b) & (people.sex == sex)
+            if cell.any():
+                norm[b, sex] = raw[cell].mean()
+    return norm
+
+
+def trait_multiplier(
+    people: People, t: float, ma: MortalityAssumptions, norm: np.ndarray
+) -> np.ndarray:
+    """raw_multiplier divided by its start-of-game cell average (see normalisation)."""
+    band = trait_age_band(people.age(t))
+    return raw_multiplier(people, t, ma) / norm[band, people.sex.astype(int)]
