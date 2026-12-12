@@ -101,3 +101,62 @@ def test_calibration_hits_the_gauteng_e0(sex):
 def test_calibration_refuses_an_unreachable_target():
     with pytest.raises(ValueError):
         calibrate_province(load_wpp_table("male"), 90.0)
+
+
+# --- part 4: draw_deaths ----------------------------------------------------------
+
+from deathstrain.mortality import death_probabilities, draw_deaths
+from deathstrain.tables import hqu
+
+ONES = MortalityAssumptions(
+    income=(1,) * 5, smoker_ratio=(1,) * 7, bmi=(1,) * 5, conditions=(1,) * 4,
+    hiv=1, occupation=(1,) * 4, smoker_gap=1,
+)
+TABLES = (load_wpp_table("male"), load_wpp_table("female"))
+
+
+@pytest.fixture(scope="module")
+def pop():
+    return draw_population(20_000, load_population_assumptions(), rng_for(7, 0, "population"))
+
+
+def plain(p):
+    """Everyone's multiplier switched off: frailty 1, all trait values 1."""
+    q = People.empty(0)
+    q.append(p)  # append joins copies, so the shared population is left alone
+    q.frailty[:] = 1.0
+    return q
+
+
+def test_multiplier_one_gives_hqu(pop):
+    p = plain(pop)
+    q = death_probabilities(p, 0.0, 0.25, TABLES, (1.0, 1.0), ONES, np.ones((7, 2)))
+    exact = p.age(0.0).astype(float)
+    for sex in (0, 1):
+        cell = p.sex == sex
+        assert np.allclose(q[cell], hqu(TABLES[sex], exact[cell], 0.25, "cfm"))
+
+
+def test_four_quarters_make_one_year(pop):
+    p = plain(pop)
+    survive = np.ones(len(p))
+    for k in range(4):
+        survive *= 1 - death_probabilities(p, k / 4, 0.25, TABLES, (1.0, 1.0), ONES, np.ones((7, 2)))
+    one_year = death_probabilities(p, 0.0, 1.0, TABLES, (1.0, 1.0), ONES, np.ones((7, 2)))
+    assert np.allclose(1 - survive, one_year)
+
+
+def test_deaths_match_expected_and_the_dead_stay_dead(pop):
+    ma = MortalityAssumptions()
+    norm = normalisation(pop, 0.0, ma)
+    province = (0.78, 0.87)
+    counts, expected = [], None
+    for seed in range(30):
+        p = People.empty(0)
+        p.append(pop)  # a copy to kill off
+        died, expected = draw_deaths(p, 0.0, 1.0, rng_for(seed, 0, "deaths"), TABLES, province, ma, norm)
+        counts.append(died.sum())
+        assert not p.alive[died].any()
+        again, _ = draw_deaths(p, 1.0, 1.0, rng_for(seed, 1, "deaths"), TABLES, province, ma, norm)
+        assert not (again & died).any()  # nobody dies twice
+    assert np.mean(counts) == pytest.approx(expected, abs=5 * np.sqrt(expected / 30))
