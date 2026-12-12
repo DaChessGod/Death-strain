@@ -4,11 +4,11 @@ Claude-written draft (12 Dec 2026), reviewed by Devon. Logged in docs/AUTHORSHIP
 These are the validation, property and identity tests. The AM92 oracle tests
 against Formulae and Tables are Devon's, at the bottom of this file.
 
-Tests for kpx, frac_q and e_complete are skipped until those functions exist.
-They assume the signatures proposed in the engine thread:
+Tests for kpx, hqu and e_complete are skipped if those functions are missing.
+They assume these signatures:
     kpx(table, x, n)                -> array of shape (len(x), n + 1)
-    frac_q(q, u, h, method)         -> method is "udd" or "constant_force"
-    e_complete(table)               -> array of e̊_x, one per age in the table
+    hqu(table, u, h, method)        -> h_q_u for exact age u, any h >= 0; "udd" or "cfm"
+    e_complete(table, method)       -> array of e̊_x, one per age in the table
 If you design a different interface, change the calls here to match.
 """
 
@@ -124,6 +124,8 @@ def test_callers_arrays_are_not_changed_or_locked():
         pytest.param(dict(qx_table=[0.1, np.nan], ages=[40, 41], name="t"), id="q is NaN"),
         pytest.param(dict(qx_table=[0.1, -0.01], ages=[40, 41], name="t"), id="q below 0"),
         pytest.param(dict(qx_table=[0.1, 1.01], ages=[40, 41], name="t"), id="q above 1"),
+        pytest.param(dict(qx_table=[0.1, 1.0, 0.5], ages=[40, 41, 42], name="t"), id="q = 1 before the last age"),
+        pytest.param(dict(qx_table=[1.0, 0.1, 1.0], ages=[42, 40, 41], name="t"), id="q = 1 before the last age, unsorted"),
     ],
 )
 def test_invalid_tables_are_rejected(kwargs):
@@ -236,9 +238,19 @@ def test_kpx_past_the_end_of_a_closed_table_is_zero():
 
 
 @needs("kpx")
-def test_kpx_refuses_an_open_table(sa8590_light):
+def test_kpx_open_table_works_up_to_its_last_age_plus_one(sa8590_light):
+    # Decision (12 Dec 2026): same rule as hqu. Open tables can be used while
+    # x + k stays at or below last age + 1.
+    last = sa8590_light.last_age
+    out = tables.kpx(sa8590_light, np.array([40, last - 4]), 5)
+    assert out.shape == (2, 6)
+    assert out[1, 5] == pytest.approx(np.prod(1 - sa8590_light.qx(np.arange(last - 4, last + 1))))
+
+
+@needs("kpx")
+def test_kpx_open_table_refuses_past_its_end(sa8590_light):
     with pytest.raises(ValueError, match="close_table"):
-        tables.kpx(sa8590_light, np.array([40]), 10)
+        tables.kpx(sa8590_light, np.array([40, sa8590_light.last_age - 3]), 5)
 
 
 @needs("kpx")
@@ -284,6 +296,26 @@ def test_close_table_keeps_data_and_closes_sa8590(sa8590_light, am92):
     assert np.all(np.diff(closed.qx_table[tail]) >= 0)
 
 
+def test_close_table_passes_through_the_last_data_point(sa8590_light, am92):
+    closed, fit = tables.close_table(sa8590_light, am92)
+    last = sa8590_light.last_age
+    lq_ref = np.log(am92.qx(last) / (1 - am92.qx(last)))
+    on_curve = 1 / (1 + np.exp(-(fit.alpha + fit.beta * lq_ref)))
+    assert on_curve == pytest.approx(sa8590_light.qx(last), rel=1e-12)
+
+
+def test_close_table_does_not_drop_after_a_bend_at_the_end(am92):
+    # Last 3 ages jump to 1.5x AM92: an unanchored least-squares line would sit
+    # below them and make q fall at the first extrapolated age.
+    ages = np.arange(60, 101)
+    q = am92.qx(ages) * np.where(ages >= 98, 1.5, 1.0)
+    bent = LifeTable(qx_table=q, ages=ages, name="bent")
+    closed, fit = tables.close_table(bent, am92)
+    tail = closed.ages >= 100
+    assert np.all(np.diff(closed.qx_table[tail]) >= 0)
+    assert fit.alpha != pytest.approx(fit.alpha_fitted)  # the anchor moved the line
+
+
 def test_closed_table_is_returned_unchanged(am92):
     closed, fit = tables.close_table(am92, am92)
     assert closed is am92 and fit is None
@@ -310,73 +342,203 @@ def test_close_table_needs_three_usable_ages(am92):
 
 
 # ---------------------------------------------------------------------------
-# frac_q(q, u, h, method)
+# hqu(table, u, h, method): h_q_u, split at each birthday crossed
 # ---------------------------------------------------------------------------
 
-METHODS = ["udd", "constant_force"]
+METHODS = ["udd", "cfm"]
 Q = np.array([0.0, 0.0005, 0.01, 0.2, 0.8, 1.0])
 
 
-@needs("frac_q")
+@pytest.fixture
+def qtab():
+    """Toy table with the Q values above at ages 40 to 45 (closed: q_45 = 1)."""
+    return toy(Q)
+
+
+def within_year(q, t, h, method):
+    """The textbook one-year formulas, for checking hqu piece by piece."""
+    return h * q / (1 - t * q) if method == "udd" else 1 - (1 - q) ** h
+
+
+# --- Within one year of age ---
+
+@needs("hqu")
 @pytest.mark.parametrize("method", METHODS)
-def test_frac_q_whole_year_from_start_is_q(method):
-    np.testing.assert_allclose(tables.frac_q(Q, 0.0, 1.0, method), Q, atol=1e-15)
+def test_hqu_whole_year_from_start_is_q(qtab, method):
+    np.testing.assert_allclose(tables.hqu(qtab, qtab.ages + 0.0, 1.0, method), Q, atol=1e-15)
 
 
-@needs("frac_q")
+@needs("hqu")
 @pytest.mark.parametrize("method", METHODS)
-def test_frac_q_zero_step_is_zero(method):
-    np.testing.assert_allclose(tables.frac_q(Q[:-1], 0.3, 0.0, method), 0.0, atol=1e-15)
+def test_hqu_zero_step_is_zero(qtab, method):
+    np.testing.assert_allclose(tables.hqu(qtab, qtab.ages[:-1] + 0.3, 0.0, method), 0.0, atol=1e-15)
 
 
-@needs("frac_q")
+@needs("hqu")
 @pytest.mark.parametrize("method", METHODS)
-def test_four_quarters_multiply_back_to_annual_p(method):
-    # Survive four quarters in a row; u moves on by 1/4 each time.
+def test_four_quarters_multiply_back_to_annual_p(qtab, method):
+    # Survive four quarters in a row; t moves on by 1/4 each time.
     survive = np.ones_like(Q)
-    for u in [0.0, 0.25, 0.5, 0.75]:
-        survive *= 1 - tables.frac_q(Q, u, 0.25, method)
+    for t in [0.0, 0.25, 0.5, 0.75]:
+        survive *= 1 - tables.hqu(qtab, qtab.ages + t, 0.25, method)
     np.testing.assert_allclose(survive, 1 - Q, atol=1e-12)
 
 
-@needs("frac_q")
+@needs("hqu")
 @pytest.mark.parametrize("method", METHODS)
-def test_frac_q_is_a_probability_and_keeps_shape(method):
-    q = np.linspace(0, 1, 12).reshape(3, 4)
-    out = tables.frac_q(q, 0.5, 0.25, method)
+def test_hqu_is_a_probability_and_keeps_shape(method):
+    t = toy(np.linspace(0, 1, 12))  # ages 40 to 51
+    out = tables.hqu(t, t.ages.reshape(3, 4) + 0.5, 0.25, method)
     assert out.shape == (3, 4)
     assert np.all((out >= 0) & (out <= 1))
 
 
-@needs("frac_q")
-def test_constant_force_does_not_depend_on_u():
-    a = tables.frac_q(Q, 0.0, 0.25, "constant_force")
-    b = tables.frac_q(Q, 0.6, 0.25, "constant_force")
+@needs("hqu")
+def test_hqu_known_values():
+    t = toy([0.2, 1.0])  # q_40 = 0.2
+    # UDD: h q / (1 - t q) = 0.25 * 0.2 / (1 - 0.5 * 0.2)
+    assert tables.hqu(t, 40.5, 0.25, "udd") == pytest.approx(0.05 / 0.9)
+    # CFM: 1 - (1 - q)^h = 1 - 0.8^0.25
+    assert tables.hqu(t, 40.5, 0.25, "cfm") == pytest.approx(1 - 0.8 ** 0.25)
+
+
+@needs("hqu")
+def test_hqu_one_number_in_gives_a_float(qtab):
+    assert isinstance(tables.hqu(qtab, 41.5, 0.25, "udd"), float)
+
+
+@needs("hqu")
+def test_constant_force_does_not_depend_on_t(qtab):
+    a = tables.hqu(qtab, qtab.ages[:-1] + 0.0, 0.25, "cfm")
+    b = tables.hqu(qtab, qtab.ages[:-1] + 0.6, 0.25, "cfm")
     np.testing.assert_allclose(a, b)
 
 
-@needs("frac_q")
+@needs("hqu")
 def test_udd_dies_faster_later_in_the_year():
     # Under UDD the force of mortality rises through the year of age.
-    q = np.array([0.1, 0.5])
-    early = tables.frac_q(q, 0.0, 0.25, "udd")
-    late = tables.frac_q(q, 0.75, 0.25, "udd")
+    t = toy([0.1, 0.5, 1.0])
+    early = tables.hqu(t, np.array([40.0, 41.0]), 0.25, "udd")
+    late = tables.hqu(t, np.array([40.75, 41.75]), 0.25, "udd")
     assert np.all(late > early)
 
 
-@needs("frac_q")
-def test_frac_q_rejects_unknown_method():
+@needs("hqu")
+def test_hqu_method_is_case_insensitive(qtab):
+    assert tables.hqu(qtab, 41.5, 0.25, "UDD") == tables.hqu(qtab, 41.5, 0.25, "udd")
+
+
+@needs("hqu")
+def test_hqu_h_can_be_an_array_per_life(qtab):
+    out = tables.hqu(qtab, np.array([41.0, 42.5]), np.array([1.0, 0.5]), "udd")
+    np.testing.assert_allclose(out, [Q[1], 0.5 * Q[2] / (1 - 0.5 * Q[2])])
+
+
+# --- Crossing birthdays (decision, 12 Dec 2026: any h >= 0, split at each birthday) ---
+
+@needs("hqu")
+@pytest.mark.parametrize("method", METHODS)
+def test_hqu_crossing_one_birthday_is_the_two_pieces_multiplied(qtab, method):
+    # From 41.75 for half a year: a quarter at age 41, then a quarter at age 42.
+    p_first = 1 - within_year(Q[1], 0.75, 0.25, method)
+    p_second = 1 - within_year(Q[2], 0.0, 0.25, method)
+    assert tables.hqu(qtab, 41.75, 0.5, method) == pytest.approx(1 - p_first * p_second)
+
+
+@needs("hqu")
+@pytest.mark.parametrize("method", METHODS)
+def test_hqu_over_several_years_is_the_pieces_multiplied(qtab, method):
+    # From 40.5 for 2.75 years: half of 40, all of 41 and 42, then a quarter of 43.
+    p = ((1 - within_year(Q[0], 0.5, 0.5, method)) * (1 - Q[1]) * (1 - Q[2])
+         * (1 - within_year(Q[3], 0.0, 0.25, method)))
+    assert tables.hqu(qtab, 40.5, 2.75, method) == pytest.approx(1 - p)
+
+
+@needs("hqu")
+@pytest.mark.parametrize("method", METHODS)
+def test_hqu_whole_years_from_a_birthday_match_kpx(am92, method):
+    x = np.arange(19, 100)
+    for k in [1, 5, 20]:
+        np.testing.assert_allclose(
+            tables.hqu(am92, x.astype(float), float(k), method),
+            1 - tables.kpx(am92, x, k)[:, k], rtol=1e-12, atol=1e-15,
+        )
+
+
+@needs("hqu")
+@pytest.mark.parametrize("method", METHODS)
+def test_hqu_survival_splits_at_any_point(am92, method):
+    # Surviving 40.3 -> 47.1 equals surviving 40.3 -> 43.8, then 43.8 -> 47.1.
+    whole = 1 - tables.hqu(am92, 40.3, 6.8, method)
+    split = (1 - tables.hqu(am92, 40.3, 3.5, method)) * (1 - tables.hqu(am92, 43.8, 3.3, method))
+    assert whole == pytest.approx(split, rel=1e-12)
+
+
+@needs("hqu")
+@pytest.mark.parametrize("method", METHODS)
+def test_hqu_past_the_end_of_a_closed_table_is_certain_death(qtab, method):
+    assert tables.hqu(qtab, 43.5, 5.0, method) == 1.0
+
+
+@needs("hqu")
+def test_hqu_cfm_partway_through_the_last_year_is_certain_death(qtab):
+    # Decision (12 Dec 2026): q = 1 at the last age is an infinite force under CFM.
+    assert tables.hqu(qtab, 45.25, 0.1, "cfm") == 1.0
+    assert tables.hqu(qtab, 45.25, 0.0, "cfm") == 1.0
+
+
+@needs("hqu")
+def test_hqu_udd_in_the_last_year_dies_by_the_end_of_it(qtab):
+    # Under UDD, l falls in a straight line to 0 at age 46.
+    assert tables.hqu(qtab, 45.25, 0.25, "udd") == pytest.approx(0.25 / 0.75)
+    assert tables.hqu(qtab, 45.25, 0.75, "udd") == 1.0
+
+
+@needs("hqu")
+@pytest.mark.parametrize("method", METHODS)
+def test_hqu_open_table_works_up_to_its_last_age_plus_one(sa8590_light, method):
+    last = sa8590_light.last_age
+    q_last = sa8590_light.qx(last)
+    assert tables.hqu(sa8590_light, float(last), 1.0, method) == pytest.approx(q_last)
+    tables.hqu(sa8590_light, 40.25, 10.0, method)  # well inside: fine
+
+
+@needs("hqu")
+def test_hqu_open_table_refuses_past_its_end(sa8590_light):
+    with pytest.raises(ValueError, match="close_table"):
+        # From last age + 0.5 for a year ends at last age + 1.5, past the data
+        tables.hqu(sa8590_light, sa8590_light.last_age + 0.5, 1.0, "udd")
+
+
+@needs("hqu")
+@pytest.mark.parametrize(
+    "u, h, method",
+    [
+        (41.0, 0.25, "balducci"),
+        (41.0, 0.25, None),
+        (41.0, -0.1, "udd"),
+        (41.0, np.nan, "udd"),
+        (41.0, np.inf, "udd"),
+        (np.array([41.0, 42.5]), np.array([0.5, -1.0]), "cfm"),  # second life's h is bad
+        (39.5, 0.25, "udd"),              # below the table
+        (46.0, 0.25, "udd"),              # past the last age's year
+        (np.nan, 0.25, "udd"),
+    ],
+    ids=["unknown method", "method not text", "h below 0", "h is NaN", "h is infinite",
+         "one life's h below 0", "age below table", "age above table", "age is NaN"],
+)
+def test_hqu_rejects_bad_input(qtab, u, h, method):
     with pytest.raises(ValueError):
-        tables.frac_q(Q, 0.0, 0.25, "balducci")
+        tables.hqu(qtab, u, h, method)
 
 
 # ---------------------------------------------------------------------------
-# e_complete(table)
+# e_complete(table, method)
 # ---------------------------------------------------------------------------
 
 @needs("e_complete")
 def test_e_complete_one_value_per_age(am92):
-    assert tables.e_complete(am92).shape == (am92.number_of_ages,)
+    assert tables.e_complete(am92, "cfm").shape == (am92.number_of_ages,)
 
 
 @needs("e_complete")
@@ -384,7 +546,7 @@ def test_flat_force_gives_one_over_mu():
     mu = 0.05
     q = np.full(400, 1 - np.exp(-mu))
     q[-1] = 1.0  # close the table; survival to age 399 is about e^-20
-    e = tables.e_complete(toy(q, start=0))
+    e = tables.e_complete(toy(q, start=0), "cfm")
     assert e[0] == pytest.approx(1 / mu, rel=1e-6)
 
 
@@ -392,7 +554,7 @@ def test_flat_force_gives_one_over_mu():
 def test_zero_mortality_year_counts_as_a_full_year():
     # q = 0 makes q/mu a 0/0; the right answer is a full year lived.
     t = toy([0.0, 0.0, 1.0])
-    e = tables.e_complete(t)
+    e = tables.e_complete(t, "cfm")
     assert np.all(np.isfinite(e))
     assert e[0] == pytest.approx(e[1] + 1.0)
 
@@ -406,19 +568,111 @@ def test_e_complete_is_close_to_curtate_plus_a_half(am92):
     x = np.arange(19, 101)
     n = am92.last_age - 19 + 1
     curtate = tables.kpx(am92, x, n)[:, 1:].sum(axis=1)
-    e = tables.e_complete(am92)[x - am92.starting_age]
+    e = tables.e_complete(am92, "cfm")[x - am92.starting_age]
     assert np.all(e <= curtate + 0.5)
     np.testing.assert_allclose(e, curtate + 0.5, atol=0.05)
 
 
 @needs("e_complete")
 def test_e_complete_falls_with_age_on_am92(am92):
-    e = tables.e_complete(am92)
+    e = tables.e_complete(am92, "cfm")
     assert np.all(np.diff(e) < 0)
 
 
+@needs("e_complete")
+@needs("kpx")
+def test_e_complete_udd_is_exactly_curtate_plus_a_half(am92):
+    x = np.arange(19, 121)
+    curtate = tables.kpx(am92, x, am92.last_age - 19 + 1)[:, 1:].sum(axis=1)
+    np.testing.assert_allclose(tables.e_complete(am92, "udd"), curtate + 0.5, rtol=1e-12)
+
+
+@needs("e_complete")
+@pytest.mark.parametrize("method", ["udd", "cfm"])
+def test_e_complete_last_age(method):
+    # Last age has q = 1: UDD lives half the year on average, CFM none of it.
+    e = tables.e_complete(toy([0.1, 0.2, 1.0]), method)
+    assert e[-1] == {"udd": 0.5, "cfm": 0.0}[method]
+
+
+@needs("e_complete")
+def test_e_complete_small_example_by_hand():
+    # Ages 40-42, q = 0.1, 0.2, 1.0, UDD:
+    # e̊_42 = 0.5; e̊_41 = 0.9 + 0.8 * 0.5 = 1.3; e̊_40 = 0.95 + 0.9 * 1.3 = 2.12
+    e = tables.e_complete(toy([0.1, 0.2, 1.0]), "udd")
+    np.testing.assert_allclose(e, [2.12, 1.3, 0.5])
+
+
+@needs("e_complete")
+def test_e_complete_matches_wpp_published_e0():
+    # WPP publishes e_x alongside q_x; our UDD value should land very close
+    # (they treat 100+ as one open group, so allow a small gap).
+    raw = np.loadtxt(DATA / "wpp2024_za_male.csv", delimiter=",", skiprows=1)
+    wpp = LifeTable(qx_table=raw[:, 1], ages=raw[:, 0], name="WPP ZA male")
+    assert tables.e_complete(wpp, "udd")[0] == pytest.approx(raw[0, 4], abs=0.05)
+
+
+@needs("e_complete")
+def test_e_complete_refuses_an_open_table(sa8590_light):
+    with pytest.raises(ValueError, match="close_table"):
+        tables.e_complete(sa8590_light, "udd")
+
+
+@needs("e_complete")
+def test_e_complete_rejects_unknown_method(am92):
+    with pytest.raises(ValueError):
+        tables.e_complete(am92, "balducci")
+
+
 # ---------------------------------------------------------------------------
-# AM92 oracle tests against Formulae and Tables: Devon's to write
+# AM92 oracle tests against Formulae and Tables
 # ---------------------------------------------------------------------------
-# Numbers here must come from your printed F&T (or your own R), never from
-# this code or from AI. See the engine thread for what to add.
+# Test scaffolding is Claude-written; the NUMBERS are Devon's, typed from his
+# printed F&T (AM92 ultimate pages). They must never come from this code or AI.
+# Fill in each None exactly as printed. A test skips while its numbers are None.
+
+# l_x column, AM92 ultimate
+FT_AM92_L = {
+    20: 9982.2006,
+    40: 9856.2863,
+    60: 9287.2164,
+    80: 5266.4604,
+    100: 95.8476,
+}
+
+# e_x column (CURTATE expectation of life, whole years only), AM92 ultimate
+FT_AM92_E_CURTATE = {
+    40: 39.064,
+    60: 20.670,
+    80: 7.261,
+}
+FT_E_DECIMALS = 3      # how many decimal places F&T prints for e_x
+
+def _ft(values, *ages):
+    missing = [a for a in ages if values.get(a) is None]
+    if missing:
+        pytest.skip(f"F&T value(s) for age(s) {missing} not typed in yet")
+    return [values[a] for a in ages]
+
+
+@pytest.mark.parametrize("x, y", [(20, 40), (40, 60), (60, 80), (80, 100), (40, 80)])
+def test_ft_kpx_matches_l_ratio(am92, x, y):
+    l_x, l_y = _ft(FT_AM92_L, x, y)
+    # l_x is printed to about 8 significant figures, so the ratio is good to ~1e-7
+    assert tables.kpx(am92, x, y - x)[-1] == pytest.approx(l_y / l_x, rel=1e-6)
+
+
+@pytest.mark.parametrize("x", sorted(FT_AM92_E_CURTATE))
+def test_ft_curtate_e_from_kpx(am92, x):
+    # e_x = sum over k >= 1 of kpx: checks kpx against the book, independently of e_complete
+    (printed,) = _ft(FT_AM92_E_CURTATE, x)
+    e = tables.kpx(am92, x, am92.last_age + 1 - x)[1:].sum()
+    assert e == pytest.approx(printed, abs=0.5 * 10 ** -FT_E_DECIMALS)
+
+
+@pytest.mark.parametrize("x", sorted(FT_AM92_E_CURTATE))
+def test_ft_e_complete_udd_is_curtate_plus_half(am92, x):
+    # Under UDD, e̊_x = e_x + 1/2 exactly, so e_complete can be checked against the book too
+    (printed,) = _ft(FT_AM92_E_CURTATE, x)
+    e = tables.e_complete(am92, "udd")[x - am92.starting_age]
+    assert e - 0.5 == pytest.approx(printed, abs=0.5 * 10 ** -FT_E_DECIMALS)
