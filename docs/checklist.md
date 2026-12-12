@@ -13,7 +13,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 ### Start here (updated Sat 12 Dec, afternoon)
 
 - [x] **`tables.py` part 1 done** (PR 20) and **`state.py` done** (PR 22, about 200 tests green).
-1. **`population.py` next**, in its own thread (one thread per engine module, Devon 12 Dec). Spec it, Claude can write it, you check the tests and understand every piece. Placeholder age/sex shares until Claude's Stats SA CSV lands.
+1. **`population.py` next**, in its own thread (one thread per engine module, Devon 12 Dec). Spec it, Claude can write it, you check the tests and understand every piece. Real Stats SA age/sex shares are in (12 Dec).
 2. **Then `mortality.py`**, then policy records and the export.
 
 > **Claude this week:** table loader (CSVs → numpy arrays); Stats SA Gauteng age/sex shares (ages 18+) and $e_0$ CSVs.
@@ -34,8 +34,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 **Data plumbing (Claude)**
 - [x] C · AM92 ultimate at ages 17–18: added $q_{17} = 0.000600$, $q_{18} = 0.000594$ from *Formulae and Tables* (Devon typed them, 12 Dec); with them, $10{,}000 \prod (1-q)$ from 17 reproduces the printed $l_{20} = 9982.2006$; new radix test
 - [ ] C · Table loader outside `engine/`: CSVs → numpy arrays, same code for tests and the browser worker
-- [ ] C · Stats SA P0302 (2025): Gauteng population by 5-year age group and sex, ages 18 and over (incl. the open top group) → CSV (pulled forward from week 2)
-- [ ] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → CSV, with source note in `sources.md` (pulled forward)
+- [x] C · Stats SA P0302 (2026 mid-year, Table 10(a)): Gauteng population by 5-year age group and sex, ages 18 and over (incl. the open top group) → `data/population/gauteng_age_sex_2026.csv`; 18–19 is 2/5 of the published 15–19, the open 80+ group is spread over 80–100
+- [x] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → `data/population/gauteng_e0_by_sex.csv` (66.1 M / 71.4 F; read from chart labels, 2025 edition printed 65.3 / 71.2)
 
 **`tables.py` part 1** (only what the world needs; the first vectorisation exercise)
 - [x] D · ${}_kp_x$ from a $q_x$ vector with `np.cumprod`
@@ -56,7 +56,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Give `A-` IDs to the table-closing assumptions (`close_table` reference AM92, last 20 ages) when the config grows
 
 **`population.py`**
-- [x] D · Draw $N$ lives aged 18+ by Gauteng age/sex shares, uniform continuous age within group; top group spread over 80–100 (spec §2, changed 11 Dec for whole life, funeral, annuities). Done in PR 26; shares are placeholders until Stats SA P0302 lands
+- [x] D · Draw $N$ lives aged 18+ by Gauteng age/sex shares, uniform continuous age within group; top group spread over 80–100 (spec §2, changed 11 Dec for whole life, funeral, annuities). Done in PR 26; real P0302 2026 shares since the follow-up PR
 - [x] D · Traits in dependency order: education → income → occupation; smoker, BMI, conditions, HIV, dependants, home loan; all prevalences in a `PopulationAssumptions` dataclass with A- IDs (placeholders labelled)
 - [x] D · Propensity $\eta = \kappa\,\text{std}(\ln Z) + \sqrt{1-\kappa^2}\,\varepsilon$ (self-knowledge drives anti-selection)
 - [x] D · Gamma frailty, mean 1, variance $\sigma^2$ (and $\sigma^2 = 0$ means everyone is exactly 1)
