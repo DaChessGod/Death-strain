@@ -22,6 +22,7 @@ from deathstrain.state import People, assumption
 TRAIT_AGE_BAND_STARTS = np.array([18, 25, 35, 45, 55, 65, 75], dtype=np.float32)
 N_AGE_BANDS = TRAIT_AGE_BAND_STARTS.size
 
+ENTRY_AGE = 18  # people enter the game at this age
 N_SEXES = 2  # 0 = male, 1 = female (same coding as People.sex)
 N_EDUCATION = 4  # codes 1 to 4
 N_INCOME = 5  # codes 1 to 5 (fixed rand ranges, see data/traits/traits-sources.md)
@@ -35,7 +36,8 @@ CONDITION_ORDER = ("diabetes", "hypertension", "heart_disease", "cancer_history"
 
 def trait_age_band(age: np.ndarray) -> np.ndarray:
     """Index (0 to 6) of each person's trait age band, from their exact age."""
-    return np.searchsorted(TRAIT_AGE_BAND_STARTS, age, side="right") - 1
+    # clip: an age a hair under 18 (float32 rounding) must not wrap to the last band
+    return np.maximum(np.searchsorted(TRAIT_AGE_BAND_STARTS, age, side="right") - 1, 0)
 
 
 # ---------------------------------------------------------------------------
@@ -197,6 +199,20 @@ DRAW_ORDER = (
 )
 
 
+def _set_birth_times(people: People, t: float, age: np.ndarray) -> None:
+    """Store birth_time = t - age as float32, keeping everyone at least 18 at time t.
+
+    float32 rounding could leave someone drawn at 18.0000001 reading 17.9999999
+    when age is recomputed as t - birth_time; nudge those earlier by one step
+    so they stay 18 or more.
+    """
+    people.birth_time[:] = t - age
+    too_young = people.age(t) < ENTRY_AGE
+    while too_young.any():
+        people.birth_time[too_young] = np.nextafter(people.birth_time[too_young], np.float32(-np.inf))
+        too_young = people.age(t) < ENTRY_AGE
+
+
 def draw_population(
     n: int, pa: PopulationAssumptions, rng: np.random.Generator, t: float = 0.0
 ) -> People:
@@ -208,7 +224,6 @@ def draw_population(
     if isinstance(n, bool) or not isinstance(n, (int, np.integer)) or n < 0:
         raise ValueError(f"n must be a whole number >= 0, got {n!r}")
     child = dict(zip(DRAW_ORDER, rng.spawn(len(DRAW_ORDER))))
-    tt = pa.traits
     people = People.empty(n)
 
     # Steps 1-2: (age group, sex) cell, then exact age uniform within the group
@@ -219,7 +234,20 @@ def draw_population(
     width = pa.age_sex.upper[group] - lower
     age = lower + child["age_within_group"].random(n) * width
     people.sex[:] = sex
-    people.birth_time[:] = t - age
+    _set_birth_times(people, t, age)
+
+    _draw_traits(people, t, pa, child)
+    return people
+
+
+def _draw_traits(people: People, t: float, pa: PopulationAssumptions, child: dict) -> None:
+    """Steps 3-11: everything after age and sex, from the people's sex and birth_time.
+
+    Shared by draw_population and new_entrants, so the two can't drift apart.
+    child maps each name in DRAW_ORDER to its own generator.
+    """
+    n = len(people)
+    tt = pa.traits
 
     # Trait tables use the coarser 7 bands, from the age as People stores it
     band = trait_age_band(people.age(t))
@@ -276,4 +304,55 @@ def draw_population(
         people.propensity[:] = kappa * (z - 1) / np.sqrt(var) + np.sqrt(1 - kappa**2) * eps
 
     people.alive[:] = True
+
+
+# ---------------------------------------------------------------------------
+# Part 5: new 18-year-olds
+# ---------------------------------------------------------------------------
+
+
+
+def entrants_per_year(pa: PopulationAssumptions, n_start: int) -> float:
+    """Expected number of people turning 18 in one year, flat for the whole game.
+
+    n_start is the starting population size (GameConfig.n_lives). The lowest
+    age group (18 to its upper age) is taken as spread evenly over its ages, so
+    each single year of age holds share / width of the population.
+    """
+    first_share = pa.age_sex.share[0].sum()
+    width = pa.age_sex.upper[0] - pa.age_sex.lower[0]
+    return float(n_start * first_share / width)
+
+
+def new_entrants(
+    t: float,
+    dt: float,
+    n_start: int,
+    pa: PopulationAssumptions,
+    rng: np.random.Generator,
+) -> People:
+    """The people who turn 18 during the step from t to t + dt, valid at t + dt.
+
+    How many: Poisson with mean entrants_per_year * dt (so counts vary a little
+    from turn to turn, like real birth cohorts). Each is born so that exact age
+    at t + dt is uniform in [18, 18 + dt). Traits come from the same code as
+    draw_population, using the youngest sex split and the 18-24 trait rows.
+    Use rng = rng_for(seed, step, "population"), then People.append the result.
+    """
+    if not (np.isfinite(dt) and dt > 0):
+        raise ValueError(f"dt must be > 0, got {dt!r}")
+    if isinstance(n_start, bool) or not isinstance(n_start, (int, np.integer)) or n_start < 0:
+        raise ValueError(f"n_start must be a whole number >= 0, got {n_start!r}")
+    child = dict(zip(DRAW_ORDER, rng.spawn(len(DRAW_ORDER))))
+    # one extra generator for the headcount, after the traits so seeds stay stable
+    count_rng = rng.spawn(1)[0]
+    n = int(count_rng.poisson(entrants_per_year(pa, n_start) * dt))
+    people = People.empty(n)
+
+    sex_p = pa.age_sex.share[0] / pa.age_sex.share[0].sum()
+    people.sex[:] = child["age_sex"].choice(N_SEXES, size=n, p=sex_p)
+    age = ENTRY_AGE + child["age_within_group"].random(n) * dt  # age at t + dt
+    _set_birth_times(people, t + dt, age)
+
+    _draw_traits(people, t + dt, pa, child)
     return people
