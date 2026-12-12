@@ -69,7 +69,7 @@ Think of it as nested dataclasses. Per-life data are numpy arrays of the same le
 | `hiv` | `bool` | underwriting | |
 | `occupation_class` | `uint8` | underwriting | 1 (office) to 4 (hazardous) |
 | `education` | `uint8` | underwriting | 1 none/primary, 2 some secondary, 3 matric, 4 diploma/degree |
-| `frailty` | `float32` | **yes** | $Z_i$, fixed for life. Plan: $\ln Z_i = \sum_k eta_k \cdot 	ext{trait}_{ik} + 	ext{hidden residual}$, so underwriting reveals part of the risk |
+| `frailty` | `float32` | **yes** | $Z_i$, fixed for life. Plan: $\ln Z_i = \sum_k \beta_k \cdot \text{trait}_{ik} + \text{hidden residual}$, so underwriting reveals part of the risk |
 | `propensity` | `float32` | **yes** | $\eta_i$, personal appetite for insurance in the mixed-logit demand model, fixed for life |
 | `alive` | `bool` | no | Dead people stay in the arrays (so dot-grid indices never move) |
 | `policy_id` | `int32` | no | −1 = no cover, else the row of the person's current policy in `Policies` |
@@ -113,7 +113,7 @@ DebugReport (tests and research only): true average $q$, true A/E, frailty mix o
 - new business by channel **and by entry-age band** (18–29, 30–39, 40–49, 50–64)
 - deaths, expected deaths on the insurer's basis and quarterly A/E (count and amount), lapses and expiries by channel
 - cash flows: premiums, claims paid, commission, expenses, overhead, investment income
-- reserves at the start and end of the quarter, free assets before and after, and a cover ratio $(	ext{assets} - V)/	ext{SCR}$
+- reserves at the start and end of the quarter, free assets before and after, and a cover ratio $(\text{assets} - V)/\text{SCR}$
 - **notable claims:** the few largest death claims, plus the earliest by policy duration (sum insured, age, sex, channel, duration). These are observable facts about real simulated lives, not hidden traits
 - new-business market share and each rival's published premium
 
