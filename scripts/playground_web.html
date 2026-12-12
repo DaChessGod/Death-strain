@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Death Strain playground</title>
+<style>
+  :root { --bg:#f6f5f1; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e3e1da; --blue:#3b6fb6; --pink:#c0568a; --red:#c4452d; --green:#2f8f6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); background:var(--card); display:flex; gap:16px; align-items:baseline; }
+  h1 { font-size:18px; margin:0; } header span { color:var(--muted); }
+  main { display:grid; grid-template-columns:300px 1fr; gap:16px; padding:16px 20px; align-items:start; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; }
+  label { display:block; margin:8px 0 2px; color:var(--muted); font-size:12px; }
+  input, select { width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; background:#fff; }
+  .tuple { display:flex; flex-wrap:wrap; gap:4px; } .tuple input { flex:1 1 40px; min-width:0; padding:5px 2px; text-align:center; font-size:12px; }
+  button { font:inherit; padding:8px 12px; border:0; border-radius:6px; background:var(--blue); color:#fff; cursor:pointer; }
+  button.secondary { background:#e8e6df; color:var(--ink); } button:disabled { opacity:.5; cursor:wait; }
+  .row { display:flex; gap:8px; margin-top:10px; } .row > * { flex:1; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:16px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; }
+  .stat b { display:block; font-size:22px; } .stat span { color:var(--muted); font-size:12px; }
+  .charts { display:grid; grid-template-columns:1fr 1fr; gap:16px; } .charts .card { margin:0; }
+  .groups { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:16px; margin-top:16px; }
+  .groups .card { margin:0; } .bar { display:flex; align-items:center; gap:8px; margin:4px 0; font-size:12px; }
+  .bar .name { width:62px; text-align:right; color:var(--muted); } .bar .track { flex:1; position:relative; height:16px; background:#f0eee8; border-radius:3px; }
+  .bar .fill { height:100%; border-radius:3px; background:var(--blue); } .bar .one { position:absolute; top:-2px; bottom:-2px; width:2px; background:var(--ink); opacity:.6; }
+  .bar .val { width:104px; font-variant-numeric:tabular-nums; }
+  #error { color:var(--red); margin-top:8px; min-height:1.2em; } .note { color:var(--muted); font-size:12px; margin:8px 0 0; }
+  svg text { font-size:11px; fill:var(--muted); }
+</style>
+</head>
+<body>
+<header><h1>Death Strain playground</h1><span>the real Python engine, running on your computer</span></header>
+<main>
+  <aside>
+    <div class="card">
+      <h2>Run</h2>
+      <label>Years to run</label><input id="years" type="number" min="1" max="40" value="5">
+      <div class="row"><button id="run">Run years</button><button id="run1" class="secondary">+1 year</button></div>
+      <p class="note">Each step draws deaths for everyone alive, then adds the new 18-year-olds.</p>
+    </div>
+    <div class="card">
+      <h2>Population</h2>
+      <label>Number of people</label><input id="n" type="number" min="1000" max="500000" step="1000">
+      <label>Seed</label><input id="seed" type="number">
+      <label>Step</label><select id="dt"><option value="0.25">Quarterly</option><option value="1">Yearly</option></select>
+      <label>Frailty variance (0 = none)</label><input id="frailty_variance" type="number" step="0.05" min="0">
+    </div>
+    <div class="card">
+      <h2>Multipliers</h2>
+      <div id="ma"></div>
+      <div class="row"><button id="redraw">Redraw population</button></div>
+      <p class="note">Redrawing starts again from year 0 with these settings.</p>
+      <div id="error"></div>
+    </div>
+  </aside>
+  <section>
+    <div class="stats" id="stats"></div>
+    <div class="charts">
+      <div class="card"><h2>Age pyramid (alive)</h2><div id="pyramid"></div></div>
+      <div class="card"><h2>Deaths each year</h2><div id="years-chart"></div></div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Death rates by group (per 1,000 person-years)</h2>
+      <p class="note" style="margin:0 0 8px">Bars show each group's rate; the dark line is the overall rate. These are crude rates, not adjusted for age, so an older group looks worse.</p>
+      <div class="groups" id="groups" style="margin-top:0"></div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const NICE = {income:"Income band 1 to 5", smoker_ratio:"Smoker ratio by age band", smoker_gap:"Smoker hidden gap", bmi:"BMI bands", conditions:"Diabetes, hypertension, heart disease, cancer", hiv:"HIV positive", occupation:"Occupation class 1 to 4", age_taper:"Old-age taper by age band"};
+let busy = false;
+
+async function call(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Something went wrong");
+  return data;
+}
+async function act(fn) {
+  if (busy) return; busy = true; $("error").textContent = "";
+  document.querySelectorAll("button").forEach(b => b.disabled = true);
+  try { render(await fn()); } catch (e) { $("error").textContent = e.message; }
+  document.querySelectorAll("button").forEach(b => b.disabled = false); busy = false;
+}
+
+function buildForm(s) {
+  $("n").value = s.cfg.n; $("seed").value = s.cfg.seed; $("dt").value = String(s.cfg.dt); $("frailty_variance").value = s.cfg.frailty_variance;
+  $("ma").innerHTML = Object.entries(s.ma).map(([k, v]) => {
+    const vals = Array.isArray(v) ? v : [v];
+    return `<label>${NICE[k] || k}</label><div class="tuple" data-key="${k}" data-scalar="${!Array.isArray(v)}">` +
+      vals.map(x => `<input type="number" step="0.05" value="${x}">`).join("") + `</div>`;
+  }).join("");
+}
+function readForm() {
+  const ma = {};
+  document.querySelectorAll("#ma .tuple").forEach(d => {
+    const vals = [...d.querySelectorAll("input")].map(i => parseFloat(i.value));
+    ma[d.dataset.key] = d.dataset.scalar === "true" ? vals[0] : vals;
+  });
+  return {n:$("n").value, seed:$("seed").value, dt:$("dt").value, frailty_variance:$("frailty_variance").value, ma};
+}
+
+function render(s) {
+  if (!$("ma").children.length) buildForm(s);
+  const f = x => x.toLocaleString("en-ZA");
+  $("stats").innerHTML = [
+    ["Year", s.year.toFixed(2)], ["Alive", f(s.alive)], ["Dead so far", f(s.total_deaths)], ["Mean age", s.mean_age.toFixed(1)],
+  ].map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join("");
+
+  // pyramid
+  const max = Math.max(...s.pyramid.flat(), 1), W = 230, H = 18;
+  let svg = `<svg width="100%" viewBox="0 0 560 ${s.lows.length * H + 22}">`;
+  s.lows.forEach((lo, i) => {
+    const [m, w] = s.pyramid[i], y = i * H + 2, label = lo < 98 ? `${lo}-${lo + 4}` : "98+";
+    svg += `<rect x="${280 - 30 - m / max * W}" y="${y}" width="${m / max * W}" height="${H - 3}" fill="var(--blue)"/>`;
+    svg += `<rect x="${280 + 30}" y="${y}" width="${w / max * W}" height="${H - 3}" fill="var(--pink)"/>`;
+    svg += `<text x="280" y="${y + 12}" text-anchor="middle">${label}</text>`;
+  });
+  svg += `<text x="60" y="${s.lows.length * H + 16}">men</text><text x="500" y="${s.lows.length * H + 16}" text-anchor="end">women</text></svg>`;
+  $("pyramid").innerHTML = svg;
+
+  // deaths per year
+  const dy = s.deaths_by_year;
+  if (!dy.length) { $("years-chart").innerHTML = '<p class="note">No deaths yet. Click Run years.</p>'; }
+  else {
+    const top = Math.max(...dy.map(d => d[1]), 1), bw = Math.min(40, 500 / dy.length);
+    let c = `<svg width="100%" viewBox="0 0 560 ${s.lows.length * H + 22}">`;
+    const ph = s.lows.length * H - 10;
+    dy.forEach(([y, n], i) => {
+      const h = n / top * ph, x = 40 + i * (500 / dy.length);
+      c += `<rect x="${x}" y="${ph + 2 - h}" width="${bw - 2}" height="${h}" fill="var(--red)"/>`;
+      if (dy.length <= 20) c += `<text x="${x + bw / 2 - 1}" y="${ph + 16}" text-anchor="middle">${y}</text>`;
+    });
+    c += `<text x="0" y="12">${f(top)}</text></svg>`;
+    $("years-chart").innerHTML = c;
+  }
+
+  // groups
+  $("groups").innerHTML = Object.entries(s.groups).map(([name, rows]) => {
+    const top = Math.max(...rows.map(r => r.rate || 0), s.overall_rate, 0.001);
+    return `<div class="card"><h2>${name}</h2>` + rows.map(r => r.rate === null ? "" :
+      `<div class="bar"><span class="name">${r.name}</span><span class="track"><span class="fill" style="display:block;width:${r.rate / top * 100}%"></span><span class="one" style="left:${s.overall_rate / top * 100}%"></span></span><span class="val">${r.rate.toFixed(1)} (${(r.rate / s.overall_rate).toFixed(2)}×)</span></div>`).join("") + `</div>`;
+  }).join("");
+  if (!s.total_deaths) $("groups").innerHTML = '<p class="note">Run a few years to see death rates by group.</p>';
+}
+
+$("run").onclick = () => act(() => call("/api/run", {years: parseInt($("years").value)}));
+$("run1").onclick = () => act(() => call("/api/run", {years: 1}));
+$("redraw").onclick = () => act(async () => { const s = await call("/api/new", readForm()); buildForm(s); return s; });
+act(() => call("/api/state"));
+</script>
+</body>
+</html>
