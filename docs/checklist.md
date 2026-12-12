@@ -32,7 +32,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [x] D · Answer the open questions (turn length, starting position, events): see `game-loop.md` §6
 
 **Data plumbing (Claude)**
-- [ ] C · AM92 ultimate at ages 17–18: the SOA copy starts at 19, but the population is 18+. Devon reads $q_{17}, q_{18}$ (or $l_{17}, l_{18}, l_{19}$) from *Formulae and Tables*; Claude adds them to `data/tables/am92_ultimate.csv` with a source note and a test. Until then, don't use AM92 as a basis for 18-year-olds
+- [x] C · AM92 ultimate at ages 17–18: added $q_{17} = 0.000600$, $q_{18} = 0.000594$ from *Formulae and Tables* (Devon typed them, 12 Dec); with them, $10{,}000 \prod (1-q)$ from 17 reproduces the printed $l_{20} = 9982.2006$; new radix test
 - [ ] C · Table loader outside `engine/`: CSVs → numpy arrays, same code for tests and the browser worker
 - [ ] C · Stats SA P0302 (2025): Gauteng population by 5-year age group and sex, ages 18 and over (incl. the open top group) → CSV (pulled forward from week 2)
 - [ ] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → CSV, with source note in `sources.md` (pulled forward)

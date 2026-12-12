@@ -6,7 +6,7 @@
 
 | File | Source | Spec ID | Ages |
 |---|---|---|---|
-| `am92_ultimate.csv`, `am92_select.csv` | SOA table 2360 (CMI AM92) | D-05 | ult 19–120; select entry 17–89 |
+| `am92_ultimate.csv`, `am92_select.csv` | SOA table 2360 (CMI AM92) | D-05 | ult 17–120 (17–18 typed from *Formulae and Tables*, see note 7); select entry 17–89 |
 | `af92_ultimate.csv`, `af92_select.csv` | SOA table 2361 (CMI AF92) | D-11 | ult 17–120; select entry 17–90 |
 | `sa8590_light_*.csv` | SOA table 993 (ASSA SA85-90 light) | D-04 | ult 15–104; select entry 15–80 |
 | `sa8590_heavy_*.csv` | SOA table 994 (SA85-90 heavy) | D-04 | same |
@@ -44,7 +44,7 @@ The F&T figures in the script were typed in from memory of the printed tables, s
 2. **SA85-90 is unisex.** The SOA metadata doesn't give a sex, and the twentythirdfloor post in `sources.md` says no distinction was made between males and females. So in spec §4.2.1 you need the general case with a sex mix $p_x$, not the male-only shortcut $p_x = 0$.
 3. **SA85-90 has no select effect below about age 40.** For entry ages under ~40, the "select" rates equal the ultimate rates (light and combined). That's how SOA has the table, not a bug in the script.
 4. **SA85-90 heavy looks odd in two places.** (a) Entry ages 51–52: $q_{[x]+1}$ is up to 2% above $q_{x+1}$ (the script prints a warning). (b) The select rows for entry ages 15–20 partly repeat the *combined* table's values. Both are in SOA's copy. If you can get the original ASSA publication, check those rows. Otherwise label it as a known data quirk.
-5. **AF92 is freely available** (SOA table 2361), which closes the D-11 question. The ratio $R_x = q^{\text{AF92}}_x / q^{\text{AM92}}_x$ can be built from the two ultimate files for ages 19–120.
+5. **AF92 is freely available** (SOA table 2361), which closes the D-11 question. The ratio $R_x = q^{\text{AF92}}_x / q^{\text{AM92}}_x$ can be built from the two ultimate files for ages 17–120.
 6. **The AF92/AM92 ratio is not smooth.** It is about 0.33 at age 20, 0.80 at 40, 0.63 at 60 and 0.55 at 80. If you use it for ratio borrowing, think about whether to smooth it first (your call, it's analysis).
 7. **SA85-90 stops at age 104** with $q_{104} \approx 0.57$, not 1. If you need a closed table, close it with $q_{105} = 1$ (an assumption, so log it).
 
@@ -55,5 +55,7 @@ python scripts/build_tables.py all   # fetch + build + check
 ```
 
 `fetch` downloads the SOA XTbML files into `data/raw/soa/` and streams the two WPP files (about 200 MB each, multi-member gzip), keeping only South Africa's rows in `data/raw/wpp/`. The raw files are kept so the build is reproducible offline.
+
+7. **AM92 ultimate ages 17–18 come from *Formulae and Tables*, not SOA** (added 12 Dec 2026). The SOA copy of table 2360 starts the ultimate column at 19, but F&T prints it from 17 (radix $l_{17} = 10{,}000$). Devon typed $q_{17} = 0.000600$ and $q_{18} = 0.000594$ from the printed book; `build_tables.py` adds them (`FT_EXTRA_ULTIMATE`). Check: with them, $10{,}000 \prod_{x=17}^{19}(1-q_x) = 9982.2006 = l_{20}$ as printed.
 
 Note: in this first run the files in `data/raw/soa/` are slimmed copies of the SOA exports (the rate values only, without SOA's descriptive metadata), and the copy of `data/raw/wpp/` holds only the 2023 South Africa rows and the columns the script uses, because it was extracted in the browser with HTTP range requests rather than the full download. Running `fetch` on your machine replaces both with every year from 1950 to 2023 (all columns). The CSVs it builds are the same.
