@@ -10,7 +10,7 @@ Plan, built in pieces:
   4. draw_deaths: q_i = 1 - (1 - q_base)^M_i, with q_base from tables.hqu   (done)
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -268,3 +268,45 @@ def draw_deaths(
     died = people.alive & (rng.random(len(people)) < q)
     people.alive[died] = False
     return died, float(q.sum())
+
+
+# ---------------------------------------------------------------------------
+# Part 5: everything fixed at the start of the game, in one place
+# Claude-assisted (12 Dec 2026): written at Devon's request, in the "Build mortality.py" thread.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class MortalityModel:
+    """What the deaths step needs, computed once when the game starts and never changed.
+
+    tables and province are (male, female). norm is the normalisation table from the
+    starting population (see normalisation). Build it with build_mortality_model.
+    """
+
+    tables: tuple
+    province: tuple
+    ma: MortalityAssumptions
+    norm: np.ndarray = field(repr=False)
+
+    def probabilities(self, people: People, t: float, dt: float, selection: np.ndarray | None = None) -> np.ndarray:
+        return death_probabilities(people, t, dt, self.tables, self.province, self.ma, self.norm, selection)
+
+    def draw_deaths(
+        self, people: People, t: float, dt: float, rng: np.random.Generator, selection: np.ndarray | None = None
+    ) -> tuple[np.ndarray, float]:
+        return draw_deaths(people, t, dt, rng, self.tables, self.province, self.ma, self.norm, selection)
+
+
+def build_mortality_model(
+    start_people: People,
+    tables: tuple,
+    e0_targets: tuple,
+    ma: MortalityAssumptions | None = None,
+    t: float = 0.0,
+) -> MortalityModel:
+    """Calibrate the province multipliers to e0_targets (male, female) and normalise the
+    trait multipliers on the starting population. Call once, at the start of the game."""
+    ma = MortalityAssumptions() if ma is None else ma
+    province = tuple(calibrate_province(tab, target) for tab, target in zip(tables, e0_targets))
+    return MortalityModel(tables, province, ma, normalisation(start_people, t, ma))
