@@ -415,7 +415,7 @@ def test_using_one_stream_does_not_affect_another():
 
 def test_stream_ids_never_change():
     # Renumbering breaks replay of old games. Only add new streams at the end.
-    assert STREAMS == {"population": 0, "deaths": 1, "lapses": 2, "demand": 3}
+    assert STREAMS == {"population": 0, "deaths": 1, "lapses": 2, "demand": 3, "progression": 4}
     assert sorted(STREAMS.values()) == list(range(len(STREAMS)))
 
 

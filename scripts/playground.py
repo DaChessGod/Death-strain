@@ -22,6 +22,7 @@ from deathstrain.mortality import (  # noqa: E402
     build_mortality_model,
 )
 from deathstrain.population import draw_population, new_entrants, trait_age_band  # noqa: E402
+from deathstrain.progression import build_progression_rates, progress_traits  # noqa: E402
 from deathstrain.state import rng_for  # noqa: E402
 from loaders.mortality import SEXES, load_gauteng_e0, load_wpp_table  # noqa: E402
 from loaders.traits import load_population_assumptions  # noqa: E402
@@ -40,8 +41,10 @@ GROUPS = {  # label -> (function giving a category number per person, names of t
 
 
 class Game:
-    def __init__(self, n: int, seed: int, dt: float, frailty_variance: float, ma: MortalityAssumptions):
-        self.n, self.seed, self.dt, self.ma = n, seed, dt, ma
+    def __init__(
+        self, n: int, seed: int, dt: float, frailty_variance: float, ma: MortalityAssumptions, progression: bool = True
+    ):
+        self.n, self.seed, self.dt, self.ma, self.progression = n, seed, dt, ma, progression
         self.pa = load_population_assumptions(frailty_variance=frailty_variance)
         self.people = draw_population(n, self.pa, rng_for(seed, 0, "population"))
         e0 = load_gauteng_e0()
@@ -49,6 +52,7 @@ class Game:
             self.people, tuple(load_wpp_table(s) for s in SEXES), tuple(e0[s] for s in SEXES), ma
         )
         self.province = self.model.province
+        self.rates = build_progression_rates(self.pa.traits)
         self.step = 0
         self.stats = {g: [np.zeros(len(v[1])), np.zeros(len(v[1]))] for g, v in GROUPS.items()}  # deaths, exposure
         self.deaths_by_year = []
@@ -67,6 +71,11 @@ class Game:
                 self.stats[g][0] += np.bincount(c[died], minlength=len(names))
                 self.stats[g][1] += np.bincount(c[before], minlength=len(names)) * self.dt
             self.deaths_by_year.append((t, int(died.sum())))
+            if self.progression:
+                # people age their traits (conditions, HIV, BMI); norm is refreshed once a game year
+                progress_traits(p, t, self.dt, rng_for(self.seed, self.step, "progression"), self.rates)
+                if self.step > 0 and abs(t - round(t)) < 1e-9:
+                    self.model = self.model.renormalised(p, t)
             p.append(new_entrants(t, self.dt, self.n, self.pa, rng_for(self.seed, self.step, "population")))
             self.step += 1
 

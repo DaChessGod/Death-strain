@@ -32,7 +32,7 @@ class Session:
     """The current game and the settings it was made from."""
 
     def __init__(self):
-        self.cfg = {"n": 100_000, "seed": 1, "dt": 0.25, "frailty_variance": 0.1, "ma": MortalityAssumptions()}
+        self.cfg = {"n": 100_000, "seed": 1, "dt": 0.25, "frailty_variance": 0.1, "ma": MortalityAssumptions(), "progression": True}
         self.game = Game(**self.cfg)
 
     def new(self, body: dict) -> None:
@@ -40,6 +40,8 @@ class Session:
         for key, cast in (("n", int), ("seed", int), ("dt", float), ("frailty_variance", float)):
             if key in body:
                 cfg[key] = cast(body[key])
+        if "progression" in body:
+            cfg["progression"] = bool(body["progression"])
         if not 1_000 <= cfg["n"] <= 500_000:
             raise ValueError("Number of people must be from 1,000 to 500,000")
         if cfg["dt"] not in (1.0, 0.25):
@@ -85,7 +87,7 @@ class Session:
             "total_deaths": int(total_d),
             "groups": groups,
             "deaths_by_year": [[y, n] for y, n in sorted(per_year.items())],
-            "cfg": {k: self.cfg[k] for k in ("n", "seed", "dt", "frailty_variance")},
+            "cfg": {k: self.cfg[k] for k in ("n", "seed", "dt", "frailty_variance", "progression")},
             "ma": {f.name: getattr(self.cfg["ma"], f.name) for f in fields(MortalityAssumptions)},
         }
 

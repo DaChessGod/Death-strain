@@ -370,6 +370,7 @@ STREAMS = {
     "deaths": 1,
     "lapses": 2,
     "demand": 3,
+    "progression": 4,
 }
 
 
