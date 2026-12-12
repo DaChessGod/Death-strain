@@ -10,7 +10,7 @@ Plan, built in pieces:
   4. draw_deaths: q_i = 1 - (1 - q_base)^M_i, with q_base from tables.hqu   (done)
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -132,8 +132,8 @@ def raw_multiplier(people: People, t: float, ma: MortalityAssumptions) -> np.nda
 def normalisation(people: People, t: float, ma: MortalityAssumptions) -> np.ndarray:
     """Average raw multiplier of the living in each [age band, sex] cell (1.0 if a cell is empty).
 
-    Compute it once on the starting population and keep it in the config, so that dividing
-    by it makes the average life's trait multiplier 1 at the start.
+    Computed on the starting population, and again once a game year (MortalityModel.renormalised),
+    so that dividing by it keeps the average life's trait multiplier at 1.
     """
     raw = raw_multiplier(people, t, ma)
     band = trait_age_band(people.age(t))
@@ -278,7 +278,7 @@ def draw_deaths(
 
 @dataclass(frozen=True)
 class MortalityModel:
-    """What the deaths step needs, computed once when the game starts and never changed.
+    """What the deaths step needs, computed when the game starts (norm is refreshed yearly).
 
     tables and province are (male, female). norm is the normalisation table from the
     starting population (see normalisation). Build it with build_mortality_model.
@@ -296,6 +296,14 @@ class MortalityModel:
         self, people: People, t: float, dt: float, rng: np.random.Generator, selection: np.ndarray | None = None
     ) -> tuple[np.ndarray, float]:
         return draw_deaths(people, t, dt, rng, self.tables, self.province, self.ma, self.norm, selection)
+
+    def renormalised(self, people: People, t: float) -> "MortalityModel":
+        """A copy with norm recomputed on the people now alive (call once a game year).
+
+        Backstop for the drift that trait progression doesn't fully remove. Use the WHOLE
+        population, never one company's book. Relative risks between people don't change.
+        """
+        return replace(self, norm=normalisation(people, t, self.ma))
 
 
 def build_mortality_model(

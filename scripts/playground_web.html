@@ -46,6 +46,7 @@
       <h2>Population</h2>
       <label>Number of people</label><input id="n" type="number" min="1000" max="500000" step="1000">
       <label>Seed</label><input id="seed" type="number">
+      <label>Traits change with age</label><select id="progression"><option value="true">Yes (conditions, HIV, BMI)</option><option value="false">No (frozen at 18)</option></select>
       <label>Step</label><select id="dt"><option value="0.25">Quarterly</option><option value="1">Yearly</option></select>
       <label>Frailty variance (0 = none)</label><input id="frailty_variance" type="number" step="0.05" min="0">
     </div>
@@ -89,7 +90,7 @@ async function act(fn) {
 }
 
 function buildForm(s) {
-  $("n").value = s.cfg.n; $("seed").value = s.cfg.seed; $("dt").value = String(s.cfg.dt); $("frailty_variance").value = s.cfg.frailty_variance;
+  $("n").value = s.cfg.n; $("seed").value = s.cfg.seed; $("dt").value = String(s.cfg.dt); $("progression").value = String(s.cfg.progression); $("frailty_variance").value = s.cfg.frailty_variance;
   $("ma").innerHTML = Object.entries(s.ma).map(([k, v]) => {
     const vals = Array.isArray(v) ? v : [v];
     return `<label>${NICE[k] || k}</label><div class="tuple" data-key="${k}" data-scalar="${!Array.isArray(v)}">` +
@@ -102,7 +103,7 @@ function readForm() {
     const vals = [...d.querySelectorAll("input")].map(i => parseFloat(i.value));
     ma[d.dataset.key] = d.dataset.scalar === "true" ? vals[0] : vals;
   });
-  return {n:$("n").value, seed:$("seed").value, dt:$("dt").value, frailty_variance:$("frailty_variance").value, ma};
+  return {n:$("n").value, seed:$("seed").value, dt:$("dt").value, progression:$("progression").value==="true", frailty_variance:$("frailty_variance").value, ma};
 }
 
 function render(s) {
