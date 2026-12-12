@@ -1,6 +1,6 @@
 # Death Strain: start from scratch and grow
 
-*Drafted by Claude on 12 Dec 2026 from Devon's idea in the project chat. **Status: proposal, waiting for Devon's answers to §9.** Nothing here is built yet; numbers marked **[assumption]** are starting values to calibrate in play-testing.*
+*Drafted by Claude on 12 Dec 2026 from Devon's idea in the project chat. **Status: Devon answered the open questions on 12 Dec (§9); this version includes his answers.** Nothing here is built yet; numbers marked **[assumption]** are starting values to calibrate in play-testing.*
 
 ## 1. The idea in one paragraph
 
@@ -13,7 +13,7 @@ This replaces the "inherited book" start from 11 Dec (`game-loop.md` §6.3) for 
 | Item | Default | Notes |
 |---|---|---|
 | Starting capital | R30m **[assumption]** | Calibrate so a sensible player survives the first 5 years and a careless one doesn't (spec §9 already says "calibrate") |
-| Team | 1 actuary, 1 underwriter, 1 operations clerk | Plus head office (below). You can never fire the last actuary: a licensed life insurer needs a head of the actuarial function |
+| Team | 1 actuary (valuation, the head of the actuarial function), 1 underwriter, 1 operations clerk | Plus head office (below). You can never let the last valuation actuary go: a licensed life insurer needs a head of the actuarial function |
 | Head office | R1.5m a year, fixed **[assumption]** | CEO, compliance, audit, IT licences, regulator levies. Not hireable in the demo; it is the "you can't escape it" overhead |
 | Office | Rented, 6 desks (head office uses 2) | So you're full after 1 or 2 hires |
 | Products | 1 or 2 basic products (spec §4.1.1) | Unchanged |
@@ -22,16 +22,22 @@ This replaces the "inherited book" start from 11 Dec (`game-loop.md` §6.3) for 
 
 **Game scale.** The simulated market is about 500,000 adults, roughly a twentieth of Gauteng, so an insurer writes hundreds of policies a quarter, not thousands. Salaries and capacities per person are realistic, so unit costs come out realistic. Head office and starting capital are scaled down to the game's market size, and the UI says so ("game-scale amounts").
 
-**Rivals are incumbents.** The ten bots start with books made by the existing warm-up (they run for $k$ years before you arrive), with teams and offices sized to those books. That keeps the niche finder working, gives a market price from quarter 1, and creates the real tension of a start-up: incumbents have lower unit costs (economies of scale), so you can't beat them on price everywhere and must find a niche.
+**Rivals are a mix (Devon, 12 Dec).** A few **incumbents** start with books made by the existing warm-up (they run for $k$ years before you arrive), with teams and offices sized to those books. The rest are **start-up bots** that open on the same day as you, with the same starting position. Default: 4 incumbents + 8 start-ups = 12 rivals **[assumption]**, both counts configurable (up to about 20 in total, subject to the benchmark).
+
+- Incumbents keep the niche finder and the market premium working from quarter 1, and bring the real tension of a start-up: lower unit costs (economies of scale), so you can't beat them on price everywhere.
+- Start-ups make it a race. Small insurers each take a small share, so the market can hold more rivals, and some of them will go bust in the first few years (a shake-out the player can watch, and whose customers' behaviour shows in the industry statistics).
+- **Check:** more insurers sharing $N$ lives means a smaller book each. The existing week-4 check ("is the player's book big enough for A/E to mean anything?") now matters more; raise $N$ or take-up if it fails.
 
 ## 3. The levers (what you decide each quarter)
 
 | Lever | What it does | Cost |
 |---|---|---|
 | **Hire / let go** per role | Changes capacity (§4.1) from next quarter | Salary each quarter; recruitment fee on hire; severance on letting go |
+| **Underwriting level** per channel | Full medical, simplified or none (§4.6) | Underwriter time and medical fees against anti-selection |
 | **Marketing budget** (R per quarter) | Scales the direct channel's reach (§4.3) | The budget, spent whether or not anything sells |
 | **Broker agreements** | Switches on the broker channel (§4.4) | One-off signing fee, then commission per policy |
-| **Office** | Desk cap on headcount; move up a size (§4.2) | Moving cost, then rent per desk |
+| **Office** | Desk cap on headcount; rent or buy, move up a size (§4.2) | Moving cost, then rent per desk, or a purchase price |
+| **Borrowing** | Mortgage on a building; subordinated loan that partly counts as capital (§4.7) | Interest |
 | **Research** | Buys external statistics (§5) | Fee per report |
 | **Actuarial projects** | Reprice, launch a product, change basis (§4.1) | Uses actuary time, not money |
 
@@ -43,20 +49,23 @@ Marketing (a fixed budget) and broker commission (a cost per policy sold) are de
 
 | Role | Salary (cost to company, per year) | Capacity | When short |
 |---|---|---|---|
-| **Underwriter** | R550k | Assesses 300 applications a quarter | Applications above capacity are declined and shown as **lost sales** in the report. Each assessed application also costs R600 of medical evidence (a variable initial cost) |
+| **Underwriter** | R550k | Assesses 300 fully underwritten applications a quarter (1,200 simplified; §4.6) | Applications above capacity are turned away and shown as **lost sales** in the report. Each assessed application also costs medical evidence (R600 full, R100 simplified), a variable initial cost |
 | **Operations** (admin + claims) | R320k | Looks after 1,500 in-force policies | Policies above capacity are outsourced at R100 per policy per quarter (about twice the in-house cost) |
-| **Actuary** | R1.4m | 1 **actuarial project** per quarter | Projects wait in a queue |
+| **Actuary** (three teams, below) | R1.4m | 1 **actuarial project** per quarter | Projects wait in a queue |
 
 All amounts **[assumption]**. With quarterly turns each salary is paid as one quarter of the annual figure ($\times\, dt$ in general, so `dt = 1` still works).
 
 **Hiring** takes one quarter (the person arrives at the start of the next quarter) and costs a recruitment fee of 15% of annual salary. **Letting go** is immediate and costs one month's salary (simplified; SA law's minimum is a week per year of service, which we can model later). Hires need a free desk.
 
-**Actuarial projects** tie actuaries to the products page. Each costs one actuary-quarter:
-- reprice a product (change basis, $m$, loadings or manual rates),
-- adopt a new basis (switch table or use an uploaded graduated table),
-- launch a new product (2 projects, on top of the launch cost and countdown in spec §4.1.1).
+**Actuarial teams and projects** (Devon, 12 Dec: actuaries limit what you can change, organised in teams). Each actuary sits in one team and gives one **project** a quarter of that team's kind:
 
-So with one actuary you can make one pricing change a quarter. **Views are never locked:** the Workbench, profit test, sensitivity panel, analyst mode and your own A/E are always visible, so the maths is always on show (and a lecturer playing for ten minutes sees all of it). Actuaries limit what you can *change*, not what you can *see*.
+| Team | Projects | Notes |
+|---|---|---|
+| **Valuation** | Year-end valuation (takes the team's Q4 project), change the reserving basis | At least 1, always (head of the actuarial function). A valuation actuary is a **generalist**: in Q1–Q3 their project can be any kind below |
+| **Pricing** | Reprice a product (basis, $m$, loadings, manual rates); adopt a new pricing basis or uploaded table | |
+| **Product development** | Launch a new product (2 projects, on top of the launch cost and countdown in spec §4.1.1) | |
+
+So a start-up's single actuary does everything, slowly, and can't reprice in Q4 because the valuation comes first. A bigger insurer hires specialists. After the demo an **experience team** can join (own lapse and expense investigations, deeper A/E cuts), and specialists could get a speed bonus over generalists. **Views are never locked:** the Workbench, profit test, sensitivity panel, analyst mode and your own A/E are always visible, so the maths is always on show (and a lecturer playing for ten minutes sees all of it). Actuaries limit what you can *change*, not what you can *see*.
 
 ### 4.2 Offices
 
@@ -69,7 +78,17 @@ Headcount (including head office's 2 desks) can't exceed desks. Moving up a size
 | Large | 40 | R1.5m | R2,500 |
 | Head office building | 100 | R4m | R2,200 |
 
-All **[assumption]**. In the demo offices are rented only. After the demo you can **buy** a building instead (a big one-off cost that becomes an asset with a haircut in free assets), which is the natural reason to **borrow** (§7).
+All **[assumption]**.
+
+**Buying instead of renting (in the demo, Devon 12 Dec).** Each size above the small office can be bought instead of rented:
+
+| Size | Purchase price | Maintenance |
+|---|---|---|
+| Medium | R5m | 1.5% of value a year |
+| Large | R12m | 1.5% |
+| Head office building | R28m | 1.5% |
+
+All **[assumption]** (about R250k–R330k a desk). An owned building saves rent but ties up money: it is an asset at its value, but only **50% of it counts** towards free assets (property is illiquid, so solvency rules discount it) **[assumption]**. You can sell it later for its value less 5% costs, taking a quarter. Pay cash or take a mortgage (§4.7).
 
 ### 4.3 Marketing and the direct channel
 
@@ -89,7 +108,46 @@ Broker agreements cost a R0.5m signing fee **[assumption]** and switch the broke
 
 ### 4.5 Regulator gate
 
-Launching a product needs a cover ratio $(\text{assets} - V)/\text{SCR} \ge 1.5$ **[assumption]**, on top of the existing tier rules. Supervision and ruin stay as in spec §9.
+Launching a product needs a cover ratio $(\text{assets} - V)/\text{SCR} \ge 1.5$ **[assumption]**, on top of the existing tier rules. Supervision and ruin stay as in spec §9, with the borrowing changes in §4.7.
+
+### 4.6 Underwriting levels (Devon, 12 Dec: the player decides, including no underwriting)
+
+Set per channel. The population already carries the traits an underwriter can see (`state.py` `UNDERWRITING_COLUMNS`: BMI band, conditions, HIV, occupation, education) plus smoker status; how much of that the insurer sees depends on the level.
+
+| Level | Underwriter time | Cost per application | What the insurer sees | Who gets declined |
+|---|---|---|---|---|
+| **Full medical** | 1 (300 a quarter per underwriter) | R600 | Smoker, BMI, conditions, HIV, occupation | Anyone whose visible-trait mortality multiplier is above a decline threshold (default 3×) |
+| **Simplified** (questionnaire) | ¼ (1,200 a quarter) | R100 | Smoker and declared conditions only (no HIV test, no BMI) | Declared conditions above the threshold |
+| **None** (guaranteed issue) | 0 | R0 | Nothing | Nobody |
+
+All **[assumption]**. Rating loadings instead of declines come after the demo.
+
+**How the punishment arrives, and why it isn't 20 years late.** Two effects, both early:
+1. **Who you keep.** Full underwriting turns away the people with the worst conditions *today* (heart disease, HIV, very high BMI). Those people are still shopping, so they end up at whoever doesn't check: the guaranteed-issue insurer collects the market's declines. Their extra mortality is current, not future, so it shows in the first one or two years.
+2. **Who chooses to buy.** The demand model's self-knowledge term $\kappa$ (spec §5.3) already pulls in people who know they're high-risk; underwriting is the filter on that. With no filter the whole effect lands.
+
+The existing small selection factor $M_{\text{sel}}$ (spec §3) stays as an extra early-duration effect; it shouldn't do the main work, or it's counted twice.
+
+**Making it visible quickly:** the report splits A/E by underwriting level and by policy duration (first two years vs later), and the "notable claims" list already shows the earliest claims by duration. A headline fires when early-duration claims run well above expected ("9 claims from policies under 2 years old against 3.1 expected"). On a small book the count is noisy, so the money is visible before the statistics are significant, which is a realistic lesson in itself.
+
+**Real-world safety valve (after the demo):** guaranteed-issue products use a **waiting period**, for example natural deaths in the first 12 months refund premiums only. That's a product option the player could switch on.
+
+### 4.7 Borrowing (in the demo, Devon 12 Dec)
+
+**Why a plain loan doesn't help.** In our balance sheet a loan gives you cash and an equal debt, so free assets $= \text{assets} - V - \text{debt} - \text{SCR}$ don't move at all. Borrowing only makes sense for two reasons, so those are the two loans:
+
+| Loan | What it's for | Terms **[assumption]** | Solvency treatment |
+|---|---|---|---|
+| **Mortgage** | Buying a building (§4.2) | Up to 70% of the building's value; prime + 1.5%; repaid quarterly over 10 years | A normal liability: deducted in full |
+| **Subordinated loan** | Capital to grow | Up to 50% of the current SCR; prime + 5%; repaid in one go after 5 years | Ranks **behind policyholders**, so it counts as capital: it's not deducted in the supervision test (up to 50% of SCR), and it's ignored in the ruin test |
+
+Game prime rate: 10.5%, fixed in the demo **[assumption, check the current SA prime]**; in v1.1 it moves with the repo rate.
+
+So with borrowing, spec §9 becomes:
+$$
+\text{free assets} = \text{assets} - 50\%\cdot\text{building} - V - \text{mortgage} - \max(0,\ \text{sub loan} - 0.5\,\text{SCR}) - \text{SCR}
+$$
+Supervision if free assets < 0; ruin if $\text{assets} - \text{mortgage} < V$. Interest on both loans goes in the expense ledger as overhead. The trade-off the player faces: the sub loan buys growth now at about 15% a year, and has to be repaid in five years whether or not the growth came; buying a building swaps rent for interest and a 50% capital haircut. The full v1.1 shareholders and debt plan (share issues, dividends, ratings) builds on this.
 
 ## 5. Research: paying for statistics
 
@@ -149,14 +207,14 @@ and **overhead per policy** $= \text{overhead} / \text{average in force}$. Overh
 
 ## 7. After the demo
 
-- **Buy vs rent offices**, property on the balance sheet with a haircut, and a **bank loan / mortgage** to pay for it (ties into the v1.1 subordinated debt and shareholders).
-- **Underwriting depth:** full medical vs simplified underwriting (cost per case against a heavier selection factor), and "fast-track" overflow instead of declining it. Links to the open $M_{\text{sel}}$ question.
+- **Rating loadings** at underwriting instead of only declines; **waiting periods** on guaranteed-issue cover.
+- **Experience team** of actuaries; speed bonus for specialists.
+- **Property values** that move (and a property crash event in v1.1).
 - **Salary level** slider (80–130% of market): hiring speed, staff turnover, and underwriting quality.
 - **Claims delays** when operations is short: brand $B_j$ falls and lapses rise.
 - **Sales force / tied agents** as a third channel (salaries plus commission).
 - **Research analyst** role and more reports (§5).
 - **Reinsurance:** quota share with reinsurance commission to relieve new business strain and cut the SCR, at the cost of profit.
-- **Valuation season:** the year-end statutory valuation takes one actuary's Q4 project.
 - **Inflation** (v1.1) escalates salaries, rent and head office.
 - **Player-set allocation keys** (activity-based costing) in the expense analysis.
 - **New provinces** (needs the other provinces' populations; v2).
@@ -167,23 +225,26 @@ The demo (25 Jan) already has a lot in it, so the light version keeps to one new
 
 | In the demo (light) | After the demo |
 |---|---|
-| From-scratch start; inherited book dropped for the player | Other start scenarios (e.g. "take over a failing insurer") |
-| 3 roles as headcounts with one capacity each (underwriter, operations, actuary) | Salary level, turnover, ramp-up, sales force, research analyst |
-| Rented offices, 4 sizes, desk cap | Buy a building, loans |
+| From-scratch start; inherited book dropped for the player; rivals = incumbents + start-up bots | Other start scenarios (e.g. "take over a failing insurer") |
+| Underwriters, operations, and actuaries in 3 teams (valuation, pricing, product) | Experience team, salary level, turnover, ramp-up, sales force, research analyst |
+| Underwriting level per channel: full, simplified, none | Rating loadings, waiting periods |
+| Offices: 4 sizes, desk cap, rent or buy | Moving property values |
+| Mortgage and subordinated loan | Shares, dividends, ratings (v1.1) |
 | Marketing budget on the direct channel; broker signing fee | Brand building, more channels |
-| Actuarial projects: 1 per actuary per quarter | Valuation season |
 | Research: 4 one-off reports | Research via wages, more reports |
 | Expense ledger, fixed allocation keys, unit costs, "use my expense analysis", expense result | Player-set keys, inflation |
 | Product launch gate on cover ratio | Licence approval delays, reinsurance |
 | Bots: simple staffing rule (hire to cover forecast volume + 10%, move office when full) | Smarter bot operations |
 
-**Engine work (Devon's):** a new `operations.py` (staff, offices, capacity, ledger, expense analysis, research), plus changes in `state.py` (`Insurer` and `Decisions` fields), `market.py` (marketing on reach, underwriting cap), `capital.py` (pay the ledger, not $I, e$), `bots.py` (staffing rule) and `sim.py` (step order). **Front end (Claude's):** an Operations screen (team, office, budgets, research) and the expense analysis panel in the report and Workbench. A fake-data version is in the mockup.
+**Engine work (Devon's):** a new `operations.py` (staff, teams, offices, capacity, ledger, expense analysis, research, loans), plus changes in `state.py` (`Insurer` and `Decisions` fields), `market.py` (marketing on reach, underwriting levels and declines, capacity cap), `capital.py` (pay the ledger, not $I, e$; free assets and ruin with buildings and loans), `experience.py` (A/E by underwriting level and duration), `bots.py` (staffing rule, start-up bots) and `sim.py` (step order).
 
-## 9. Open questions for Devon
+The demo scope grew with the 12 Dec answers (underwriting levels, teams, buying and borrowing). Each piece is small, but together they're roughly a week of engine work; if week 4 slips, the order to drop is: sub loan → buying offices → simplified underwriting level. **Front end (Claude's):** an Operations screen (team, office, budgets, research) and the expense analysis panel in the report and Workbench. A fake-data version is in the mockup.
 
-1. **Rivals:** incumbents with existing books (recommended) or everyone starts from scratch at once?
-2. **Underwriting overflow:** decline it as lost sales in the demo (recommended), or accept it unassessed with heavier anti-selection?
-3. **Actuaries:** limit *changes* through projects per quarter, with every view always visible (recommended), or lock tools and screens behind actuary count?
-4. **Borrowing:** after the demo with buying a building (recommended), or a simple loan already in the demo?
-5. **Allocation keys:** fixed and visible in the demo (recommended), or player-set from the start?
-6. **Numbers:** happy for the amounts in §2–§5 to stand as placeholders until play-testing?
+## 9. Decisions (Devon, 12 Dec 2026)
+
+1. **Rivals:** a mix, with a few established incumbents; start-up bots allow more rivals (§2).
+2. **Underwriting:** the player decides, including no underwriting, as long as it's punished promptly (§4.6).
+3. **Actuaries:** limit what you can change, in teams such as product and pricing (§4.1).
+4. **Borrowing and buying offices:** in the demo (§4.2, §4.7).
+5. **Allocation keys:** fixed and visible in the demo (Claude explained them in the thread; Devon to confirm).
+6. **Numbers:** placeholders until play-testing.

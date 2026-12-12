@@ -242,18 +242,21 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Plain-English verdict per test ("too smooth", "biased at ages 30–40")
 - [ ] D · Tests: data simulated from the table itself fails each test in about 5% of seeds; a table scaled by 1.3 fails the chi-square and signs tests; R cross-check (`pchisq`, `pnorm`, `binom.test`) on one worked example
 
-**Start from scratch and operations** (Devon, 12 Dec; demo-light version of `growth.md` §8, pending his answers to §9)
-- [ ] D · Rival warm-up: `new_game` runs the bots for $k$ years so they start as incumbents with books, teams and offices; the player starts from scratch (`growth.md` §2). The inherited book for the player is dropped
+**Start from scratch and operations** (Devon, 12 Dec; demo version of `growth.md` §8 with his decisions in §9)
+- [ ] D · Rivals: `new_game` runs the incumbent bots for $k$ warm-up years (books, teams, offices); start-up bots and the player start from scratch (`growth.md` §2). Default 4 incumbents + 8 start-ups. The inherited book for the player is dropped
 - [ ] D · `operations.py`: staff by role (underwriter, operations, actuary) with salary and capacity; hires arrive next quarter with a recruitment fee; letting go costs a month's salary; never below 1 actuary
 - [ ] D · Offices: 4 rented sizes, desk cap on headcount, move takes a quarter
 - [ ] D · Marketing budget scales direct reach by $1 - e^{-M/M_0}$; broker agreements (signing fee, live next quarter)
-- [ ] D · Underwriting cap: excess applications declined as lost sales; medical evidence per assessed application; operations overflow outsourced
-- [ ] D · Actuarial projects: 1 per actuary per quarter for reprice / new basis / launch (2)
+- [ ] D · Underwriting levels per channel (full, simplified, none): what the insurer sees, declines above the threshold, underwriter time and fees; capacity cap with lost sales; operations overflow outsourced
+- [ ] D · A/E by underwriting level and by duration (first 2 years vs later); early-claims headline
+- [ ] D · Actuarial teams (valuation, pricing, product): 1 project per actuary per quarter; valuation actuaries are generalists in Q1–Q3 and do the year-end valuation in Q4; launch = 2 product projects
+- [ ] D · Offices: buy instead of rent (50% counts towards free assets, maintenance, sell later)
+- [ ] D · Mortgage (70% of building, 10 years) and subordinated loan (up to 50% of SCR, 5-year bullet, counts as capital); free assets and ruin test updated (`growth.md` §4.7)
 - [ ] D · Research menu: industry statistics, industry mortality study, lapse study, expense survey (observable aggregates only)
 - [ ] D · Expense ledger, fixed allocation keys, unit costs $\hat I, \hat e, \hat f$ over the trailing year, expense result; `capital.py` pays the ledger, not $I, e, f$
 - [ ] D · Launch gate: cover ratio ≥ 1.5
 - [ ] D · Bots: staffing rule (hire to forecast volume + 10%, move office when full, fixed marketing budget)
-- [ ] D · Tests: ledger sums to the cash paid; unit costs by hand for a toy quarter; capacity caps hold; reports have no hidden fields
+- [ ] D · Tests: ledger sums to the cash paid; unit costs by hand for a toy quarter; capacity caps hold; no underwriting accepts everyone and full underwriting declines the threshold cases; loans keep assets = liabilities + capital; reports have no hidden fields
 - [ ] D · `market_overview(state)`: observable-only aggregates after the warm-up (who sells what, rate cards, insured share and average price by age band × income band × product); test: no hidden fields, shares sum correctly
 - [ ] D · Test: same seed gives the same rival books after the warm-up
 
@@ -353,12 +356,11 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Shareholder panel: share price chart, raise / borrow / dividend controls, board mood
 
 **Growing the insurer** (after the demo; `growth.md` §7)
-- [ ] D · Buy vs rent offices, property on the balance sheet with a haircut, bank loan / mortgage
-- [ ] D · Underwriting depth (full vs simplified) and fast-track overflow with a heavier selection factor
+- [ ] D · Rating loadings at underwriting; waiting periods on guaranteed-issue cover; experience team of actuaries; moving property values
 - [ ] D · Salary level, staff turnover and ramp-up; claims delays hit brand and lapses
 - [ ] D · Sales force / tied agents channel; research analyst role; more research reports
 - [ ] D · Reinsurance quota share with reinsurance commission
-- [ ] D · Valuation season (Q4 actuary project); player-set allocation keys
+- [ ] D · Player-set allocation keys
 
 **More products to unlock** (v1.1–v2 unless pulled into the demo; spec §4.1.1)
 - [ ] D · Funeral, member only (basic; demo stretch via the generic layer). Extended-family cover v2 (needs family lives)
