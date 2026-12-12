@@ -61,6 +61,15 @@ class LifeTable:
                 f"e.g. {', '.join(examples)}"
             )
 
+        # q = 1 means nobody survives the year, so it may only be the last age:
+        # any later age could never be reached (and kpx would divide 0 by 0).
+        early_ones = ages[:-1][qx_table[:-1] == 1]
+        if early_ones.size:
+            raise ValueError(
+                f"{self.name}: q = 1 is only allowed at the last age ({ages[-1]}), "
+                f"but found it at age(s) {early_ones[:5].tolist()}"
+            )
+
         # Open tables (last q below 1) are kept as published: is_closed reports it,
         # and close_table() extends them explicitly (decision, 12 Dec 2026).
 

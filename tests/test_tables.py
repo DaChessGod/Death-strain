@@ -124,6 +124,8 @@ def test_callers_arrays_are_not_changed_or_locked():
         pytest.param(dict(qx_table=[0.1, np.nan], ages=[40, 41], name="t"), id="q is NaN"),
         pytest.param(dict(qx_table=[0.1, -0.01], ages=[40, 41], name="t"), id="q below 0"),
         pytest.param(dict(qx_table=[0.1, 1.01], ages=[40, 41], name="t"), id="q above 1"),
+        pytest.param(dict(qx_table=[0.1, 1.0, 0.5], ages=[40, 41, 42], name="t"), id="q = 1 before the last age"),
+        pytest.param(dict(qx_table=[1.0, 0.1, 1.0], ages=[42, 40, 41], name="t"), id="q = 1 before the last age, unsorted"),
     ],
 )
 def test_invalid_tables_are_rejected(kwargs):
