@@ -1,4 +1,5 @@
-# Claude-written. Builds the static site and deploys it to GitHub Pages on every push to main.
+# Claude-written. Builds the static site and deploys it to GitHub Pages on every push to main,
+# but only after the tests (tests.yml) pass.
 # One-off setup: repo Settings > Pages > Source: "GitHub Actions".
 name: Deploy site
 
@@ -17,7 +18,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   build:
+    needs: tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
