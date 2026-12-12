@@ -25,5 +25,5 @@ age_lower,age_upper,sex,count,share,tag,note
 70,75,female,175856,0.014582,data,"Stats SA P0302 2026 Table 10(a), Gauteng"
 75,80,male,89015,0.007381,data,"Stats SA P0302 2026 Table 10(a), Gauteng"
 75,80,female,115832,0.009605,data,"Stats SA P0302 2026 Table 10(a), Gauteng"
-80,100,male,47003,0.003897,data,"Stats SA P0302 2026 Table 10(a), Gauteng; open 80+ group spread over 80-100"
-80,100,female,84827,0.007034,data,"Stats SA P0302 2026 Table 10(a), Gauteng; open 80+ group spread over 80-100"
+80,110,male,47003,0.003897,data,"Stats SA P0302 2026 Table 10(a), Gauteng; open 80+ group spread over 80-110, shaped by WPP survival"
+80,110,female,84827,0.007034,data,"Stats SA P0302 2026 Table 10(a), Gauteng; open 80+ group spread over 80-110, shaped by WPP survival"

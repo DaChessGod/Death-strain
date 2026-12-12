@@ -54,12 +54,12 @@ def assert_share(hits, total, p, label):
 def test_loader_builds_valid_assumptions(pa):
     # TraitTables / AgeSexShares check shapes, 0 to 1 and row sums when built
     assert isinstance(pa.traits, TraitTables)
-    assert pa.age_sex.lower[0] == 18 and pa.age_sex.upper[-1] == 100
+    assert pa.age_sex.lower[0] == 18 and pa.age_sex.upper[-1] == 110
 
 
 def test_assumption_ids_are_listed(pa):
     ids = {a["a_id"] for a in assumptions(pa)}
-    assert ids == {"A-POP-AGESEX", "A-POP-TRAITS", "A-POP-FRAILTY", "A-POP-KAPPA"}
+    assert ids == {"A-POP-AGESEX", "A-POP-TRAITS", "A-POP-FRAILTY", "A-POP-OLDAGE", "A-POP-KAPPA"}
 
 
 # --- input checks -----------------------------------------------------------
@@ -154,7 +154,7 @@ def test_dtypes_size_and_values(people):
 
 def test_ages_stay_inside_their_group(pa, people):
     age = people.age(0.0)
-    assert age.min() >= 18 and age.max() < 100
+    assert age.min() >= 18 and age.max() < 110
 
 
 def test_valid_when_drawn_later_in_the_game(pa):
@@ -173,10 +173,19 @@ def test_age_sex_cells_match_shares(pa, people):
 def test_age_uniform_within_group(pa, people):
     # mean of a uniform on [lo, hi) is the midpoint; sd is width / sqrt(12)
     age = people.age(0.0)
-    for lo, hi in zip(pa.age_sex.lower, pa.age_sex.upper):
+    for lo, hi in list(zip(pa.age_sex.lower, pa.age_sex.upper))[:-1]:  # the open top group is not uniform
         a = age[(age >= lo) & (age < hi)]
         se = (hi - lo) / np.sqrt(12) / np.sqrt(a.size)
         assert abs(a.mean() - (lo + hi) / 2) < Z * se
+
+
+def test_top_group_follows_survival_not_a_flat_spread(pa, people):
+    age = people.age(0.0)
+    top = age[age >= 80]
+    assert 84 < top.mean() < 88  # a flat 80-110 spread would average 95
+    assert (age >= 100).sum() < (age >= 80).sum() * 0.02  # very few centenarians
+    w = pa.old_age_weights[0]
+    assert abs(((top >= 80) & (top < 81)).mean() - w[0] / w.sum()) < 0.02  # first year matches its weight
 
 
 def test_trait_age_band_edges():

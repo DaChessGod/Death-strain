@@ -149,6 +149,9 @@ def load_age_sex_shares(path: Path = AGE_SEX_FILE) -> AgeSexShares:
 
 def load_population_assumptions(**overrides) -> PopulationAssumptions:
     """Default assumptions from the repo's CSVs; overrides e.g. frailty_variance=0.2."""
+    from loaders.mortality import load_old_age_survival  # old ages follow the WPP survival curve
+
+    overrides.setdefault("old_age_weights", load_old_age_survival())
     return PopulationAssumptions(
         age_sex=load_age_sex_shares(), traits=load_trait_tables(), **overrides
     )

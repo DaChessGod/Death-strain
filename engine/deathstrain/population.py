@@ -142,6 +142,10 @@ class PopulationAssumptions:
     frailty_variance: float = assumption(
         0.1, "A-POP-FRAILTY", "Variance sigma^2 of hidden gamma frailty Z (mean 1), residual after traits"
     )
+    old_age_weights: np.ndarray | None = field(
+        default=None,
+        metadata={"a_id": "A-POP-OLDAGE", "description": "Survival weights [sex, year of age] shaping the open top age group"},
+    )
     propensity_kappa: float = assumption(
         0.15, "A-POP-KAPPA", "Correlation between hidden frailty and propensity to buy cover"
     )
@@ -153,6 +157,11 @@ class PopulationAssumptions:
             raise TypeError("traits must be a TraitTables")
         if not (np.isfinite(self.frailty_variance) and self.frailty_variance >= 0):
             raise ValueError(f"frailty_variance must be >= 0, got {self.frailty_variance!r}")
+        w = self.old_age_weights
+        if w is not None:
+            width = round(float(self.age_sex.upper[-1] - self.age_sex.lower[-1]))
+            if not (isinstance(w, np.ndarray) and w.shape == (N_SEXES, width) and np.all(w > 0)):
+                raise ValueError(f"old_age_weights must be a positive array of shape (2, {width}) (one per year of the top group)")
         if not (-1 <= self.propensity_kappa <= 1):
             raise ValueError(f"propensity_kappa must be from -1 to 1, got {self.propensity_kappa!r}")
 
@@ -232,7 +241,18 @@ def draw_population(
     group, sex = np.divmod(cell, N_SEXES)  # cell = group * 2 + sex
     lower = pa.age_sex.lower[group]
     width = pa.age_sex.upper[group] - lower
-    age = lower + child["age_within_group"].random(n) * width
+    u_age = child["age_within_group"].random(n)
+    age = lower + u_age * width
+    if pa.old_age_weights is not None:
+        # The open top group follows survival, not a flat spread: invert the cumulative weights
+        top = group == k - 1
+        for s in range(N_SEXES):
+            who = top & (sex == s)
+            cum = np.cumsum(pa.old_age_weights[s])
+            pos = u_age[who] * cum[-1]
+            year = np.minimum(np.searchsorted(cum, pos, side="right"), cum.size - 1)
+            before = np.where(year > 0, cum[year - 1], 0.0)
+            age[who] = lower[who] + year + (pos - before) / pa.old_age_weights[s][year]
     people.sex[:] = sex
     _set_birth_times(people, t, age)
 

@@ -1,8 +1,8 @@
 import numpy as np
 import pytest
 
-from deathstrain.mortality import MortalityAssumptions, build_mortality_model, raw_multiplier
-from deathstrain.population import draw_population, trait_age_band
+from deathstrain.mortality import MortalityAssumptions, build_mortality_model, norm_age_band, raw_multiplier
+from deathstrain.population import draw_population
 from deathstrain.progression import ProgressionAssumptions, build_progression_rates, progress_traits
 from deathstrain.state import rng_for
 from loaders.mortality import SEXES, load_gauteng_e0_2026, load_wpp_table
@@ -56,7 +56,7 @@ def test_renormalised_pulls_each_cell_average_back_to_one():
     for step in range(40):  # 10 years of progression with no deaths and no new people: traits drift
         progress_traits(people, step * 0.25, 0.25, rng_for(5, step, "progression"), RATES)
     ma = MortalityAssumptions()
-    band = trait_age_band(people.age(10.0))
+    band = norm_age_band(people.age(10.0))
     raw = raw_multiplier(people, 10.0, ma)
     new = model.renormalised(people, 10.0)
     cell = (band == 3) & (people.sex == 0)
