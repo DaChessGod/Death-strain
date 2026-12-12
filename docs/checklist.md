@@ -70,12 +70,12 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 ## Week 2 · Fri 18 – Wed 23 Dec · *Deaths and the insurer's experience data*
 
 **`mortality.py`**
-- [ ] D · $\mu^{\text{pop}}$ from the UN table; $q = 1 - e^{-\mu}$
-- [ ] D · Trait multipliers (income, smoker, BMI, conditions, HIV, occupation), each normalised to average 1 by age band and sex so the UN calibration holds; frailty stays a separate hidden residual (Devon, 12 Dec)
-- [ ] D · Province multiplier by bisection on $\mathring e_0$
+- [x] D · $\mu^{\text{pop}}$ from the UN table; $q = 1 - e^{-\mu}$
+- [x] D · Trait multipliers (income, smoker, BMI, conditions, HIV, occupation), each normalised to average 1 by age band and sex so the UN calibration holds; frailty stays a separate hidden residual (Devon, 12 Dec)
+- [x] D · Province multiplier by bisection on $\mathring e_0$
 - [ ] D · Channel selection factor $M_{\text{sel}}(c, d)$
-- [ ] D · Death draws from the deaths stream: $q_{\text{base}}$ = `tables.hqu(table, exact_ages, dt, "cfm")` (already splits at birthdays), then each life's $q_i = 1 - (1 - q_{\text{base}})^{M_i}$ with $M_i$ its combined multiplier (exact under constant force). No precomputed lookup (Devon, 12 Dec); about 25–30 ms native at 500k. Tests: $M = 1$ gives `hqu`; four quarters from age $x+u$ multiply to ${}_1p_{x+u}$
-- [ ] D · Tests: $e_0$ calibration within 0.1 years; mean deaths ≈ $\sum q$ across seeds; dead stay dead; changing another stream's seed doesn't change who dies
+- [x] D · Death draws from the deaths stream: $q_{\text{base}}$ = `tables.hqu(table, exact_ages, dt, "cfm")` (already splits at birthdays), then each life's $q_i = 1 - (1 - q_{\text{base}})^{M_i}$ with $M_i$ its combined multiplier (exact under constant force). No precomputed lookup (Devon, 12 Dec); about 25–30 ms native at 500k. Tests: $M = 1$ gives `hqu`; four quarters from age $x+u$ multiply to ${}_1p_{x+u}$
+- [x] D · Tests: $e_0$ calibration within 0.1 years; mean deaths ≈ $\sum q$ across seeds; dead stay dead; changing another stream's seed doesn't change who dies
 
 **Policy records** (new, for the export; observable only)
 - [ ] D · A person can hold **several policies at once** (e.g. level term plus funeral; Devon, 12 Dec), so `Policies.person` is the source of truth. Drop `People.policy_id` from `state.py` (or keep only a derived count of in-force policies); tests: two policies on one life both pay out when that life dies, and each gets its own exposure record
