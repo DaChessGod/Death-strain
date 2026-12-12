@@ -57,9 +57,10 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 
 **`population.py`**
 - [ ] D · Draw $N$ lives aged 18+ by Gauteng age/sex shares, uniform continuous age within group; top group spread over 80–100 (spec §2, changed 11 Dec for whole life, funeral, annuities)
-- [ ] D · Income band and smoker flag (assumed prevalences)
+- [ ] D · Traits in dependency order: education → income → occupation; smoker, BMI, conditions, HIV, dependants, home loan; all prevalences in a `PopulationAssumptions` dataclass with A- IDs (placeholders labelled)
+- [ ] D · Propensity $\eta = \kappa\,\text{std}(\ln Z) + \sqrt{1-\kappa^2}\,\varepsilon$ (self-knowledge drives anti-selection)
 - [ ] D · Gamma frailty, mean 1, variance $\sigma^2$ (and $\sigma^2 = 0$ means everyone is exactly 1)
-- [ ] D · New 18-year-old cohort each year; ageing by `dt`
+- [ ] D · `new_entrants`: each step about $N\pi_{18}\,dt$ people aged uniformly in $[18, 18+dt)$; no ageing code needed (age $= t -$ birth time)
 - [ ] D · Tests: shares match inputs within sampling error; frailty mean ≈ 1, variance ≈ $\sigma^2$; same seed → same people; dtypes as planned
 
 **Friday demo:** survival and fractional-age tests green; a synthetic Gauteng population you can histogram. Update the roadmap's current-phase line.
@@ -70,7 +71,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 
 **`mortality.py`**
 - [ ] D · $\mu^{\text{pop}}$ from the UN table; $q = 1 - e^{-\mu}$
-- [ ] D · Income and smoker multipliers, normalised to average 1
+- [ ] D · Trait multipliers (income, smoker, BMI, conditions, HIV, occupation), each normalised to average 1 by age band and sex so the UN calibration holds; frailty stays a separate hidden residual (Devon, 12 Dec)
 - [ ] D · Province multiplier by bisection on $\mathring e_0$
 - [ ] D · Channel selection factor $M_{\text{sel}}(c, d)$
 - [ ] D · Death draws from the deaths stream: $q_{\text{base}}$ = `tables.hqu(table, exact_ages, dt, "cfm")` (already splits at birthdays), then each life's $q_i = 1 - (1 - q_{\text{base}})^{M_i}$ with $M_i$ its combined multiplier (exact under constant force). No precomputed lookup (Devon, 12 Dec); about 25–30 ms native at 500k. Tests: $M = 1$ gives `hqu`; four quarters from age $x+u$ multiply to ${}_1p_{x+u}$
