@@ -205,3 +205,12 @@ def test_model_built_once_matches_the_loose_functions(pop):
     assert model.province == (calibrate_province(TABLES[0], e0["male"]), calibrate_province(TABLES[1], e0["female"]))
     expected = death_probabilities(pop, 0.0, 0.25, TABLES, model.province, MortalityAssumptions(), model.norm)
     assert np.array_equal(model.probabilities(pop, 0.0, 0.25), expected)
+
+
+def test_gauteng_2026_target_is_national_2026_plus_the_gauteng_gap():
+    from loaders.mortality import load_gauteng_e0_2026
+
+    got = load_gauteng_e0_2026()
+    # men: 65.5 + (66.1 - mean(62.4, 64.2, 64.9, 65.3, 65.5)); women: 71.0 + (71.4 - mean(68.2, 70.2, 70.6, 70.8, 71.0))
+    assert got["male"] == pytest.approx(65.5 + 66.1 - 64.46)
+    assert got["female"] == pytest.approx(71.0 + 71.4 - 70.16)

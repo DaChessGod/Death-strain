@@ -24,7 +24,7 @@ from deathstrain.mortality import (  # noqa: E402
 from deathstrain.population import draw_population, new_entrants, trait_age_band  # noqa: E402
 from deathstrain.progression import build_progression_rates, progress_traits  # noqa: E402
 from deathstrain.state import rng_for  # noqa: E402
-from loaders.mortality import SEXES, load_gauteng_e0, load_wpp_table  # noqa: E402
+from loaders.mortality import SEXES, load_gauteng_e0_2026, load_wpp_table  # noqa: E402
 from loaders.traits import load_population_assumptions  # noqa: E402
 
 AGE_BAND_NAMES = ["18-24", "25-34", "35-44", "45-54", "55-64", "65-74", "75+"]
@@ -47,7 +47,7 @@ class Game:
         self.n, self.seed, self.dt, self.ma, self.progression = n, seed, dt, ma, progression
         self.pa = load_population_assumptions(frailty_variance=frailty_variance)
         self.people = draw_population(n, self.pa, rng_for(seed, 0, "population"))
-        e0 = load_gauteng_e0()
+        e0 = load_gauteng_e0_2026()
         self.model = build_mortality_model(
             self.people, tuple(load_wpp_table(s) for s in SEXES), tuple(e0[s] for s in SEXES), ma
         )

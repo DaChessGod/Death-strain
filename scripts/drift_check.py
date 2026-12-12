@@ -18,7 +18,7 @@ from deathstrain.mortality import build_mortality_model, scaled_table  # noqa: E
 from deathstrain.population import draw_population, new_entrants  # noqa: E402
 from deathstrain.progression import build_progression_rates, progress_traits  # noqa: E402
 from deathstrain.state import rng_for  # noqa: E402
-from loaders.mortality import SEXES, load_gauteng_e0, load_wpp_table  # noqa: E402
+from loaders.mortality import SEXES, load_gauteng_e0_2026, load_wpp_table  # noqa: E402
 from loaders.traits import load_population_assumptions  # noqa: E402
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 200_000
@@ -30,7 +30,7 @@ DT, SEED, A = 0.25, 1, 121
 pa = load_population_assumptions()
 people = draw_population(N, pa, rng_for(SEED, 0, "population"))
 tables = tuple(load_wpp_table(s) for s in SEXES)
-e0 = load_gauteng_e0()
+e0 = load_gauteng_e0_2026()
 model = build_mortality_model(people, tables, tuple(e0[s] for s in SEXES))
 rates = build_progression_rates(pa.traits)
 

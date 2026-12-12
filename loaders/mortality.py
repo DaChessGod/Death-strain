@@ -29,3 +29,23 @@ def load_gauteng_e0(period: str = "2021-2026", path: Path = DATA / "population" 
     if set(found) != set(SEXES):
         raise ValueError(f"{path.name}: no male and female e0 for period {period!r}")
     return found
+
+
+def load_gauteng_e0_2026(path: Path = DATA / "population" / "gauteng_e0_by_sex.csv") -> dict:
+    """Gauteng life expectancy at birth for 2026 by sex, as {'male': e0, 'female': e0}.
+
+    Stats SA publishes Gauteng only as the 2021-2026 period average, which is below 2026
+    itself (it contains the 2021 COVID dip and the years of recovery). The 2026 figure is
+    estimated as: national 2026 + (Gauteng 2021-2026 average - mean of national 2022 to 2026).
+    The national and Gauteng numbers are both on Stats SA's basis, which is about 3 years
+    above WPP for men: the province multiplier M_prov therefore moves the WPP table to Stats
+    SA's level as well as to Gauteng's (WPP basis + Gauteng gap).
+    """
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    out = {}
+    for sex in SEXES:
+        value = {r["period"]: float(r["e0"]) for r in rows if r["sex"] == sex}
+        years = [value[f"{y} (national)"] for y in range(2022, 2027)]
+        out[sex] = value["2026 (national)"] + (value["2021-2026"] - sum(years) / len(years))
+    return out

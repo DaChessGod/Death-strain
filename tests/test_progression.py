@@ -5,7 +5,7 @@ from deathstrain.mortality import MortalityAssumptions, build_mortality_model, r
 from deathstrain.population import draw_population, trait_age_band
 from deathstrain.progression import ProgressionAssumptions, build_progression_rates, progress_traits
 from deathstrain.state import rng_for
-from loaders.mortality import SEXES, load_gauteng_e0, load_wpp_table
+from loaders.mortality import SEXES, load_gauteng_e0_2026, load_wpp_table
 from loaders.traits import load_population_assumptions
 
 PA = load_population_assumptions()
@@ -51,7 +51,7 @@ def test_dead_people_do_not_change():
 def test_renormalised_pulls_each_cell_average_back_to_one():
     people = draw_population(20_000, PA, rng_for(5, 0, "population"))
     tables = tuple(load_wpp_table(s) for s in SEXES)
-    e0 = load_gauteng_e0()
+    e0 = load_gauteng_e0_2026()
     model = build_mortality_model(people, tables, tuple(e0[s] for s in SEXES))
     for step in range(40):  # 10 years of progression with no deaths and no new people: traits drift
         progress_traits(people, step * 0.25, 0.25, rng_for(5, step, "progression"), RATES)
