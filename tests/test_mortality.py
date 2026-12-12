@@ -7,13 +7,13 @@ from deathstrain.state import assumptions
 def test_defaults_and_ids():
     ma = MortalityAssumptions()
     ids = [a["a_id"] for a in assumptions(ma)]
-    assert len(ids) == 8 and len(set(ids)) == 8
+    assert len(ids) == 10 and len(set(ids)) == 10
     assert all(i.startswith("A-MORT-") for i in ids)
 
 
 @pytest.mark.parametrize(
     "bad",
-    [{"income": (1.0, 1.0)}, {"bmi": (1, 1, 1, 1, 0)}, {"smoker_gap": 0}, {"hiv": -1}, {"age_taper": (1, 1, 1, 1, 1, 1.5, 0.4)}],
+    [{"income": (1.0, 1.0)}, {"bmi": (1, 1, 1, 1, 0)}, {"smoker_gap": 0}, {"hiv": -1}, {"taper_floor": 1.5}, {"taper_from_age": 90.0}],
 )
 def test_rejects_bad_values(bad):
     with pytest.raises(ValueError):
@@ -24,7 +24,7 @@ def test_rejects_bad_values(bad):
 
 import numpy as np
 
-from deathstrain.mortality import normalisation, raw_multiplier, trait_multiplier
+from deathstrain.mortality import normalisation, raw_multiplier, taper, trait_multiplier
 from deathstrain.population import draw_population, trait_age_band
 from deathstrain.state import People, rng_for
 from loaders.traits import load_population_assumptions
@@ -53,8 +53,23 @@ def test_raw_multiplier_hand_worked():
 def test_taper_shrinks_the_excess_in_old_age():
     ma = MortalityAssumptions()
     p = one_person(income_band=1, hiv=True)
-    p.birth_time[:] = -80.0  # band 75+, taper 0.4
-    assert raw_multiplier(p, 0.0, ma)[0] == pytest.approx((1 + 0.4 * 0.5) * (1 + 0.4 * 1.5))
+    p.birth_time[:] = -72.5  # age 72.5: halfway down the taper from 60 to 85, so 1 - 0.6 * 0.5 = 0.7
+    assert raw_multiplier(p, 0.0, ma)[0] == pytest.approx((1 + 0.7 * 0.5) * (1 + 0.7 * 1.5))
+
+
+def test_taper_is_smooth_across_65_and_75_and_flat_at_the_ends():
+    ma = MortalityAssumptions()
+    ages = np.array([30.0, 60.0, 64.999, 65.0, 74.999, 75.0, 85.0, 99.0])
+    s = taper(ages, ma)
+    assert s[0] == s[1] == 1.0 and s[6] == s[7] == 0.4
+    assert abs(s[3] - s[2]) < 1e-3 and abs(s[5] - s[4]) < 1e-3
+
+
+def test_smoker_factor_is_not_tapered():
+    ma = MortalityAssumptions()
+    p = one_person(smoker=True)
+    p.birth_time[:] = -90.0  # band 75+, taper at its floor
+    assert raw_multiplier(p, 0.0, ma)[0] == pytest.approx(1 + 1.2 * (1.4 - 1))
 
 
 def test_normalised_multiplier_averages_one_in_every_cell():
