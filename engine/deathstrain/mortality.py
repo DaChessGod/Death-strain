@@ -7,7 +7,7 @@ Plan, built in pieces:
   1. MortalityAssumptions: the multiplier values, each with an A- ID   (done, PR 30)
   2. combined trait multiplier, normalised to average 1 by age band and sex   (done)
   3. province multiplier M_prov (ages 18+ only), bisected so e0 hits the Gauteng target   (done)
-  4. draw_deaths: q_i = 1 - (1 - q_base)^M_i, with q_base from tables.hqu
+  4. draw_deaths: q_i = 1 - (1 - q_base)^M_i, with q_base from tables.hqu   (done)
 """
 
 from dataclasses import dataclass
@@ -24,7 +24,7 @@ from deathstrain.population import (
     trait_age_band,
 )
 from deathstrain.state import CONDITION_FLAGS, People, assumption
-from deathstrain.tables import LifeTable, e_complete
+from deathstrain.tables import LifeTable, e_complete, hqu
 
 # Every value below is an ASSUMPTION chosen by Devon (12 Dec 2026), not data.
 # Tuples are indexed like the People codes minus 1 (income_band 1 is index 0).
@@ -208,3 +208,63 @@ def calibrate_province(
         if high - low < 1e-10:
             break
     return (low + high) / 2
+
+
+# ---------------------------------------------------------------------------
+# Part 4: who dies this step
+# Claude-assisted (12 Dec 2026): written to Devon's design in the "Build mortality.py" thread.
+# ---------------------------------------------------------------------------
+
+
+def death_probabilities(
+    people: People,
+    t: float,
+    dt: float,
+    tables: tuple,
+    province: tuple,
+    ma: MortalityAssumptions,
+    norm: np.ndarray,
+    selection: np.ndarray | None = None,
+) -> np.ndarray:
+    """Chance that each person dies between t and t + dt: q_i = 1 - (1 - q_base)^M_i.
+
+    tables and province are (male, female): the WPP table and the province multiplier of each
+    sex. M_i = trait multiplier x province multiplier x frailty (x selection when given).
+    The result has one value per slot; blank slots and the dead get 0.
+    """
+    n = len(people)
+    exact_age = people.age(t).astype(float)
+    q_base = np.zeros(n)
+    m = np.zeros(n)
+    in_play = people.alive
+    traits = trait_multiplier(people, t, ma, norm)
+    sel = np.ones(n) if selection is None else np.asarray(selection, dtype=float)
+    for sex in range(N_SEXES):
+        cell = in_play & (people.sex == sex)
+        if cell.any():
+            q_base[cell] = hqu(tables[sex], exact_age[cell], dt, "cfm")
+            m[cell] = traits[cell] * province[sex] * people.frailty[cell].astype(float) * sel[cell]
+    return np.where(in_play, 1 - (1 - q_base) ** m, 0.0)
+
+
+def draw_deaths(
+    people: People,
+    t: float,
+    dt: float,
+    rng: np.random.Generator,
+    tables: tuple,
+    province: tuple,
+    ma: MortalityAssumptions,
+    norm: np.ndarray,
+    selection: np.ndarray | None = None,
+) -> tuple[np.ndarray, float]:
+    """Draw this step's deaths for everyone alive, in one go, and mark them dead.
+
+    Returns (died, expected): died is a True/False array with one entry per slot, expected is
+    the sum of the death probabilities (the mean number of deaths). One random number is drawn
+    per slot, so a person's draw does not change when new people are appended to the arrays.
+    """
+    q = death_probabilities(people, t, dt, tables, province, ma, norm, selection)
+    died = people.alive & (rng.random(len(people)) < q)
+    people.alive[died] = False
+    return died, float(q.sum())
