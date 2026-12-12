@@ -18,3 +18,53 @@ def test_defaults_and_ids():
 def test_rejects_bad_values(bad):
     with pytest.raises(ValueError):
         MortalityAssumptions(**bad)
+
+
+# --- part 2: combined multiplier ------------------------------------------------
+
+import numpy as np
+
+from deathstrain.mortality import normalisation, raw_multiplier, trait_multiplier
+from deathstrain.population import draw_population, trait_age_band
+from deathstrain.state import People, rng_for
+from loaders.traits import load_population_assumptions
+
+
+def one_person(**kw):
+    p = People.empty(1)
+    p.birth_time[:] = -30.0  # age 30 at t = 0, trait band 25-34
+    p.alive[:] = True
+    p.income_band[:] = 3
+    p.bmi_band[:] = 2
+    p.occupation_class[:] = 2
+    for k, v in kw.items():
+        getattr(p, k)[:] = v
+    return p
+
+
+def test_raw_multiplier_hand_worked():
+    ma = MortalityAssumptions()
+    # Smoker, income band 1, HIV positive, diabetes and heart disease, age 30 (taper 1)
+    p = one_person(income_band=1, smoker=True, hiv=True, conditions=1 + 4)
+    smoker = 1 + 1.2 * (1.9 - 1)
+    assert raw_multiplier(p, 0.0, ma)[0] == pytest.approx(1.5 * smoker * 2.5 * 1.8 * 2.2)
+
+
+def test_taper_shrinks_the_excess_in_old_age():
+    ma = MortalityAssumptions()
+    p = one_person(income_band=1, hiv=True)
+    p.birth_time[:] = -80.0  # band 75+, taper 0.4
+    assert raw_multiplier(p, 0.0, ma)[0] == pytest.approx((1 + 0.4 * 0.5) * (1 + 0.4 * 1.5))
+
+
+def test_normalised_multiplier_averages_one_in_every_cell():
+    ma = MortalityAssumptions()
+    pop = draw_population(50_000, load_population_assumptions(), rng_for(2026, 0, "population"))
+    norm = normalisation(pop, 0.0, ma)
+    m = trait_multiplier(pop, 0.0, ma, norm)
+    band = trait_age_band(pop.age(0.0))
+    for b in range(norm.shape[0]):
+        for s in range(2):
+            cell = (band == b) & (pop.sex == s)
+            if cell.any():
+                assert m[cell].mean() == pytest.approx(1.0)
