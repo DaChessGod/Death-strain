@@ -209,7 +209,7 @@ The engine takes a time step `dt` in `GameConfig`: 1 (yearly) or ¼ (quarterly, 
 
 | Piece | Yearly | Quarterly ($h = \tfrac14$) |
 |---|---|---|
-| Death probability per step (birthday inside the step: split the step at the birthday and add the two force pieces, $\mu_x\,h_1 + \mu_{x+1}\,h_2$, vectorised) | ${}_1q_x$ | ${}_hq_{x+u}$ from the annual table with a fractional-age assumption: UDD ${}_hq_{x+u} = \frac{h\,q_x}{1 - u\,q_x}$ or constant force ${}_hq_{x+u} = 1 - (1-q_x)^h$ **[assumption: pick one]**. The hidden truth already uses constant force |
+| Death probability per step (a birthday inside the step is handled by `tables.hqu`, which splits there; per-life multipliers via $1-(1-q)^{M}$) | ${}_1q_x$ | ${}_hq_{x+u}$ from the annual table with a fractional-age assumption: UDD ${}_hq_{x+u} = \frac{h\,q_x}{1 - u\,q_x}$ or constant force ${}_hq_{x+u} = 1 - (1-q_x)^h$ **[assumption: pick one]**. The hidden truth already uses constant force |
 | Premiums | annual in advance, $\ddot a_{x:\overline{n}\vert}$ | quarterly in advance, $\ddot a^{(4)}_{x:\overline{n}\vert}$ |
 | Reserves | integer durations | every quarter; recursion $({}_tV + P/4)(1+i)^{1/4} = {}_{1/4}q\,S + {}_{1/4}p\;{}_{t+1/4}V$ |
 | Lapses, shopping, interest | annual rates | $1-(1-w)^{h}$, $1-(1-s)^h$, $(1+i)^h$ |

@@ -10,12 +10,11 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 
 ## Now
 
-### Start here (Sat 12 Dec)
+### Start here (updated Sat 12 Dec, afternoon)
 
-1. **Design `tables.py` part 1 on paper first:** for each function, write down its inputs, its output, and the formula. Suggested first one: a $q_x$ vector in, ${}_kp_x$ for $k = 0, 1, \dots$ out, via `np.cumprod` (R's `cumprod`). Then fractional ages ${}_hq_{x+u}$ (UDD and constant force), then $\mathring e_x$.
-2. **Create `engine/deathstrain/tables.py` and `tests/test_tables.py`.** Write the tests from the list below (AM92 against *Formulae and Tables*, quarterly steps multiply back to $p_x$, flat $\mu$ gives $\mathring e_0 \approx 1/\mu$), then the functions. You can ask Claude to write a scoped piece you've designed; it gets logged in `docs/AUTHORSHIP.md`.
-3. **Run `uv run pytest`** until green, commit, and ask for a review in the engine thread.
-4. **Then `state.py`, then `population.py`.** `population.py` uses placeholder age/sex shares until Claude's Stats SA CSV lands; keep the shares as an input so swapping is one line.
+- [x] **`tables.py` part 1 done** (PR 20) and **`state.py` done** (PR 22, about 200 tests green).
+1. **`population.py` next**, in its own thread (one thread per engine module, Devon 12 Dec). Spec it, Claude can write it, you check the tests and understand every piece. Placeholder age/sex shares until Claude's Stats SA CSV lands.
+2. **Then `mortality.py`**, then policy records and the export.
 
 > **Claude this week:** table loader (CSVs → numpy arrays); Stats SA Gauteng age/sex shares (ages 18+) and $e_0$ CSVs.
 
@@ -38,19 +37,22 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Stats SA Gauteng $e_0$ by sex (2021–2026) → CSV, with source note in `sources.md` (pulled forward)
 
 **`tables.py` part 1** (only what the world needs; the first vectorisation exercise)
-- [ ] D · ${}_kp_x$ from a $q_x$ vector with `np.cumprod`
-- [ ] D · Fractional ages: ${}_hq_{x+u}$ for a time step $h$ under UDD and under constant force (the hidden truth uses constant force; pick the player's basis assumption later and log it)
-- [ ] D · Complete expectation of life $\mathring e_x$ under constant force within each year of age (needed for the province calibration)
-- [ ] D · Tests: AM92 ${}_kp_x$ and $\mathring e_x$ against *Formulae and Tables* at a few ages
-- [ ] D · Tests: four quarterly steps multiply back to the annual $p_x$ (both UDD and constant force); $h = 1$ gives $q_x$; $q = 1$ at the end of the table
-- [ ] D · Test: a flat force $\mu$ gives $\mathring e_0 \approx 1/\mu$ (long table)
+- [x] D · ${}_kp_x$ from a $q_x$ vector with `np.cumprod`
+- [x] D · Fractional ages: ${}_hq_{x+u}$ for a time step $h$ under UDD and under constant force (the hidden truth uses constant force; pick the player's basis assumption later and log it)
+- [x] D · Complete expectation of life $\mathring e_x$ under constant force within each year of age (needed for the province calibration)
+- [x] D · Tests: AM92 ${}_kp_x$ and $\mathring e_x$ against *Formulae and Tables* at a few ages
+- [x] D · Tests: four quarterly steps multiply back to the annual $p_x$ (both UDD and constant force); $h = 1$ gives $q_x$; $q = 1$ at the end of the table
+- [x] D · Test: a flat force $\mu$ gives $\mathring e_0 \approx 1/\mu$ (long table)
+- [x] D · `LifeTable` (read-only arrays, open vs closed tables), `close_table` by relational logit on AM92, `hqu` for continuous ages (splits at birthdays), `e_complete`; F&T prints curtate $e_x$, matched via $\mathring e_x - \tfrac12$ under UDD
 
 **`state.py`** (minimal now; `Insurer`, `Decisions`, `Report` grow later)
-- [ ] D · `GameConfig` dataclass: province, $N$, `dt` (1 or ¼), horizon, every assumption parameter with its `A-` ID, tables as arrays
-- [ ] D · Continuous ages (Devon, 12 Dec): store each person's `birth_time` (`float32`, births uniform over the year); exact age $= t - \text{birth\_time}$. Policy durations stay in quarters (`uint16`), since policies start on turn boundaries
-- [ ] D · `People` arrays with compact dtypes (`game-loop.md` §2.2)
-- [ ] D · Seed handling: `SeedSequence` streams per (year, stream); fix `spec.md` §13 signature
-- [ ] D · Test: memory per life under 100 B at $N = 500{,}000$
+- [x] D · `GameConfig` dataclass: province, $N$, `dt` (1 or ¼), horizon, every assumption parameter with its `A-` ID, tables as arrays
+- [x] D · Continuous ages (Devon, 12 Dec): store each person's `birth_time` (`float32`, births uniform over the year); exact age $= t - \text{birth\_time}$. Policy durations stay in quarters (`uint16`), since policies start on turn boundaries
+- [x] D · `People` arrays with compact dtypes (`game-loop.md` §2.2)
+- [x] D · Seed handling: `SeedSequence` streams per (year, stream); fix `spec.md` §13 signature
+- [x] D · Test: memory per life under 100 B at $N = 500{,}000$
+- [x] D · Also built: `assumption()` A- tags, `Person` snapshot, `People.validate_values`, extra columns (dependants, home loan, underwriting traits, propensity); 27 B/life
+- [ ] D · Give `A-` IDs to the table-closing assumptions (`close_table` reference AM92, last 20 ages) when the config grows
 
 **`population.py`**
 - [ ] D · Draw $N$ lives aged 18+ by Gauteng age/sex shares, uniform continuous age within group; top group spread over 80–100 (spec §2, changed 11 Dec for whole life, funeral, annuities)
@@ -70,7 +72,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Income and smoker multipliers, normalised to average 1
 - [ ] D · Province multiplier by bisection on $\mathring e_0$
 - [ ] D · Channel selection factor $M_{\text{sel}}(c, d)$
-- [ ] D · Death draws from the deaths stream, with $q$ over one step: $1 - e^{-\int \mu}$; when a birthday falls inside the step, split it: $\int\mu = \mu_x h_1 + \mu_{x+1} h_2$ (vectorised with `np.floor` and `np.minimum`). Test: $dt = 1$ with integer ages gives the table $q_x$; four quarters from age $x + u$ multiply to the constant-force ${}_1p_{x+u}$
+- [ ] D · Death draws from the deaths stream: $q_{\text{base}}$ = `tables.hqu(table, exact_ages, dt, "cfm")` (already splits at birthdays), then each life's $q_i = 1 - (1 - q_{\text{base}})^{M_i}$ with $M_i$ its combined multiplier (exact under constant force). No precomputed lookup (Devon, 12 Dec); about 25–30 ms native at 500k. Tests: $M = 1$ gives `hqu`; four quarters from age $x+u$ multiply to ${}_1p_{x+u}$
 - [ ] D · Tests: $e_0$ calibration within 0.1 years; mean deaths ≈ $\sum q$ across seeds; dead stay dead; changing another stream's seed doesn't change who dies
 
 **Policy records** (new, for the export; observable only)
@@ -111,7 +113,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Net premium $P = S A^1 / \ddot a$
 - [ ] D · Basis multiplier: $q^b = \min(1, m\, q^{\text{tab}})$
 - [ ] D · A basis can come from any (age, $q_x$) array, so an uploaded table plugs in exactly like SA85-90
-- [ ] D · Upload validation: $0 \le q_x \le 1$, the game's age range covered, warning if far from the data; tests for each rejection
+- [ ] D · Upload validation: $0 \le q_x \le 1$, the game's age range covered, warning if far from the data; tests for each rejection; if an uploaded table is open, close it with `close_table`, chart the join, and warn if $q_x$ falls after it
 - [ ] D · $\ddot a^{(4)}_{x:\overline{n}|}$ and the quarterly-premium net premium
 - [ ] D · Tests: AM92 at 4% matches *Formulae and Tables* ($\ddot a_{[x]}$, $A_{[x]}$ at a few ages); edge cases ($n = 1$, $m = 0$); $\ddot a^{(4)} \approx \ddot a - \tfrac{3}{8}(1 - v^n\,{}_np_x)$
 - [ ] D · Plot AM92 vs SA85-90 light/heavy vs UN SA on one log chart
