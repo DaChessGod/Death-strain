@@ -176,6 +176,7 @@ The spec's six-step order (§0) is the skeleton. Below it is expanded into every
 
 21. **Reserves** ${}_{t+1}V$ for every in-force policy on the valuation basis; total $V_{t+1}$. `valuation.py`
 22. **SCR proxy**: $2.576\sqrt{\sum q(1-q)\,\text{DSAR}^2}$. `capital.py`
+22a. **Tax** (year end only): 27% of taxable profit after the assessed-loss set-off (`growth.md` §4.8). `capital.py`
 23. **Free assets and status**: free assets < 0 → supervision; assets < reserves → ruined. `capital.py`
 24. **A/E and 95% interval** (Wilson–Hilferty), annual and cumulative, by channel. `experience.py`
 25. **Credibility** $Z$ and suggested $m_{t+1}$. `experience.py`

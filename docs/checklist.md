@@ -254,6 +254,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Mortgage (70% of building, 10 years) and subordinated loan (up to 50% of SCR, 5-year bullet, counts as capital); free assets and ruin test updated (`growth.md` §4.7)
 - [ ] D · Loans worth taking (`growth.md` §4.7.1): spread by cover ratio and refused under supervision, covenant at cover 1.2; standby credit facility (commitment fee, auto-draw); property growth 5% a year; return on capital in the report
 - [ ] C · Workbench: product IRR next to the current borrowing rate
+- [ ] D · Tax (`growth.md` §4.8): 27% of year-end taxable profit (interest deductible), assessed loss carried forward with set-off capped at max(R1m, 80% of profit); test: a loss year then a profit year by hand
+- [ ] D · Profit test after tax (after-tax RDR, IRR); endowment priced on $i(1-0.30)$ when the endowment ships
 - [ ] D · Stretch: strain financing (reinsurer funds 80% of a cohort's acquisition costs, repaid from its future premiums)
 - [ ] D · Research menu: industry statistics, industry mortality study, lapse study, expense survey (observable aggregates only)
 - [ ] D · Expense ledger, fixed allocation keys, unit costs $\hat I, \hat e, \hat f$ over the trailing year, expense result; `capital.py` pays the ledger, not $I, e, f$

@@ -91,7 +91,7 @@ const UW_LEVELS = {
   simple: { name: "Simplified", time: 0.25, fee: 100, mort: 1.15, decl: 0.03, note: "questionnaire only: no HIV test, no BMI" },
   none: { name: "None (guaranteed issue)", time: 0, fee: 0, mort: 1.6, decl: 0, note: "everyone accepted, including other insurers' declines" },
 };
-const BUY_PRICE = [0, 5e6, 12e6, 28e6], PRIME = 0.105;
+const BUY_PRICE = [0, 5e6, 12e6, 28e6], PRIME = 0.1075; // SA prime, Nov 2026 (repo 7.25% + 3.5%)
 const OFFICES = [
   { name: "Small", desks: 6, move: 0, rent: 3000 },
   { name: "Medium", desks: 15, move: 6e5, rent: 2800 },
@@ -507,6 +507,14 @@ function closeYear(warm, myG, rivalG) {
     rivals: G.rivals.map((r) => ({ name: r.name, pols: r.pols, ae: r.cumA / Math.max(r.cumE, 1), m: r.m, status: r.status })),
   };
   rec.profit = rec.premiums + rec.interest - rec.claims - rec.commission - rec.expenses - rec.overhead - rec.dV - lossRec;
+  // company tax (growth.md §4.8): 27% of taxable profit; losses carried forward, set-off capped at max(R1m, 80% of the year's profit)
+  rec.pbt = rec.profit;
+  G.assessedLoss = G.assessedLoss || 0;
+  if (rec.pbt <= 0) { G.assessedLoss -= rec.pbt; rec.tax = 0; rec.lossUsed = 0; }
+  else { rec.lossUsed = Math.min(G.assessedLoss, Math.max(1e6, 0.8 * rec.pbt)); G.assessedLoss -= rec.lossUsed; rec.tax = 0.27 * (rec.pbt - rec.lossUsed); }
+  rec.lossCF = G.assessedLoss;
+  if (!warm) G.assets -= rec.tax;
+  rec.profit = rec.pbt - rec.tax;
   G.history.push(rec);
   const tot = c.nbAll.reduce((s, v) => s + v, 0) || 1;
   G.shareHist.push(c.nbAll.map((v) => v / tot));
@@ -1281,7 +1289,9 @@ function reportHTML(r) {
     <div class="card"><h3>Revenue account</h3><table class="fin">
       ${row("Premiums", r.premiums)}${row("Investment income", r.interest)}${row("Death claims", -r.claims)}${row("Commission", -r.commission)}
       ${row("Expenses (initial, renewal, claim, marketing)", -r.expenses)}${row("Fixed overhead", -r.overhead)}${row("Increase in reserves", -r.dV)}${r.lossRec ? row("Loss recognition (deficiency reserve)", -r.lossRec) : ""}
-      ${row("Profit for the year", r.profit, "tot")}</table></div>
+      ${r.pbt != null ? row("Profit before tax", r.pbt) + row(`Tax at 27%${r.lossUsed ? ` (after using ${fmtR(r.lossUsed)} of past losses)` : ""}`, -r.tax) : ""}
+      ${row("Profit for the year", r.profit, "tot")}</table>
+      ${r.lossCF ? `<p class="note">Assessed loss carried forward: ${fmtR(r.lossCF)}. Early losses from new business strain shield future profits from tax, but only up to 80% of each year's profit (or R1m if more).</p>` : ""}</div>
     <div class="card"><h3>Balance sheet (end of year)</h3><table class="fin">
       ${row("Assets", r.assets)}${row("Net premium reserves", -(r.reserves - (r.defRes || 0)))}${r.defRes ? row("Deficiency reserve (loss recognition)", -r.defRes) : ""}${row("Capital requirement (SCR proxy, 1-in-200)", -r.scr)}
       ${r.scrP ? `<tr><td class="sub">mortality volatility ${fmtR(r.scrP.mort)} · catastrophe ${fmtR(r.scrP.cat)} · mass lapse ${fmtR(r.scrP.lapse)} · expenses ${fmtR(r.scrP.exp)}</td><td></td></tr>` : ""}
