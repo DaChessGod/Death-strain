@@ -26,7 +26,7 @@ from deathstrain.population import (
 
 REPO = Path(__file__).resolve().parent.parent
 TRAITS_DIR = REPO / "data" / "traits"
-AGE_SEX_FILE = REPO / "data" / "population" / "gauteng_age_sex_placeholder.csv"
+AGE_SEX_FILE = REPO / "data" / "population" / "gauteng_age_sex_2026.csv"
 
 AGE_BANDS = ("18-24", "25-34", "35-44", "45-54", "55-64", "65-74", "75+")
 SEXES = ("male", "female")  # index = People.sex code

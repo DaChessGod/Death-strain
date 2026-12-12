@@ -17,7 +17,7 @@ Death Strain is built by Devon with help from Claude (Anthropic). This file reco
 | `scripts/build_site.py`, `scripts/bench_native.py` | Claude | Build and benchmark helpers. |
 | `.github/workflows/` | Claude | GitHub Pages deployment. |
 | `data/traits/`, `scripts/build_traits.py` | Claude | Gauteng adult trait tables (education, income, occupation, smoking, BMI, conditions, HIV, dependants, home loans) researched from public sources; methods, checks and assumed cells in `data/traits/traits-sources.md`. |
-| `data/population/gauteng_age_sex_placeholder.csv` | Claude | Assumed placeholder age/sex shares until the Stats SA P0302 CSV lands. |
+| `data/population/gauteng_age_sex_2026.csv`, `scripts/build_age_sex_shares.py` | Claude | Gauteng 18+ age/sex counts and shares typed from Stats SA P0302 (2026) Table 10(a); only the 18–19 group is derived (2/5 of the published 15–19). |
 | `loaders/` | Claude | CSV-to-numpy loaders kept outside `engine/`. |
 
 `web/mockup/` is a clickable gameplay mockup that Devon asked for on 11 Dec 2026 to see what he is aiming for. Every number in it is fake (toy curves and seeded random jitter); it contains no actuarial maths and no engine logic, and the real game will not reuse its simulation code.

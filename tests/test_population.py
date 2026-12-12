@@ -344,8 +344,9 @@ def test_500k_lives_draw_in_under_two_seconds(pa):
 
 
 def test_entrants_per_year_from_the_first_group(pa):
-    # 18-25 holds 13.5% of adults, spread over 7 ages
-    assert entrants_per_year(pa, 500_000) == pytest.approx(500_000 * 0.135 / 7)
+    # the 18-19 group (2/5 of Stats SA's 15-19, both sexes) holds 4.0605% of adults, over 2 ages
+    first = (246762 + 242937) / 12_060_082
+    assert entrants_per_year(pa, 500_000) == pytest.approx(500_000 * first / 2, rel=1e-4)
 
 
 @pytest.mark.parametrize("dt", [0.25, 1.0])
