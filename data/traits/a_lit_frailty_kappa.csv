@@ -1,0 +1,6 @@
+parameter,definition,p,p_low,p_high,source_id,tag,note
+frailty_sigma2,"gamma frailty variance, all-cause adult mortality",0.15,0.09,0.29,S12;S13;S20,data,"MSV 1986 US Medicare 65+: 0.21 M/0.29 F (Gompertz), 0.09/0.14 (Weibull); Swedish females 0.10-0.14 (Missov 2013 via S13). In-game frailty is a residual AFTER observed traits, so use the low end (0.1)"
+kappa_within_type,"correlation(hidden mortality risk, buying cover) within preference type",0.15,0.0,0.33,S17,data,"Wu & Gan 2013 HRS bivariate probit: error correlation 0.11 (86% high-preference type), 0.33 (low type); pooled -0.03"
+kappa_pooled,pooled correlation coverage vs mortality (raw positive-correlation test),0.0,-0.05,0.05,S15;S17;S18,data,Cawley-Philipson 1999 & Cutler et al 2008: none/negative (advantageous selection); Wu-Gan pooled -0.034 (se 0.018)
+purchase_uplift_if_die,relative purchase probability of those who die within 12y vs survivors,1.19,1.05,1.35,S16,data,"He 2009 (HRS potential new buyers, after risk class): +19%"
+private_info_rejectees,"Hendren minimum average private information, rejectee conditions",0.059,0.043,0.075,S14,data,nonrejectees 0.025 (n.s.) -> anti-selection mostly lives in people insurers would decline

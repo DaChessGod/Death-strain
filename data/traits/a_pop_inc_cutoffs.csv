@@ -1,0 +1,7 @@
+income_band,rand_per_month_2025,share_of_adults,note
+1,"<R1,000 (none or grant only)",0.47,personal income incl. grants; simulated share of Gauteng adults 18+
+2,"R1,000-4,999",0.23,personal income incl. grants; simulated share of Gauteng adults 18+
+3,"R5,000-11,999",0.14,personal income incl. grants; simulated share of Gauteng adults 18+
+4,"R12,000-29,999",0.099,personal income incl. grants; simulated share of Gauteng adults 18+
+5,"R30,000+",0.063,personal income incl. grants; simulated share of Gauteng adults 18+
+zero_income,R0,0.24,inside band 1

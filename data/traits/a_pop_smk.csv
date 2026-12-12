@@ -1,0 +1,11 @@
+sex,income_band,category,p,p_low,p_high,source_id,tag,note
+male,1,smoker,0.43,0.34,0.52,S05;S03,adjusted,GATS 2021 sex marginal x SADHS Gauteng/national ratio; income gradient = SADHS WEALTH quintiles mapped onto rand bands (proxy)
+male,2,smoker,0.4,0.32,0.48,S05;S03,adjusted,GATS 2021 sex marginal x SADHS Gauteng/national ratio; income gradient = SADHS WEALTH quintiles mapped onto rand bands (proxy)
+male,3,smoker,0.42,0.33,0.5,S05;S03,adjusted,GATS 2021 sex marginal x SADHS Gauteng/national ratio; income gradient = SADHS WEALTH quintiles mapped onto rand bands (proxy)
+male,4,smoker,0.39,0.32,0.47,S05;S03,adjusted,GATS 2021 sex marginal x SADHS Gauteng/national ratio; income gradient = SADHS WEALTH quintiles mapped onto rand bands (proxy)
+male,5,smoker,0.39,0.32,0.47,S05;S03,adjusted,GATS 2021 sex marginal x SADHS Gauteng/national ratio; income gradient = SADHS WEALTH quintiles mapped onto rand bands (proxy)
+female,1,smoker,0.061,0.049,0.073,S05;S03,adjusted,GATS 2021 sex marginal x SADHS Gauteng/national ratio; income gradient = SADHS WEALTH quintiles mapped onto rand bands (proxy)
+female,2,smoker,0.11,0.085,0.13,S05;S03,adjusted,GATS 2021 sex marginal x SADHS Gauteng/national ratio; income gradient = SADHS WEALTH quintiles mapped onto rand bands (proxy)
+female,3,smoker,0.15,0.12,0.17,S05;S03,adjusted,GATS 2021 sex marginal x SADHS Gauteng/national ratio; income gradient = SADHS WEALTH quintiles mapped onto rand bands (proxy)
+female,4,smoker,0.15,0.12,0.18,S05;S03,adjusted,GATS 2021 sex marginal x SADHS Gauteng/national ratio; income gradient = SADHS WEALTH quintiles mapped onto rand bands (proxy)
+female,5,smoker,0.15,0.12,0.18,S05;S03,adjusted,GATS 2021 sex marginal x SADHS Gauteng/national ratio; income gradient = SADHS WEALTH quintiles mapped onto rand bands (proxy)
