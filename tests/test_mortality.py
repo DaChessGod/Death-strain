@@ -68,3 +68,36 @@ def test_normalised_multiplier_averages_one_in_every_cell():
             cell = (band == b) & (pop.sex == s)
             if cell.any():
                 assert m[cell].mean() == pytest.approx(1.0)
+
+
+# --- part 3: province multiplier ------------------------------------------------
+
+from deathstrain.mortality import calibrate_province, scaled_table
+from deathstrain.tables import e_complete
+from loaders.mortality import load_gauteng_e0, load_wpp_table
+
+
+def test_multiplier_one_gives_the_table_back():
+    t = load_wpp_table("male")
+    assert np.allclose(scaled_table(t, 1.0).qx_table, t.qx_table, rtol=0, atol=1e-15)
+
+
+def test_children_are_not_scaled():
+    t = load_wpp_table("female")
+    s = scaled_table(t, 1.3)
+    assert np.array_equal(s.qx_table[:18], t.qx_table[:18])
+    assert np.all(s.qx_table[18:100] > t.qx_table[18:100])
+
+
+@pytest.mark.parametrize("sex", ["male", "female"])
+def test_calibration_hits_the_gauteng_e0(sex):
+    t = load_wpp_table(sex)
+    target = load_gauteng_e0()[sex]
+    m = calibrate_province(t, target)
+    assert e_complete(scaled_table(t, m), "cfm")[0] == pytest.approx(target, abs=1e-6)
+    assert 0.5 < m < 1.0  # Gauteng lives longer than South Africa overall
+
+
+def test_calibration_refuses_an_unreachable_target():
+    with pytest.raises(ValueError):
+        calibrate_province(load_wpp_table("male"), 90.0)

@@ -6,7 +6,7 @@ thread. Logged in docs/AUTHORSHIP.md.
 Plan, built in pieces:
   1. MortalityAssumptions: the multiplier values, each with an A- ID   (done, PR 30)
   2. combined trait multiplier, normalised to average 1 by age band and sex   (done)
-  3. province multiplier M_prov (ages 18+ only), bisected so e0 hits the Gauteng target
+  3. province multiplier M_prov (ages 18+ only), bisected so e0 hits the Gauteng target   (done)
   4. draw_deaths: q_i = 1 - (1 - q_base)^M_i, with q_base from tables.hqu
 """
 
@@ -24,6 +24,7 @@ from deathstrain.population import (
     trait_age_band,
 )
 from deathstrain.state import CONDITION_FLAGS, People, assumption
+from deathstrain.tables import LifeTable, e_complete
 
 # Every value below is an ASSUMPTION chosen by Devon (12 Dec 2026), not data.
 # Tuples are indexed like the People codes minus 1 (income_band 1 is index 0).
@@ -152,3 +153,58 @@ def trait_multiplier(
     """raw_multiplier divided by its start-of-game cell average (see normalisation)."""
     band = trait_age_band(people.age(t))
     return raw_multiplier(people, t, ma) / norm[band, people.sex.astype(int)]
+
+
+# ---------------------------------------------------------------------------
+# Part 3: the province multiplier
+# Claude-assisted (12 Dec 2026): written to Devon's design in the "Build mortality.py" thread.
+# ---------------------------------------------------------------------------
+
+
+def scaled_table(table: LifeTable, multiplier: float, from_age: int = 18) -> LifeTable:
+    """The table with q = 1 - (1 - q)^multiplier from from_age on; younger ages unchanged.
+
+    Same rule as the individual death probability, so multiplier 1 gives the table back.
+    """
+    if not multiplier > 0:
+        raise ValueError(f"multiplier must be above 0, got {multiplier!r}")
+    q = table.qx_table.copy()
+    adult = table.ages >= from_age
+    q[adult] = 1 - (1 - q[adult]) ** multiplier  # q = 1 stays 1
+    return LifeTable(qx_table=q, ages=table.ages, name=f"{table.name} x{multiplier:.4f} from {from_age}")
+
+
+def calibrate_province(
+    table: LifeTable,
+    target_e0: float,
+    from_age: int = 18,
+    method: str = "cfm",
+    low: float = 0.5,
+    high: float = 2.0,
+) -> float:
+    """The multiplier M_prov on adult mortality that makes e0 of the scaled table equal target_e0.
+
+    e0 falls as the multiplier rises, so a root inside [low, high] is found by bisection.
+    Below from_age the table is left as it is (children are never simulated), so only
+    adult mortality absorbs the gap to the target.
+    """
+    if table.ages[0] != 0:
+        raise ValueError(f"{table.name}: calibration needs a table that starts at age 0")
+
+    def e0(m: float) -> float:
+        return float(e_complete(scaled_table(table, m, from_age), method)[0])
+
+    if not (e0(high) <= target_e0 <= e0(low)):
+        raise ValueError(
+            f"target e0 {target_e0} is outside what multipliers from {low} to {high} give "
+            f"({e0(high):.2f} to {e0(low):.2f})"
+        )
+    for _ in range(100):
+        mid = (low + high) / 2
+        if e0(mid) > target_e0:
+            low = mid  # still too long-lived: raise the multiplier
+        else:
+            high = mid
+        if high - low < 1e-10:
+            break
+    return (low + high) / 2
