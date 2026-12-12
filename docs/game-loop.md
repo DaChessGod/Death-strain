@@ -62,18 +62,21 @@ Think of it as nested dataclasses. Per-life data are numpy arrays of the same le
 | `sex` | `uint8` | no | 0 = M, 1 = F |
 | `income_band` | `uint8` | no | 1 to 5 |
 | `smoker` | `bool` | no | Observable, but not a rating factor in the demo |
-| `frailty` | `float32` | **yes** | $Z_i$, fixed for life |
+| `dependants` | `uint8` | no | Number of people relying on their income; drives demand (Devon, 12 Dec 2026) |
+| `home_loan` | `bool` | no | Has a bond; drives bond cover (decreasing term) demand |
+| `bmi_band` | `uint8` | underwriting | 1 underweight, 2 normal, 3 overweight, 4 obese, 5 severely obese |
+| `conditions` | `uint8` | underwriting | Bit flags: diabetes 1, hypertension 2, heart disease 4, cancer history 8 (bits 16–128 free) |
+| `hiv` | `bool` | underwriting | |
+| `occupation_class` | `uint8` | underwriting | 1 (office) to 4 (hazardous) |
+| `education` | `uint8` | underwriting | 1 none/primary, 2 some secondary, 3 matric, 4 diploma/degree |
+| `frailty` | `float32` | **yes** | $Z_i$, fixed for life. Plan: $\ln Z_i = \sum_k eta_k \cdot 	ext{trait}_{ik} + 	ext{hidden residual}$, so underwriting reveals part of the risk |
+| `propensity` | `float32` | **yes** | $\eta_i$, personal appetite for insurance in the mixed-logit demand model, fixed for life |
 | `alive` | `bool` | no | Dead people stay in the arrays (so dot-grid indices never move) |
-| `insurer` | `int8` | no | −1 = no cover, else insurer index |
-| `channel` | `uint8` | no | 0 = none, 1 = broker, 2 = direct |
-| `start_year` | `int16` | no | Year the policy was bought; duration $d = t - \text{start\_year}$ |
-| `entry_age` | `uint8` | no | Age at purchase |
-| `term` | `uint8` | no | $n$ |
-| `sum_insured` | `float32` | no | $S_i$ |
-| `gross_premium` | `float32` | no | $G_i$, the price actually charged, locked at purchase |
-| `q_true` | `float32` | **yes** | Recomputed each step, kept for the debug report |
+| `policy_id` | `int32` | no | −1 = no cover, else the row of the person's current policy in `Policies` |
 
-Memory check: about 25 bytes per life stored, well inside the 100 B/life budget the benchmark confirmed.
+"Underwriting" columns are known to an insurer only for people it underwrites (`UNDERWRITING_COLUMNS` in `state.py`); hidden columns are never shown or exported (`HIDDEN_COLUMNS`). Coded columns use 0 for "not set yet". `q_true` is not stored on `People`: it is recomputed each step and kept in the debug report.
+
+Memory check: 27 bytes per life (built 12 Dec 2026 in `state.py`, tested), well inside the 100 B/life budget the benchmark confirmed.
 
 **Growth:** each year about $N \cdot \pi_{18}$ new 18-year-olds are appended. Over 20 years that's roughly +30–40% rows. Uninsured people over 65 are simply ignored by the market (masked out), not deleted.
 
