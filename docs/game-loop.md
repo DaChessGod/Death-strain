@@ -72,7 +72,7 @@ Think of it as nested dataclasses. Per-life data are numpy arrays of the same le
 | `frailty` | `float32` | **yes** | $Z_i$, fixed for life. Plan: $\ln Z_i = \sum_k \beta_k \cdot \text{trait}_{ik} + \text{hidden residual}$, so underwriting reveals part of the risk |
 | `propensity` | `float32` | **yes** | $\eta_i$, personal appetite for insurance in the mixed-logit demand model, fixed for life |
 | `alive` | `bool` | no | Dead people stay in the arrays (so dot-grid indices never move) |
-| `policy_id` | `int32` | no | −1 = no cover, else the row of the person's current policy in `Policies` |
+| `policy_id` | `int32` | no | **To change (12 Dec):** a person can hold several policies at once, so `Policies.person` is the source of truth and this column goes (or becomes a derived count of in-force policies) |
 
 "Underwriting" columns are known to an insurer only for people it underwrites (`UNDERWRITING_COLUMNS` in `state.py`); hidden columns are never shown or exported (`HIDDEN_COLUMNS`). Coded columns use 0 for "not set yet". `q_true` is not stored on `People`: it is recomputed each step and kept in the debug report.
 
@@ -209,7 +209,7 @@ The engine takes a time step `dt` in `GameConfig`: 1 (yearly) or ¼ (quarterly, 
 
 | Piece | Yearly | Quarterly ($h = \tfrac14$) |
 |---|---|---|
-| Death probability per step (birthday inside the step: split the step at the birthday and add the two force pieces, $\mu_x\,h_1 + \mu_{x+1}\,h_2$, vectorised) | ${}_1q_x$ | ${}_hq_{x+u}$ from the annual table with a fractional-age assumption: UDD ${}_hq_{x+u} = \frac{h\,q_x}{1 - u\,q_x}$ or constant force ${}_hq_{x+u} = 1 - (1-q_x)^h$ **[assumption: pick one]**. The hidden truth already uses constant force |
+| Death probability per step (a birthday inside the step is handled by `tables.hqu`, which splits there; per-life multipliers via $1-(1-q)^{M}$) | ${}_1q_x$ | ${}_hq_{x+u}$ from the annual table with a fractional-age assumption: UDD ${}_hq_{x+u} = \frac{h\,q_x}{1 - u\,q_x}$ or constant force ${}_hq_{x+u} = 1 - (1-q_x)^h$ **[assumption: pick one]**. The hidden truth already uses constant force |
 | Premiums | annual in advance, $\ddot a_{x:\overline{n}\vert}$ | quarterly in advance, $\ddot a^{(4)}_{x:\overline{n}\vert}$ |
 | Reserves | integer durations | every quarter; recursion $({}_tV + P/4)(1+i)^{1/4} = {}_{1/4}q\,S + {}_{1/4}p\;{}_{t+1/4}V$ |
 | Lapses, shopping, interest | annual rates | $1-(1-w)^{h}$, $1-(1-s)^h$, $(1+i)^h$ |

@@ -137,9 +137,20 @@ def write_csv(path: Path, header: list[str], rows, fmts: list[str]) -> None:
                         for v, fmt in zip(r, fmts)])
 
 
+# Values the SOA copy lacks, typed from the printed CM1 *Formulae and Tables*
+# (AM92 ultimate pages) by Devon on 12 Dec 2026. The SOA XTbML for table 2360
+# starts the ultimate column at 19; F&T extends it back to 17 (radix l_17 = 10,000).
+# Check: with these two values, 10,000 x prod(1 - q_17..q_19) gives l_20 = 9982.2006,
+# exactly as printed.
+FT_EXTRA_ULTIMATE = {"am92": {17: 0.000600, 18: 0.000594}}
+
+
 def build_soa() -> None:
     for name, (tid, layout) in SOA_TABLES.items():
         select, ult = parse_xtbml(RAW / "soa" / f"{tid}.xml")
+        for age, q_extra in FT_EXTRA_ULTIMATE.get(name, {}).items():
+            assert age not in ult, f"{name}: F&T extra age {age} already in the SOA data"
+            ult[age] = q_extra
         ages = sorted(ult)
         assert ages == list(range(ages[0], ages[-1] + 1)), f"{name}: gap in ultimate ages"
         q = np.array([ult[a] for a in ages])
@@ -209,8 +220,8 @@ def check() -> None:
     q = ult[:, 1]
     i = 0.04
     d = i / (1 + i)
-    # l_x ultimate, radix 10,000 at 17 (F&T extends the ultimate table back to 17
-    # using the select rates' graduation; we start at 19 so compare ratios).
+    # l_x ultimate, radix 10,000 at 17 (ages 17-18 added from F&T, see
+    # FT_EXTRA_ULTIMATE), so l_x can be compared directly.
     l = np.concatenate([[1.0], np.cumprod(1 - q)])
     lx = lambda x: l[x - a0]
     print("AM92 ultimate checks at 4% (F&T value in brackets):")

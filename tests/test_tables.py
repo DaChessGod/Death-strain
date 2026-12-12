@@ -59,9 +59,10 @@ def needs(func_name):
 # ---------------------------------------------------------------------------
 
 def test_am92_loads_with_expected_age_range(am92):
-    assert am92.starting_age == 19
+    # Ages 17-18 were added from Formulae and Tables on 12 Dec 2026 (the SOA copy starts at 19).
+    assert am92.starting_age == 17
     assert am92.last_age == 120
-    assert am92.number_of_ages == 102
+    assert am92.number_of_ages == 104
 
 
 def test_closed_table_is_left_as_published(am92):
@@ -173,7 +174,7 @@ def test_qx_accepts_whole_number_floats(am92):
     assert am92.qx(40.0) == am92.qx(40)
 
 
-@pytest.mark.parametrize("bad_age", [18, 121, [40, 200]], ids=["below", "above", "one bad in array"])
+@pytest.mark.parametrize("bad_age", [16, 121, [40, 200]], ids=["below", "above", "one bad in array"])
 def test_qx_rejects_ages_outside_the_table(am92, bad_age):
     with pytest.raises(ValueError):
         am92.qx(bad_age)
@@ -582,8 +583,8 @@ def test_e_complete_falls_with_age_on_am92(am92):
 @needs("e_complete")
 @needs("kpx")
 def test_e_complete_udd_is_exactly_curtate_plus_a_half(am92):
-    x = np.arange(19, 121)
-    curtate = tables.kpx(am92, x, am92.last_age - 19 + 1)[:, 1:].sum(axis=1)
+    x = np.arange(am92.starting_age, am92.last_age + 1)
+    curtate = tables.kpx(am92, x, am92.last_age - am92.starting_age + 1)[:, 1:].sum(axis=1)
     np.testing.assert_allclose(tables.e_complete(am92, "udd"), curtate + 0.5, rtol=1e-12)
 
 
@@ -660,6 +661,14 @@ def test_ft_kpx_matches_l_ratio(am92, x, y):
     l_x, l_y = _ft(FT_AM92_L, x, y)
     # l_x is printed to about 8 significant figures, so the ratio is good to ~1e-7
     assert tables.kpx(am92, x, y - x)[-1] == pytest.approx(l_y / l_x, rel=1e-6)
+
+
+@pytest.mark.parametrize("y", sorted(FT_AM92_L))
+def test_ft_l_from_radix_at_17(am92, y):
+    # F&T's radix is l_17 = 10,000. q_17 and q_18 were typed from F&T (the SOA copy
+    # starts at 19), so this checks those two values as well as kpx.
+    (l_y,) = _ft(FT_AM92_L, y)
+    assert 10_000 * tables.kpx(am92, 17, y - 17)[-1] == pytest.approx(l_y, abs=5e-4)
 
 
 @pytest.mark.parametrize("x", sorted(FT_AM92_E_CURTATE))
