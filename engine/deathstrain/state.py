@@ -234,6 +234,47 @@ class People:
             setattr(self, name, joined)
         self.check()
 
+    def validate_values(self, t: float) -> None:
+        """Raise if any set-up person has an impossible value at time t.
+
+        For tests and debug mode, not every turn. A row counts as set up once
+        its birth_time is filled in; blank rows from empty() are skipped, but
+        must not be alive. The error lists every failed rule, with how many
+        people broke it and the first index.
+        """
+        ready = ~np.isnan(self.birth_time)
+        known_bits = sum(CONDITION_FLAGS.values())
+        age = self.age(t)
+
+        # rule name -> True for each person who BREAKS the rule
+        broken = {
+            "sex must be 0 or 1": self.sex > 1,
+            "income_band must be 1 to 5": (self.income_band < 1) | (self.income_band > 5),
+            "bmi_band must be 1 to 5": (self.bmi_band < 1) | (self.bmi_band > 5),
+            "occupation_class must be 1 to 4": (self.occupation_class < 1)
+            | (self.occupation_class > 4),
+            "education must be 1 to 4": (self.education < 1) | (self.education > 4),
+            "conditions has unknown bits": (self.conditions & ~np.uint8(known_bits)) != 0,
+            "frailty must be finite and > 0": ~np.isfinite(self.frailty) | (self.frailty <= 0),
+            "propensity must be finite": ~np.isfinite(self.propensity),
+            "birth_time must be finite": ~np.isfinite(self.birth_time),
+            "age must be at least 18": age < 18,
+            "policy_id must be -1 or more": self.policy_id < -1,
+        }
+        problems = []
+        for rule, bad in broken.items():
+            bad = bad & ready
+            if bad.any():
+                problems.append(f"{rule}: {int(bad.sum())} people (first at index {int(np.argmax(bad))})")
+        blank_alive = ~ready & self.alive
+        if blank_alive.any():
+            problems.append(
+                f"blank rows (no birth_time) must not be alive: {int(blank_alive.sum())} people "
+                f"(first at index {int(np.argmax(blank_alive))})"
+            )
+        if problems:
+            raise ValueError("People has invalid values:\n  " + "\n  ".join(problems))
+
     def person(self, i: int) -> "Person":
         """Snapshot of person i, for debugging, tests and the UI (not the engine)."""
         n = len(self)

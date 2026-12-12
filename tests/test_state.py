@@ -244,6 +244,90 @@ def test_dataclass_fields_match_dtype_list():
     assert list(EMPTY_VALUES) == list(PEOPLE_DTYPES)
 
 
+
+# --- validate_values ---------------------------------------------------------
+
+
+def valid_people(n=3):
+    """n set-up people with valid values everywhere, aged 30 at t = 0."""
+    p = People.empty(n)
+    p.birth_time[:] = -30.0
+    p.income_band[:] = 3
+    p.bmi_band[:] = 2
+    p.occupation_class[:] = 1
+    p.education[:] = 3
+    p.alive[:] = True
+    return p
+
+
+def test_valid_people_pass():
+    valid_people().validate_values(t=0)
+
+
+def test_blank_rows_are_skipped():
+    p = valid_people(2)
+    p.append(People.empty(3))  # blank: band 0, NaN birth_time, not alive
+    p.validate_values(t=0)
+
+
+@pytest.mark.parametrize(
+    "column, value, rule",
+    [
+        ("sex", 2, "sex"),
+        ("income_band", 7, "income_band"),
+        ("income_band", 0, "income_band"),
+        ("bmi_band", 6, "bmi_band"),
+        ("occupation_class", 5, "occupation_class"),
+        ("education", 0, "education"),
+        ("conditions", 16, "conditions"),
+        ("frailty", -0.3, "frailty"),
+        ("frailty", 0.0, "frailty"),
+        ("frailty", np.inf, "frailty"),
+        ("propensity", np.nan, "propensity"),
+        ("policy_id", -2, "policy_id"),
+    ],
+)
+def test_each_bad_value_is_caught(column, value, rule):
+    p = valid_people()
+    getattr(p, column)[1] = value
+    with pytest.raises(ValueError, match=rule) as err:
+        p.validate_values(t=0)
+    assert "1 people (first at index 1)" in str(err.value)
+
+
+def test_under_18_is_caught_at_time_t():
+    p = valid_people()
+    p.birth_time[2] = -17.5  # 17.5 at t = 0, 18.5 at t = 1
+    with pytest.raises(ValueError, match="age"):
+        p.validate_values(t=0)
+    p.validate_values(t=1)
+
+
+def test_known_condition_bits_are_fine():
+    p = valid_people()
+    p.conditions[:] = sum(CONDITION_FLAGS.values())
+    p.validate_values(t=0)
+
+
+def test_alive_blank_row_is_caught():
+    p = valid_people(2)
+    p.append(People.empty(1))
+    p.alive[2] = True
+    with pytest.raises(ValueError, match="blank rows"):
+        p.validate_values(t=0)
+
+
+def test_all_problems_reported_together():
+    p = valid_people()
+    p.sex[0] = 3
+    p.income_band[:] = 9
+    with pytest.raises(ValueError) as err:
+        p.validate_values(t=0)
+    msg = str(err.value)
+    assert "sex must be 0 or 1: 1 people (first at index 0)" in msg
+    assert "income_band must be 1 to 5: 3 people (first at index 0)" in msg
+
+
 # --- Part 4: Person snapshot -------------------------------------------------
 
 
