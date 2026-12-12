@@ -18,6 +18,8 @@ from deathstrain.population import (
     TraitTables,
     draw_category,
     draw_population,
+    entrants_per_year,
+    new_entrants,
     trait_age_band,
 )
 from deathstrain.state import CONDITION_FLAGS, PEOPLE_DTYPES, assumptions, rng_for
@@ -336,3 +338,101 @@ def test_500k_lives_draw_in_under_two_seconds(pa):
     start = time.perf_counter()
     draw_population(500_000, pa, rng_for(1, 0, "population"))
     assert time.perf_counter() - start < 2.0
+
+
+# --- new 18-year-olds --------------------------------------------------------
+
+
+def test_entrants_per_year_from_the_first_group(pa):
+    # 18-25 holds 13.5% of adults, spread over 7 ages
+    assert entrants_per_year(pa, 500_000) == pytest.approx(500_000 * 0.135 / 7)
+
+
+@pytest.mark.parametrize("dt", [0.25, 1.0])
+def test_entrant_ages_uniform_just_over_18_at_t_plus_dt(pa, dt):
+    t = 3.0
+    e = new_entrants(t, dt, 500_000, pa, rng_for(5, 1, "population"))
+    e.validate_values(t + dt)
+    age = e.age(t + dt)
+    assert age.min() >= 18 and age.max() < 18 + dt + 1e-5
+    assert abs(age.mean() - (18 + dt / 2)) < Z * dt / np.sqrt(12) / np.sqrt(len(e))
+    assert e.alive.all() and (e.policy_id == -1).all()
+
+
+def test_entrants_are_not_adults_yet_at_the_start_of_the_step(pa):
+    # at time t they are 18 - dt to 18 years old, so they appear only at t + dt
+    e = new_entrants(2.0, 0.25, 500_000, pa, rng_for(5, 1, "population"))
+    age_before = e.age(2.0)
+    assert age_before.max() <= 18 and age_before.min() >= 17.75 - 1e-5
+
+
+@pytest.mark.parametrize("dt", [0.25, 1.0])
+def test_entrant_counts_are_poisson_around_the_rate(pa, dt):
+    mean = entrants_per_year(pa, 500_000) * dt
+    counts = np.array([len(new_entrants(0.0, dt, 500_000, pa, rng_for(9, k, "population"))) for k in range(60)])
+    # mean of 60 Poisson draws has standard error sqrt(mean / 60)
+    assert abs(counts.mean() - mean) < Z * np.sqrt(mean / 60)
+    # variance of a Poisson equals its mean; allow wide sampling error
+    assert 0.4 * mean < counts.var(ddof=1) < 2.0 * mean
+    assert counts.min() != counts.max()  # not a fixed number each turn
+
+
+def test_entrants_zero_population_gives_none(pa):
+    assert len(new_entrants(0.0, 0.25, 0, pa, rng_for(1, 1, "population"))) == 0
+
+
+def test_entrant_traits_use_the_18_to_24_rows(pa):
+    e = new_entrants(0.0, 1.0, 5_000_000, pa, rng_for(11, 1, "population"))
+    n = len(e)
+    # sex split from the first age group
+    assert_share(int(e.sex.sum()), n, pa.age_sex.share[0, 1] / pa.age_sex.share[0].sum(), "female")
+    # education | 18-24 band, by sex
+    for s in (0, 1):
+        m = e.sex == s
+        for j in range(4):
+            assert_share(int((e.education[m] == j + 1).sum()), int(m.sum()), pa.traits.education[0, s, j], f"edu {s} {j}")
+    # smoker | sex, income
+    for s in (0, 1):
+        for i in range(5):
+            m = (e.sex == s) & (e.income_band == i + 1)
+            assert_share(int(e.smoker[m].sum()), int(m.sum()), pa.traits.smoker[s, i], f"smoker {s} {i}")
+
+
+def test_entrants_frailty_and_propensity_like_everyone_else(pa):
+    e = new_entrants(0.0, 1.0, 5_000_000, pa, rng_for(12, 1, "population"))
+    z = e.frailty.astype(np.float64)
+    assert abs(z.mean() - 1) < Z * np.sqrt(pa.frailty_variance / len(e))
+    assert abs(np.corrcoef(z, e.propensity)[0, 1] - pa.propensity_kappa) < 0.02
+
+
+def test_entrants_same_seed_same_people_and_other_steps_differ(pa):
+    a = new_entrants(0.0, 0.25, 500_000, pa, rng_for(3, 4, "population"))
+    b = new_entrants(0.0, 0.25, 500_000, pa, rng_for(3, 4, "population"))
+    c = new_entrants(0.25, 0.25, 500_000, pa, rng_for(3, 5, "population"))
+    assert _same(a, b)
+    assert not (len(a) == len(c) and np.array_equal(a.frailty, c.frailty))
+
+
+def test_entrants_append_keeps_existing_people_in_place(pa):
+    pop = draw_population(1_000, pa, rng_for(1, 0, "population"))
+    before = pop.birth_time.copy()
+    e = new_entrants(0.0, 0.25, 500_000, pa, rng_for(1, 1, "population"))
+    pop.append(e)
+    assert np.array_equal(pop.birth_time[:1_000], before)
+    assert len(pop) == 1_000 + len(e)
+    pop.validate_values(0.25)
+
+
+@pytest.mark.parametrize("dt", [0, -0.25, float("nan")])
+def test_entrants_reject_bad_dt(pa, dt):
+    with pytest.raises(ValueError, match="dt"):
+        new_entrants(0.0, dt, 1_000, pa, rng_for(1, 1, "population"))
+
+
+def test_everyone_stays_at_least_18_even_late_in_the_game(pa):
+    # float32 rounding is coarsest at large t; nobody may read as 17.99999
+    t = 39.75
+    e = new_entrants(t, 0.25, 5_000_000, pa, rng_for(21, 160, "population"))
+    assert e.age(t + 0.25).min() >= 18
+    old = draw_population(500_000, pa, rng_for(22, 0, "population"), t=t)
+    assert old.age(t).min() >= 18

@@ -56,12 +56,12 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Give `A-` IDs to the table-closing assumptions (`close_table` reference AM92, last 20 ages) when the config grows
 
 **`population.py`**
-- [ ] D · Draw $N$ lives aged 18+ by Gauteng age/sex shares, uniform continuous age within group; top group spread over 80–100 (spec §2, changed 11 Dec for whole life, funeral, annuities)
-- [ ] D · Traits in dependency order: education → income → occupation; smoker, BMI, conditions, HIV, dependants, home loan; all prevalences in a `PopulationAssumptions` dataclass with A- IDs (placeholders labelled)
-- [ ] D · Propensity $\eta = \kappa\,\text{std}(\ln Z) + \sqrt{1-\kappa^2}\,\varepsilon$ (self-knowledge drives anti-selection)
-- [ ] D · Gamma frailty, mean 1, variance $\sigma^2$ (and $\sigma^2 = 0$ means everyone is exactly 1)
-- [ ] D · `new_entrants`: each step about $N\pi_{18}\,dt$ people aged uniformly in $[18, 18+dt)$; no ageing code needed (age $= t -$ birth time)
-- [ ] D · Tests: shares match inputs within sampling error; frailty mean ≈ 1, variance ≈ $\sigma^2$; same seed → same people; dtypes as planned
+- [x] D · Draw $N$ lives aged 18+ by Gauteng age/sex shares, uniform continuous age within group; top group spread over 80–100 (spec §2, changed 11 Dec for whole life, funeral, annuities). Done in PR 26; shares are placeholders until Stats SA P0302 lands
+- [x] D · Traits in dependency order: education → income → occupation; smoker, BMI, conditions, HIV, dependants, home loan; all prevalences in a `PopulationAssumptions` dataclass with A- IDs (placeholders labelled)
+- [x] D · Propensity $\eta = \kappa\,\text{std}(\ln Z) + \sqrt{1-\kappa^2}\,\varepsilon$ (self-knowledge drives anti-selection)
+- [x] D · Gamma frailty, mean 1, variance $\sigma^2$ (and $\sigma^2 = 0$ means everyone is exactly 1)
+- [x] D · `new_entrants`: each step about $N\pi_{18}\,dt$ people aged uniformly in $[18, 18+dt)$; no ageing code needed (age $= t -$ birth time). Devon 12 Dec: flat entrants all game (growth parked for v1.1), Poisson count; entrants are valid at $t+dt$ (`new_entrants(t, dt, n_start, pa, rng)`); only deaths and 18th birthdays change the population size
+- [x] D · Tests: shares match inputs within sampling error; frailty mean ≈ 1, variance ≈ $\sigma^2$; same seed → same people; dtypes as planned
 
 **Friday demo:** survival and fractional-age tests green; a synthetic Gauteng population you can histogram. Update the roadmap's current-phase line.
 
