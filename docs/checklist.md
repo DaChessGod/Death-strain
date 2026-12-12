@@ -178,7 +178,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Surrender values for endowment (and later whole life): $\max(0, (1-\pi)\,{}_tV)$, penalty $\pi$ an assumption; in cash flows and EPVs; test: $\pi = 1$ gives no surrender payments
 
 **`capital.py`**
-- [ ] D · Cash flows per step: premiums, commission, per-policy expenses, **fixed overhead**, interest $(1+i)^{dt}$, claims
+- [ ] D · Cash flows per step: premiums, commission, per-policy expenses, **fixed overhead**, interest $(1+i)^{dt}$, claims (in week 4 the expenses become the operations ledger, `growth.md` §6.1)
 - [ ] D · SCR proxy, free assets, status (active / supervision / ruined)
 - [ ] D · Starting capital default (calibrate later in play-testing)
 - [ ] D · Tests: asset roll-forward by hand for a 3-policy toy book
@@ -242,11 +242,28 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Plain-English verdict per test ("too smooth", "biased at ages 30–40")
 - [ ] D · Tests: data simulated from the table itself fails each test in about 5% of seeds; a table scaled by 1.3 fails the chi-square and signs tests; R cross-check (`pchisq`, `pnorm`, `binom.test`) on one worked example
 
-**Custom start**
-- [ ] D · Inherited book: `new_game` lets a naive bot run your company for $k$ warm-up years, then hands it over
-- [ ] D · Start presets in config: start-up (capital, no book), mid-size, big incumbent
+**Start from scratch and operations** (Devon, 12 Dec; demo version of `growth.md` §8 with his decisions in §9)
+- [ ] D · Rivals: `new_game` runs the incumbent bots for $k$ warm-up years (books, teams, offices); start-up bots and the player start from scratch (`growth.md` §2). Default 4 incumbents + 8 start-ups. The inherited book for the player is dropped
+- [ ] D · `operations.py`: staff by role (underwriter, operations, actuary) with salary and capacity; hires arrive next quarter with a recruitment fee; letting go costs a month's salary; never below 1 actuary
+- [ ] D · Offices: 4 rented sizes, desk cap on headcount, move takes a quarter
+- [ ] D · Marketing budget scales direct reach by $1 - e^{-M/M_0}$; broker agreements (signing fee, live next quarter)
+- [ ] D · Underwriting levels per channel (full, simplified, none): what the insurer sees, declines above the threshold, underwriter time and fees; capacity cap with lost sales; operations overflow outsourced
+- [ ] D · A/E by underwriting level and by duration (first 2 years vs later); early-claims headline
+- [ ] D · Actuarial teams (valuation, pricing, product): 1 project per actuary per quarter; valuation actuaries are generalists in Q1–Q3 and do the year-end valuation in Q4; launch = 2 product projects
+- [ ] D · Offices: buy instead of rent (50% counts towards free assets, maintenance, sell later)
+- [ ] D · Mortgage (70% of building, 10 years) and subordinated loan (up to 50% of SCR, 5-year bullet, counts as capital); free assets and ruin test updated (`growth.md` §4.7)
+- [ ] D · Loans worth taking (`growth.md` §4.7.1): spread by cover ratio and refused under supervision, covenant at cover 1.2; standby credit facility (commitment fee, auto-draw); property growth 5% a year; return on capital in the report
+- [ ] C · Workbench: product IRR next to the current borrowing rate
+- [ ] D · Tax (`growth.md` §4.8): 27% of year-end taxable profit (interest deductible), assessed loss carried forward with set-off capped at max(R1m, 80% of profit); test: a loss year then a profit year by hand
+- [ ] D · Profit test after tax (after-tax RDR, IRR); endowment priced on $i(1-0.30)$ when the endowment ships
+- [ ] D · Stretch: strain financing (reinsurer funds 80% of a cohort's acquisition costs, repaid from its future premiums)
+- [ ] D · Research menu: industry statistics, industry mortality study, lapse study, expense survey (observable aggregates only)
+- [ ] D · Expense ledger, fixed allocation keys, unit costs $\hat I, \hat e, \hat f$ over the trailing year, expense result; `capital.py` pays the ledger, not $I, e, f$
+- [ ] D · Launch gate: cover ratio ≥ 1.5
+- [ ] D · Bots: staffing rule (hire to forecast volume + 10%, move office when full, fixed marketing budget)
+- [ ] D · Tests: ledger sums to the cash paid; unit costs by hand for a toy quarter; capacity caps hold; no underwriting accepts everyone and full underwriting declines the threshold cases; loans keep assets = liabilities + capital; reports have no hidden fields
 - [ ] D · `market_overview(state)`: observable-only aggregates after the warm-up (who sells what, rate cards, insured share and average price by age band × income band × product); test: no hidden fields, shares sum correctly
-- [ ] D · Test: same seed + preset gives the same starting book
+- [ ] D · Test: same seed gives the same rival books after the warm-up
 
 **`sim.py`** (multi-insurer)
 - [ ] D · Replace the stub with `market.py`; you + 2 bots in one step
@@ -263,7 +280,9 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Graduation tests screen: the six A212 tests with verdicts and a deviations-by-age chart
 - [ ] C · Workbench sensitivity panel: nudge mortality, interest or expenses and see premium, profit margin and market rank (against the bots' current prices) move
 - [ ] C · Workbench: "premiums consistent with your data" range from the A/E interval, and the process-vs-parameter risk chart
-- [ ] C · Start screen: presets, starting capital, fixed overhead, horizon slider (20–40 years), time step, number of rivals and their strategies
+- [ ] C · Start screen: starting capital, horizon slider (20–40 years), time step, number of rivals and their strategies
+- [ ] C · Operations screen: team and capacity use, office and desks, marketing budget, brokers, research shop, actuarial project queue (fake-data version in the mockup)
+- [ ] C · Expense analysis panel in the report; Workbench "use my expense analysis" button with assumed vs actual unit costs
 - [ ] C · Products screen: tiers, launched and locked products, launch cost, capital hit and countdown; per-product tabs in the report and Workbench
 - [ ] C · Niche finder on the start screen (spec §4.1.2): rival product and channel map, rate cards, segment heatmap with under-served segments highlighted
 
@@ -311,7 +330,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Post-mortem screen on ruin
 - [ ] D · Exam mode questions (Devon writes them); C builds the screen
 - [ ] D+C · Native vs Pyodide determinism test
-- [ ] D · Economies-of-scale study: same strategy from each start preset, many seeds (native batch)
+- [ ] D · Economies-of-scale study: unit costs against book size for the bots and the player, many seeds (native batch)
 
 ---
 
@@ -340,6 +359,13 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · The board fires you after a falling share price plus supervision (a game-over)
 - [ ] D · Tests: dividends and raises keep assets = liabilities + equity; dilution maths by hand for one raise
 - [ ] C · Shareholder panel: share price chart, raise / borrow / dividend controls, board mood
+
+**Growing the insurer** (after the demo; `growth.md` §7)
+- [ ] D · Rating loadings at underwriting; waiting periods on guaranteed-issue cover; experience team of actuaries; moving property values
+- [ ] D · Salary level, staff turnover and ramp-up; claims delays hit brand and lapses
+- [ ] D · Sales force / tied agents channel; research analyst role; more research reports
+- [ ] D · Reinsurance quota share with reinsurance commission
+- [ ] D · Player-set allocation keys
 
 **More products to unlock** (v1.1–v2 unless pulled into the demo; spec §4.1.1)
 - [ ] D · Funeral, member only (basic; demo stretch via the generic layer). Extended-family cover v2 (needs family lives)

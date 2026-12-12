@@ -20,17 +20,14 @@
     <h1>Death <span>Strain</span></h1>
     <p class="lede">Run a South African life insurer through the actuarial control cycle. Price level term cover, sell it against rival bots, and work out the <em>hidden</em> true mortality of the people you insure from noisy data.</p>
 
-    <h2>1 · Pick a starting company</h2>
-    <div class="presets" id="presets"></div>
+    <h2>1 · Start your insurer from scratch</h2>
 
     <div class="grid2">
       <div class="card">
         <h3>Company</h3>
         <label class="row">Company name <input id="cfg-name" value="Ubuntu Life"></label>
-        <label class="row">Starting capital <span><input id="cfg-capital" type="number" step="10" min="20"> R m</span></label>
-        <label class="row">Fixed overhead per year <span><input id="cfg-overhead" type="number" step="1" min="0"> R m</span></label>
-        <label class="row">Inherited book (warm-up years run by a naive bot) <span><input id="cfg-warmup" type="number" min="0" max="20"> yrs</span></label>
-        <p class="note">A bigger book spreads the fixed overhead over more policies (economies of scale), but you inherit someone else's pricing mistakes.</p>
+        <label class="row">Starting capital <span><input id="cfg-capital" type="number" step="5" min="10" value="30"> R m</span></label>
+        <p class="note"><b>What you start with:</b> 1 actuary, 1 underwriter and 1 operations clerk, plus head office (R1.5m a year), in a small rented office with 6 desks. Direct sales only (sign brokers later), one basic product, and no claims experience of your own. Grow by hiring, moving to bigger offices, marketing, brokers and research on the <b>Operations</b> tab. Rivals are established incumbents. <em>Game-scale amounts; design in <code>docs/growth.md</code>.</em></p>
       </div>
       <div class="card">
         <h3>World</h3>
@@ -76,6 +73,7 @@
     <nav class="tabs" id="tabs">
       <button data-tab="dash" class="on">🏠 Dashboard</button>
       <button data-tab="lab">🧪 Product lab</button>
+      <button data-tab="ops">🏗️ Operations <em>new</em></button>
       <button data-tab="market">🏪 Market</button>
       <button data-tab="report">📒 Year-end report</button>
       <button data-tab="exp">📈 Experience lab</button>
@@ -115,10 +113,17 @@
         </div>
       </div>
 
+      <!-- OPERATIONS (growth.md, fake numbers) -->
+      <div class="pane hidden" data-pane="ops">
+        <h2>Operations <small>build your insurer</small></h2>
+        <div id="ops-root"></div>
+      </div>
+
       <!-- PRODUCT LAB -->
       <div class="pane hidden" data-pane="lab">
         <h2>Actuarial Workbench <small>Product lab · level term assurance</small>
           <label class="analyst-toggle"><input type="checkbox" id="analyst"> Analyst mode: show the working</label></h2>
+        <div id="p-proj" class="note proj"></div>
         <div class="shelf" id="shelf"></div>
         <div id="lab-v2" class="hidden"></div>
         <nav class="lab-steps" id="lab-steps">

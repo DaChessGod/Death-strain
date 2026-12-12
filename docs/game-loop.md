@@ -91,6 +91,7 @@ Memory check: 27 bytes per life (built 12 Dec 2026 in `state.py`, tested), well 
 | Status | `active` / `supervision` (no new business next year) / `ruined` (out of the game) |
 | Experience totals | cumulative and last-year $A$ and $E$, by count and by amount, by channel |
 | Credibility | `Z`, suggested $m_{t+1}$ |
+| Operations (`growth.md`) | staff by role and hires arriving next quarter, office size and any move in progress, broker agreement status, research owned, actuarial project queue, expense ledger (last 4 quarters) |
 
 "Equity" in your words is the free assets (or capital = assets − reserves); "liabilities" are the reserves. So the equity/liabilities split you imagined is already the balance sheet in `spec.md` §9.
 
@@ -102,6 +103,7 @@ Memory check: 27 bytes per life (built 12 Dec 2026 in `state.py`, tested), well 
 - **Lapses in pricing:** on (lapse-supported, with an assumed $w(d)$) or off; see `spec.md` §4.3.2
 - **Pricing mode:** formula (from basis + loadings) or manual (the player's own rates by sex and entry age); see `spec.md` §4.3.1
 - **Channels:** broker on/off, direct on/off
+- **Operations** (`growth.md` §3): hires and lets go per role and actuarial team, underwriting level per channel, marketing budget $M$, rent or buy offices, mortgage and subordinated loan, sign broker agreements, move office, buy research; product changes use actuarial projects. $I, e, f$ above are now pricing *assumptions*; the engine pays the actual ledger
 
 ### 2.5 `Report` (one per insurer per year, observable only) and `DebugReport`
 
@@ -113,6 +115,7 @@ DebugReport (tests and research only): true average $q$, true A/E, frailty mix o
 - new business by channel **and by entry-age band** (18–29, 30–39, 40–49, 50–64)
 - deaths, expected deaths on the insurer's basis and quarterly A/E (count and amount), lapses and expiries by channel
 - cash flows: premiums, claims paid, commission, expenses, overhead, investment income
+- **expenses** (`growth.md` §6): the ledger by line, the expense analysis (initial, renewal, claim, overhead, one-off), unit costs $\hat I, \hat e, \hat f$ over the trailing 4 quarters, marketing cost per direct policy, the expense result, capacity use by role and lost sales (applications declined for lack of underwriters)
 - reserves at the start and end of the quarter, free assets before and after, and a cover ratio $(\text{assets} - V)/\text{SCR}$
 - **notable claims:** the few largest death claims, plus the earliest by policy duration (sum insured, age, sex, channel, duration). These are observable facts about real simulated lives, not hidden traits
 - new-business market share and each rival's published premium
@@ -126,7 +129,7 @@ The year-end `Report` adds the yearly items (EDS, ADS, mortality profit, cumulat
 1. Split the seed into streams: population, deaths, lapses, demand (and later others).
 2. Build the population: draw $N$ lives by Gauteng age/sex shares, attach income band, smoker flag, frailty (`spec.md` §2).
 3. Solve the Gauteng multiplier $M_{g,s}$ by bisection so synthetic $e_0$ matches Stats SA (§3). Done once per game, stored in `config`/state.
-4. Create insurers: each starts with `assets = starting capital`, no policies, status `active`.
+4. Create insurers. The player starts from scratch: `assets = starting capital`, no policies, the starting team and small office (`growth.md` §2), status `active`. Incumbent rivals: run the bot warm-up for $k$ years so they have books, teams and offices. Start-up rivals start like the player.
 5. Pick the dot-grid sample.
 6. Year = 0. Nothing has happened yet; the first `Decisions` come from the product lab.
 
@@ -149,16 +152,17 @@ The spec's six-step order (§0) is the skeleton. Below it is expanded into every
 6. **Who shops**: each uninsured, alive person aged 18 to $65-n$ is in the market with probability $s$. `market.py`
 7. **Who reaches them**: for each active, non-supervised insurer and each switched-on channel, reach draw $r_c(b, x)$. `market.py`
 8. **Choice**: logit utilities (price relative to reference price, self-knowledge $\kappa$), one uniform per shopper, pick an insurer or no cover. `market.py`
+8a. **Underwriting capacity** (`growth.md` §4.1): if an insurer has more applications than its underwriters can assess, turn the excess away at random and count it as lost sales; apply each channel's underwriting level (decline applicants whose visible traits are above the threshold, `growth.md` §4.6); charge medical evidence per assessed application. Direct reach in step 7 is scaled by the marketing budget (§4.3 there). `operations.py`
 9. **Write new policies**: set `insurer`, `channel`, `start_year`, `entry_age`, `term`, draw `sum_insured`, look up `gross_premium`. `market.py` / `products.py`
 10. **Collect premiums** from all in-force policies (new and renewing), in advance. `capital.py`
 11. **Pay commission**: $c_0 G$ on new business, $c_r G$ on renewals. `capital.py`
-12. **Pay expenses**: $I$ per new policy, $e$ per renewal. `capital.py`
+12. **Pay expenses**: the actual ledger (salaries, rent, head office, marketing, medical evidence, outsourcing, research, one-offs), not the pricing assumptions $I, e$ (changed by `growth.md` §6.1). `operations.py` / `capital.py`
 13. **Roll assets forward with interest**: $(\text{assets} + \text{premiums} - \text{expenses} - \text{commission})(1 + i)$. `capital.py`
 
 ### C. During the year: deaths (spec step 3)
 
 14. **Draw deaths for everyone alive** (insured and not): `rng.random(n) < q_true`. Uninsured deaths matter too: they shape who's left to buy later. `mortality.py`
-15. **Pay claims** at year end: $S$ plus claim expense $f$ for each insured death. `capital.py`
+15. **Pay claims** at year end: $S$ for each insured death (claim handling costs are in the operations ledger; $f$ is only a pricing assumption, `growth.md` §6). `capital.py`
 16. **Death strain per insurer**: DSAR $= S - {}_{t+1}V$; EDS over policies in force at the start (including new business); ADS over those who died; mortality profit $= \text{EDS} - \text{ADS}$. `valuation.py`
 17. **Experience counts**: add this year's $A$ and $E$ (count and amount, by channel) to the running totals. $E$ uses the insurer's basis $q$, not the truth. `experience.py`
 
@@ -172,9 +176,11 @@ The spec's six-step order (§0) is the skeleton. Below it is expanded into every
 
 21. **Reserves** ${}_{t+1}V$ for every in-force policy on the valuation basis; total $V_{t+1}$. `valuation.py`
 22. **SCR proxy**: $2.576\sqrt{\sum q(1-q)\,\text{DSAR}^2}$. `capital.py`
+22a. **Tax** (year end only): 27% of taxable profit after the assessed-loss set-off (`growth.md` §4.8). `capital.py`
 23. **Free assets and status**: free assets < 0 → supervision; assets < reserves → ruined. `capital.py`
 24. **A/E and 95% interval** (Wilson–Hilferty), annual and cumulative, by channel. `experience.py`
 25. **Credibility** $Z$ and suggested $m_{t+1}$. `experience.py`
+25a. **Expense analysis**: allocate the ledger, unit costs, expense result; apply hires, office moves and broker agreements that arrive next quarter. `operations.py`
 26. **Build reports**: one observable `Report` per insurer, one `DebugReport`, dot-grid arrays (insurer, alive, just died, just bought). `sim.py`
 27. **Append to history**: this year's decisions + reports. `sim.py`
 
@@ -224,9 +230,11 @@ Death claims are still paid at the end of the step (now end of the quarter). Bot
 
 20 turns was the length of the *game*, not of a policy. Now: **horizon is a config value, default 20 years (80 quarters), slider up to 40.** "Next year" plays four quarters at once so long games aren't 160 clicks. Terms stay $\{10, 15, 20\}$ for the demo (cover must end by 65); 25 and 30-year terms are a one-line change if you want them. Whole life and endowments stay v2.
 
-### 6.3 Custom start
+### 6.3 Start from scratch and grow (Devon, 12 Dec 2026; proposal, details in `growth.md`)
 
-`GameConfig` gets a start block: starting capital, **fixed overhead per year** (so size matters: economies of scale), and an optional **inherited book** made by letting a naive bot run your company for $k$ warm-up years before you take over. Presets: start-up, mid-size, big incumbent. Comparing presets across many seeds is a nice native research run.
+*Replaces the 11 Dec "custom start" with an optional inherited book.* You always start an insurer from scratch: set capital, a tiny team (1 actuary, 1 underwriter, 1 operations clerk) and head office in a small rented office, 1–2 basic products, direct sales only, no experience of your own. You grow by hiring (each role is a capacity), moving to bigger offices (desks cap headcount), spending on marketing (direct reach), signing brokers, and buying research (external statistics). Every outflow goes through one **expense ledger**, so the player measures unit costs and uses them as the expense assumptions $I, e, f$ in pricing; the engine pays actual costs, not the assumptions. Rivals are a mix (Devon, 12 Dec): a few incumbents built by the bot warm-up (so the niche finder and market premium work from quarter 1) plus start-up bots that open with you. Also in the demo: underwriting level per channel (full, simplified, none), actuaries in valuation / pricing / product teams, buying offices, a mortgage and a subordinated loan. Demo vs after-demo split and Devon's decisions: `growth.md` §8–§9.
+
+*11 Dec version, kept for the record:* starting capital, fixed overhead per year, an optional inherited book from $k$ bot warm-up years, presets start-up / mid-size / big incumbent.
 
 ### 6.4 Interest rates and events: after the demo (v1.1)
 
