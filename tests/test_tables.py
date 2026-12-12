@@ -625,7 +625,54 @@ def test_e_complete_rejects_unknown_method(am92):
 
 
 # ---------------------------------------------------------------------------
-# AM92 oracle tests against Formulae and Tables: Devon's to write
+# AM92 oracle tests against Formulae and Tables
 # ---------------------------------------------------------------------------
-# Numbers here must come from your printed F&T (or your own R), never from
-# this code or from AI. See the engine thread for what to add.
+# Test scaffolding is Claude-written; the NUMBERS are Devon's, typed from his
+# printed F&T (AM92 ultimate pages). They must never come from this code or AI.
+# Fill in each None exactly as printed. A test skips while its numbers are None.
+
+# l_x column, AM92 ultimate
+FT_AM92_L = {
+    20: 9982.2006,
+    40: 9856.2863,
+    60: 9287.2164,
+    80: 5266.4604,
+    100: 95.8476,
+}
+
+# e_x column (CURTATE expectation of life, whole years only), AM92 ultimate
+FT_AM92_E_CURTATE = {
+    40: 39.064,
+    60: 20.670,
+    80: 7.261,
+}
+FT_E_DECIMALS = 3      # how many decimal places F&T prints for e_x
+
+def _ft(values, *ages):
+    missing = [a for a in ages if values.get(a) is None]
+    if missing:
+        pytest.skip(f"F&T value(s) for age(s) {missing} not typed in yet")
+    return [values[a] for a in ages]
+
+
+@pytest.mark.parametrize("x, y", [(20, 40), (40, 60), (60, 80), (80, 100), (40, 80)])
+def test_ft_kpx_matches_l_ratio(am92, x, y):
+    l_x, l_y = _ft(FT_AM92_L, x, y)
+    # l_x is printed to about 8 significant figures, so the ratio is good to ~1e-7
+    assert tables.kpx(am92, x, y - x)[-1] == pytest.approx(l_y / l_x, rel=1e-6)
+
+
+@pytest.mark.parametrize("x", sorted(FT_AM92_E_CURTATE))
+def test_ft_curtate_e_from_kpx(am92, x):
+    # e_x = sum over k >= 1 of kpx: checks kpx against the book, independently of e_complete
+    (printed,) = _ft(FT_AM92_E_CURTATE, x)
+    e = tables.kpx(am92, x, am92.last_age + 1 - x)[1:].sum()
+    assert e == pytest.approx(printed, abs=0.5 * 10 ** -FT_E_DECIMALS)
+
+
+@pytest.mark.parametrize("x", sorted(FT_AM92_E_CURTATE))
+def test_ft_e_complete_udd_is_curtate_plus_half(am92, x):
+    # Under UDD, e̊_x = e_x + 1/2 exactly, so e_complete can be checked against the book too
+    (printed,) = _ft(FT_AM92_E_CURTATE, x)
+    e = tables.e_complete(am92, "udd")[x - am92.starting_age]
+    assert e - 0.5 == pytest.approx(printed, abs=0.5 * 10 ** -FT_E_DECIMALS)
