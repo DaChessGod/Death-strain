@@ -61,6 +61,15 @@ class LifeTable:
                 f"e.g. {', '.join(examples)}"
             )
 
+        # q = 1 means nobody survives the year, so it may only be the last age:
+        # any later age could never be reached (and kpx would divide 0 by 0).
+        early_ones = ages[:-1][qx_table[:-1] == 1]
+        if early_ones.size:
+            raise ValueError(
+                f"{self.name}: q = 1 is only allowed at the last age ({ages[-1]}), "
+                f"but found it at age(s) {early_ones[:5].tolist()}"
+            )
+
         # Open tables (last q below 1) are kept as published: is_closed reports it,
         # and close_table() extends them explicitly (decision, 12 Dec 2026).
 
@@ -115,22 +124,134 @@ class LifeTable:
 def kpx(table: LifeTable, age: int | np.ndarray, k: int) -> np.ndarray:
     if isinstance(k, bool) or not isinstance(k, (int, np.integer)) or k < 0:
         raise ValueError(f"k must be a whole number of years, 0 or more, got {k!r}")
-    if not table.is_closed:
-        raise ValueError(
-            f"{table.name}: table is open (last q is below 1); close it first "
-            f"with close_table()"
-        )
     start = table.age_index(age)  # raises if any age is not in the table
 
+    # Open table (last q below 1): its data reaches last age + 1, so x + k may not
+    # go past that. Same rule as hqu.
+    if not table.is_closed:
+        too_far = start + k > table.number_of_ages
+        if np.any(too_far):
+            bad = (np.unique(np.asarray(start)[too_far]) + table.starting_age)[:5].tolist()
+            raise ValueError(
+                f"{table.name}: table is open (last q is below 1), so it cannot be used "
+                f"past age {table.last_age + 1}; fails for age(s) {bad} with k = {k}. "
+                f"Close it first with close_table()"
+            )
+
     # survival[i] = chance a life at the table's first age reaches first age + i,
-    # i.e. l(first age + i) / l(first age). It has number_of_ages + 1 entries; the
-    # last is 0 because the table is closed (q = 1 at the last age).
+    # i.e. l(first age + i) / l(first age). It has number_of_ages + 1 entries; for a
+    # closed table the last is 0 (q = 1 at the last age).
     survival = np.concat(([1.0], np.cumprod(1 - table.qx_table)))
 
     # kpx = l(x+k) / l(x). Build every (age, k) position at once; positions past
-    # the end are capped at the last entry, which is 0.
+    # the end (closed tables only, after the check above) are capped at the last
+    # entry, which is 0.
     positions = np.minimum(start[..., None] + np.arange(k + 1), table.number_of_ages)
     return(survival[positions] / survival[start][..., None])
+
+
+# h_q_u: chance that a life aged exactly u dies within the next h years (any h >= 0).
+# The period is split at each birthday it crosses, and the method is applied
+# within each year of age. In practice that means working out l at fractional
+# ages and taking h_q_u = 1 - l(u + h) / l(u), where for whole age x and 0 <= s < 1:
+#   UDD: l(x + s) = l_x (1 - s q_x)      (l falls in a straight line over the year)
+#   CFM: l(x + s) = l_x (1 - q_x)^s      (constant force over the year)
+# Within one year of age these give the usual h q_x / (1 - t q_x) and 1 - (1 - q_x)^h.
+# Past the last age of a closed table l is 0, so q = 1. An open table can only be
+# used while u + h stays within its published ages (up to last age + 1).
+# u and h can each be a number or an array; arrays must broadcast together.
+# Numbers in: a float. Arrays in: an array of the broadcast shape.
+def hqu(
+    table: LifeTable, u: float | np.ndarray, h: float | np.ndarray, method: str
+) -> float | np.ndarray:
+    if not isinstance(method, str) or method.lower() not in ("udd", "cfm"):
+        raise ValueError(f"method must be 'udd' or 'cfm', got {method!r}")
+    method = method.lower()
+
+    u_arr = np.asarray(u, dtype=float)
+    h_arr = np.asarray(h, dtype=float)
+    if not np.all(np.isfinite(u_arr)):
+        raise ValueError(f"{table.name}: age u must be a finite number, got {u!r}")
+    table.age_index(np.floor(u_arr))  # raises if u is not within the table's ages
+    if np.any(~((h_arr >= 0) & np.isfinite(h_arr))):  # written this way to catch NaN too
+        raise ValueError(f"h must be a finite number, 0 or more, got {h!r}")
+
+    end_age = u_arr + h_arr
+    if not table.is_closed:
+        # Small tolerance so u + h landing a rounding error past last age + 1 still counts
+        past_end = end_age > table.last_age + 1 + 1e-9
+        if np.any(past_end):
+            bad_u = np.broadcast_to(u_arr, past_end.shape)[past_end][:5].tolist()
+            raise ValueError(
+                f"{table.name}: table is open (last q is below 1), so it cannot be used "
+                f"past age {table.last_age + 1}; fails for u = {bad_u}. Close it first "
+                f"with close_table()"
+            )
+        end_age = np.minimum(end_age, table.last_age + 1)
+
+    l_start = _l_at(table, u_arr, method)
+    l_end = _l_at(table, end_age, method)
+    # l(u) is 0 only under CFM for a life partway through the last year of a closed
+    # table (infinite force of mortality there): such a life is certain to die.
+    safe_start = np.where(l_start > 0, l_start, 1.0)
+    out = np.where(l_start > 0, 1 - l_end / safe_start, 1.0)
+    return(out[()])  # [()] turns a 0-d array (numbers in) into a plain float
+
+
+def _l_at(table: LifeTable, y: np.ndarray, method: str) -> np.ndarray:
+    """l at (possibly fractional) ages y, scaled so l at the table's first age is 1.
+
+    y must be at least the first age. Ages at or past last age + 1 of a closed table
+    give 0.
+    """
+    n = table.number_of_ages
+    # l at each whole age: entry i is l(first age + i); entry n is l(last age + 1)
+    l_whole = np.concat(([1.0], np.cumprod(1 - table.qx_table)))
+    # q for each whole age, plus a dummy q = 1 for "last age + 1 and beyond", whose
+    # l is already l_whole[n] (0 for a closed table)
+    q_ext = np.concat((table.qx_table, [1.0]))
+
+    whole = np.floor(y)
+    i = np.minimum((whole - table.starting_age).astype(int), n)
+    s = np.where(i < n, y - whole, 0.0)  # past the end, l stays at l_whole[n]
+    if method == "udd":
+        return(l_whole[i] * (1 - s * q_ext[i]))
+    return(l_whole[i] * (1 - q_ext[i]) ** s)
+
+
+# Complete expectation of life e̊_x for every age in the table, computed
+# recursively from the last age down:
+#   e̊_x = a_x + p_x * e̊_(x+1),   starting from e̊_last = a_last
+# where a_x is the expected time lived during year x by a life alive at x:
+#   UDD: a_x = 1 - q_x / 2
+#   CFM: a_x = q_x / mu_x, with mu_x = -ln(1 - q_x)   (1 if q_x = 0, 0 if q_x = 1)
+# Needs every age to the end of the table, so an open table is refused.
+# Returns one value per age, in the same order as table.ages.
+def e_complete(table: LifeTable, method: str) -> np.ndarray:
+    if not isinstance(method, str) or method.lower() not in ("udd", "cfm"):
+        raise ValueError(f"method must be 'udd' or 'cfm', got {method!r}")
+    if not table.is_closed:
+        raise ValueError(
+            f"{table.name}: table is open (last q is below 1), and complete life expectancy needs every "
+            f"age to the end of life. Close it first with close_table()"
+        )
+
+    q = table.qx_table
+    p = 1 - q
+    if method.lower() == "udd":
+        a = 1 - q / 2
+    else:
+        a = np.ones_like(q)       # q = 0: the whole year is lived
+        a[q == 1] = 0.0           # q = 1: infinite force, no time lived
+        some = (q > 0) & (q < 1)
+        # log1p(-q) is ln(1 - q), accurate even for very small q
+        a[some] = q[some] / -np.log1p(-q[some])
+
+    e = np.empty_like(q)
+    e[-1] = a[-1]  # closed table: nobody survives the last year
+    for i in range(q.size - 2, -1, -1):
+        e[i] = a[i] + p[i] * e[i + 1]
+    return(e)
 
 
 # ---------------------------------------------------------------------------
@@ -140,8 +261,9 @@ def kpx(table: LifeTable, age: int | np.ndarray, k: int) -> np.ndarray:
 @dataclass(frozen=True)
 class LogitFit:
     """What close_table did, so it can be shown in the UI and logged as an assumption."""
-    alpha: float              # level shift on the logit scale
+    alpha: float              # level shift on the logit scale, anchored at the last data age
     beta: float               # slope: 1 = same age pattern as the reference
+    alpha_fitted: float       # least-squares alpha before anchoring (for transparency)
     first_fit_age: int
     last_fit_age: int
     last_data_age: int        # ages above this are extrapolated, not data
@@ -163,8 +285,11 @@ def close_table(
 
     Relational logit model on q_x (Brass-type; Brass's original works on l_x):
         logit q_x(table) = alpha + beta * logit q_x(reference)
-    alpha and beta are fitted by least squares over the table's last `fit_years`
-    ages, then used to project q_x for every age the table is missing, up to the
+    beta (and a provisional alpha) are fitted by least squares over the table's
+    last `fit_years` ages. alpha is then reset so the curve passes exactly through
+    the last published q (decision, 12 Dec 2026): a least-squares line need not go
+    through the last point, and without this q could fall where the data ends.
+    The anchored curve projects q_x for every age the table is missing, up to the
     reference's last age. The reference is closed (q = 1 at its end), so the
     result is too. Published rates are never changed.
 
@@ -194,12 +319,23 @@ def close_table(
             f"{table.name}: need at least 3 ages with 0 < q < 1 in both tables "
             f"to fit the logit model, found {np.count_nonzero(usable)}"
         )
-    beta, alpha = np.polyfit(_logit(q_ref[usable]), _logit(q_tab[usable]), 1)
+    beta, alpha_fitted = np.polyfit(_logit(q_ref[usable]), _logit(q_tab[usable]), 1)
     if beta <= 0:
         raise ValueError(
             f"{table.name}: fitted beta = {beta:.3f} (must be positive; the table's "
             f"old-age pattern does not follow {reference.name})"
         )
+
+    # Anchor: choose alpha so that alpha + beta * logit q_ref = logit q_tab at the
+    # last data age. Then the first projected q is above the last published q
+    # whenever the reference's q rises there (beta > 0).
+    q_last, q_ref_last = table.qx(table.last_age), reference.qx(table.last_age)
+    if not (0 < q_last < 1 and 0 < q_ref_last < 1):
+        raise ValueError(
+            f"{table.name}: cannot anchor at age {table.last_age}; need 0 < q < 1 in "
+            f"both tables there, got {q_last} and {q_ref_last}"
+        )
+    alpha = _logit(q_last) - beta * _logit(q_ref_last)
 
     # Project the missing ages. Where the reference has q = 1 (its last age), the
     # logit is infinite and the projection is exactly 1.
@@ -215,7 +351,7 @@ def close_table(
         name=f"{table.name} (closed with logit on {reference.name})",
     )
     fit = LogitFit(
-        alpha=float(alpha), beta=float(beta),
+        alpha=float(alpha), beta=float(beta), alpha_fitted=float(alpha_fitted),
         first_fit_age=int(fit_ages[usable][0]), last_fit_age=int(fit_ages[usable][-1]),
         last_data_age=table.last_age, reference_name=reference.name,
     )
