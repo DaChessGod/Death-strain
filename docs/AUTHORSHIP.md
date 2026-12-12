@@ -27,6 +27,8 @@ Rule changed by Devon on 11 Dec 2026: Claude may write engine code in scoped pie
 
 | Date | File / function | What Claude wrote | Devon's part |
 |---|---|---|---|
-| | | | |
+| 12 Dec 2026 | `engine/deathstrain/tables.py`, `Life_table.name` | Added the `name: str` field (one line) | Designed the class and asked for the field |
+| 12 Dec 2026 | `engine/deathstrain/tables.py`, `Life_table.__post_init__` and `Life_table.qx` | Input checks: missing fields, 1-D, equal sizes, whole-number ages, sort ages with their qx, ages consecutive; range and whole-number checks in `qx()` | Specified each check; `qx()` lookup logic was Devon's |
+| 12 Dec 2026 | `engine/deathstrain/tables.py`, `LifeTable.__post_init__` | Check that every qx is between 0 and 1 (NaN included), with an error naming the bad ages | Specified the check |
 
 Conversations with Claude are kept in the Death Strain Claude Project and exported from time to time.
