@@ -58,7 +58,7 @@ Think of it as nested dataclasses. Per-life data are numpy arrays of the same le
 
 | Column | dtype | Hidden? | Notes |
 |---|---|---|---|
-| `age` | `uint16` | no | Age in quarters (decided 11 Dec: both time steps share one representation); ages 18+ |
+| `birth_time` | `float32` | no | Exact birth time in years relative to the game start (negative for people alive at start). Births are uniform over the year (Devon, 12 Dec 2026), so exact age $= t - \text{birth\_time}$ is continuous; store the birth time rather than an age so nothing drifts from repeated `+= dt`. Ages 18+ |
 | `sex` | `uint8` | no | 0 = M, 1 = F |
 | `income_band` | `uint8` | no | 1 to 5 |
 | `smoker` | `bool` | no | Observable, but not a rating factor in the demo |
@@ -206,11 +206,11 @@ The engine takes a time step `dt` in `GameConfig`: 1 (yearly) or ¼ (quarterly, 
 
 | Piece | Yearly | Quarterly ($h = \tfrac14$) |
 |---|---|---|
-| Death probability per step | ${}_1q_x$ | ${}_hq_{x+u}$ from the annual table with a fractional-age assumption: UDD ${}_hq_{x+u} = \frac{h\,q_x}{1 - u\,q_x}$ or constant force ${}_hq_{x+u} = 1 - (1-q_x)^h$ **[assumption: pick one]**. The hidden truth already uses constant force |
+| Death probability per step (birthday inside the step: split the step at the birthday and add the two force pieces, $\mu_x\,h_1 + \mu_{x+1}\,h_2$, vectorised) | ${}_1q_x$ | ${}_hq_{x+u}$ from the annual table with a fractional-age assumption: UDD ${}_hq_{x+u} = \frac{h\,q_x}{1 - u\,q_x}$ or constant force ${}_hq_{x+u} = 1 - (1-q_x)^h$ **[assumption: pick one]**. The hidden truth already uses constant force |
 | Premiums | annual in advance, $\ddot a_{x:\overline{n}\vert}$ | quarterly in advance, $\ddot a^{(4)}_{x:\overline{n}\vert}$ |
 | Reserves | integer durations | every quarter; recursion $({}_tV + P/4)(1+i)^{1/4} = {}_{1/4}q\,S + {}_{1/4}p\;{}_{t+1/4}V$ |
 | Lapses, shopping, interest | annual rates | $1-(1-w)^{h}$, $1-(1-s)^h$, $(1+i)^h$ |
-| Ages, durations | years | stored in quarters (`uint16`) |
+| Ages, durations | years | exact ages are continuous (from `birth_time`); policy durations in quarters (`uint16`), since policies start on turn boundaries |
 | Reports | yearly | short report each quarter; full year-end report (A/E, credibility, SCR) every Q4 |
 
 Death claims are still paid at the end of the step (now end of the quarter). Bots reprice once a year. The test oracle stays *Formulae and Tables*: run with `dt = 1` and the annual values must come out exactly.
