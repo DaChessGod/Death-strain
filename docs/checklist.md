@@ -141,6 +141,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · EPV breakdown for the Workbench: PV benefits, PV premiums, PV expenses, PV commission, and each step of the gross premium derivation
 - [ ] D · Pricing is a pure function of (basis, product), so the Workbench can call it on nudged assumptions without touching the game
 - [ ] D · Manual mode (spec §4.3.1): accept the player's own rates; return the implied margin $\lambda$ and break-even $m$ on their basis
+- [ ] D · `Decisions` basis switch: allow for lapses in pricing (on/off) with the assumed $w(d)$ table
 - [ ] D · $E[L_0]$ and $\text{Var}(L_0)$ for the gross loss at issue, two ways: with $^2A^1$ (`tables.py`) and by summing over the outcomes of $K_x$
 - [ ] D · Portfolio percentile premium: smallest $G$ with $P(\sum L_0 < 0) \ge 95\%$ for $N$ policies (normal approximation, bisection); optional profit-target version
 - [ ] D · Tests: the two $\text{Var}(L_0)$ methods agree; percentile premium → equivalence premium as $N \to \infty$; it is above it for small $N$; simulated portfolios of $N$ policies make a loss in about 5% of seeds; R cross-check of one case
@@ -150,6 +151,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · A product is data: death benefit by duration, survival/maturity benefit, premium pattern, term (or to age 100)
 - [ ] D · One EPV function, one reserve recursion and one cash-flow builder for every such product; Workbench, reports, profit test and calc sheet all read from it
 - [ ] D · Tests: the generic EPV reproduces your hand-written term $A^1$ and $\ddot a$ exactly; a pure endowment plus a term assurance equals an endowment assurance
+- [ ] D · Multiple decrements (spec §4.3.2): optional assumed lapses $w(d)$; in-force survival $(ap) = (1-q)(1-w)$ replaces $p$; quarterly scaling $1-(1-w)^{dt}$
+- [ ] D · Tests: $w = 0$ reproduces the mortality-only results exactly; $(aq)^d + (aq)^w + (ap) = 1$; R cross-check of one lapse-supported premium
 
 **Product line-up: tiers, start choice and unlocks** (demo core = level term, decreasing term, endowment; stretch = whole life, member-only funeral)
 - [ ] D · `Product` type in config with a tier (basic / intermediate / advanced); each insurer keeps its launched products and a price list per product
@@ -166,6 +169,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · `explain_policy`: every intermediate value for one policy in one quarter (q, v, PVs, reserve before/after, DSAR), for the calculation sheet
 - [ ] D · Tests: ${}_0V = 0$, ${}_nV = 0$, recursion at every quarter and every year, prospective = retrospective, profit = EDS − ADS; `dt = 1` reproduces the annual results
 - [ ] D · Decreasing-term and endowment reserves: same recursion with $S_t$, and ${}_{n}V = S$ at endowment maturity; maturity payments in the cash flows; test: prospective = retrospective at every duration
+- [ ] D · Surrender values for endowment (and later whole life): $\max(0, (1-\pi)\,{}_tV)$, penalty $\pi$ an assumption; in cash flows and EPVs; test: $\pi = 1$ gives no surrender payments
 
 **`capital.py`**
 - [ ] D · Cash flows per step: premiums, commission, per-policy expenses, **fixed overhead**, interest $(1+i)^{dt}$, claims
@@ -192,6 +196,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Workbench: PV of benefits, premiums and expenses, and the gross premium derivation with the user's numbers
 - [ ] C · Workbench: profit test table (cash flows per policy year, profit signature, NPV at the RDR, margin)
 - [ ] C · Workbench: formula vs manual pricing toggle; suggested premiums side by side (equivalence, 95% portfolio percentile, optional profit target; market premium from week 4) with "use this"; process-vs-parameter risk note
+- [ ] C · Workbench: premium with and without lapses side by side; lapse-sensitivity slider (actual ÷ assumed) showing the profit-test NPV move
 - [ ] C · Year-end report screen (against the mock): in force, cash flows, reserves, death strain, A/E
 - [ ] C · Balance sheet panel: assets, reserves, SCR, free assets, status
 - [ ] C · "Next quarter" and "Next year" buttons; quarter/year counter; quarterly report pop-up, full report every Q4 (layout in `web/mockup/`)
