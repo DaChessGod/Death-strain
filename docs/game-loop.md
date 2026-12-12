@@ -69,7 +69,7 @@ Think of it as nested dataclasses. Per-life data are numpy arrays of the same le
 | `hiv` | `bool` | underwriting | |
 | `occupation_class` | `uint8` | underwriting | 1 (office) to 4 (hazardous) |
 | `education` | `uint8` | underwriting | 1 none/primary, 2 some secondary, 3 matric, 4 diploma/degree |
-| `frailty` | `float32` | **yes** | $Z_i$, fixed for life. Plan: $\ln Z_i = \sum_k \beta_k \cdot \text{trait}_{ik} + \text{hidden residual}$, so underwriting reveals part of the risk |
+| `frailty` | `float32` | **yes** | $Z_i$, fixed for life. Pure hidden residual, Gamma with mean 1 and variance $\sigma^2$. Trait effects (smoking, income, BMI, conditions, HIV, occupation) are separate multipliers in `mortality.py`, each normalised to average 1 (Devon, 12 Dec 2026); underwriting reveals traits, never $Z_i$ |
 | `propensity` | `float32` | **yes** | $\eta_i$, personal appetite for insurance in the mixed-logit demand model, fixed for life |
 | `alive` | `bool` | no | Dead people stay in the arrays (so dot-grid indices never move) |
 | `policy_id` | `int32` | no | **To change (12 Dec):** a person can hold several policies at once, so `Policies.person` is the source of truth and this column goes (or becomes a derived count of in-force policies) |
