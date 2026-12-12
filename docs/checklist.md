@@ -47,13 +47,13 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 
 **`state.py`** (minimal now; `Insurer`, `Decisions`, `Report` grow later)
 - [ ] D · `GameConfig` dataclass: province, $N$, `dt` (1 or ¼), horizon, every assumption parameter with its `A-` ID, tables as arrays
-- [ ] D · Ages and policy durations stored in quarters (`uint16`), so both time steps share one representation
+- [ ] D · Continuous ages (Devon, 12 Dec): store each person's `birth_time` (`float32`, births uniform over the year); exact age $= t - \text{birth\_time}$. Policy durations stay in quarters (`uint16`), since policies start on turn boundaries
 - [ ] D · `People` arrays with compact dtypes (`game-loop.md` §2.2)
 - [ ] D · Seed handling: `SeedSequence` streams per (year, stream); fix `spec.md` §13 signature
 - [ ] D · Test: memory per life under 100 B at $N = 500{,}000$
 
 **`population.py`**
-- [ ] D · Draw $N$ lives aged 18+ by Gauteng age/sex shares, uniform age (in quarters) within group; top group spread over 80–100 (spec §2, changed 11 Dec for whole life, funeral, annuities)
+- [ ] D · Draw $N$ lives aged 18+ by Gauteng age/sex shares, uniform continuous age within group; top group spread over 80–100 (spec §2, changed 11 Dec for whole life, funeral, annuities)
 - [ ] D · Income band and smoker flag (assumed prevalences)
 - [ ] D · Gamma frailty, mean 1, variance $\sigma^2$ (and $\sigma^2 = 0$ means everyone is exactly 1)
 - [ ] D · New 18-year-old cohort each year; ageing by `dt`
@@ -70,11 +70,11 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Income and smoker multipliers, normalised to average 1
 - [ ] D · Province multiplier by bisection on $\mathring e_0$
 - [ ] D · Channel selection factor $M_{\text{sel}}(c, d)$
-- [ ] D · Death draws from the deaths stream, with $q$ over one step: $1 - e^{-\mu\, dt}$
+- [ ] D · Death draws from the deaths stream, with $q$ over one step: $1 - e^{-\int \mu}$; when a birthday falls inside the step, split it: $\int\mu = \mu_x h_1 + \mu_{x+1} h_2$ (vectorised with `np.floor` and `np.minimum`). Test: $dt = 1$ with integer ages gives the table $q_x$; four quarters from age $x + u$ multiply to the constant-force ${}_1p_{x+u}$
 - [ ] D · Tests: $e_0$ calibration within 0.1 years; mean deaths ≈ $\sum q$ across seeds; dead stay dead; changing another stream's seed doesn't change who dies
 
 **Policy records** (new, for the export; observable only)
-- [ ] D · `Policies` table, one row per policy (not per person, because a person can lapse and buy again): person id, insurer, channel, entry quarter, entry age in quarters, sex, term, sum insured, exit quarter, exit reason (death / lapse / expiry / in force)
+- [ ] D · `Policies` table, one row per policy (not per person, because a person can lapse and buy again): person id, insurer, channel, entry quarter, exact age at entry, sex, term, sum insured, exit quarter, exit reason (death / lapse / expiry / in force)
 - [ ] D · Stub book: each quarter a fixed share of eligible uninsured people buy (no pricing yet), a flat lapse rate $1-(1-w)^{dt}$, expiry at term. Replaced by `market.py` and `lapses.py` in week 4
 - [ ] D · Export function: returns the insurer's policy records as plain columns (no file I/O in the engine), from an allow-list of observable fields only
 - [ ] D · Tests: exported columns equal the allow-list (no frailty, no true $q$); in force at end = entries − deaths − lapses − expiries; exported deaths match the simulated deaths of policyholders; entry ≤ exit for every row
@@ -155,6 +155,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tests: $w = 0$ reproduces the mortality-only results exactly; $(aq)^d + (aq)^w + (ap) = 1$; R cross-check of one lapse-supported premium
 
 **Product line-up: tiers, start choice and unlocks** (demo core = level term, decreasing term, endowment; stretch = whole life, member-only funeral)
+- [ ] D · Pricing age convention: integer age at entry = age nearest birthday (logged as an assumption); the exact age is kept on the policy for exposure work
 - [ ] D · `Product` type in config with a tier (basic / intermediate / advanced); each insurer keeps its launched products and a price list per product
 - [ ] D · Start choice: the player picks 1–2 basic products; validation refuses intermediate or advanced at the start
 - [ ] D · Decreasing term (bond cover): sum insured schedule $S_t$, EPVs with $\sum v^{t+1} S_{t+1}\, {}_{t|}q_x$

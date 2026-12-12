@@ -58,22 +58,25 @@ Think of it as nested dataclasses. Per-life data are numpy arrays of the same le
 
 | Column | dtype | Hidden? | Notes |
 |---|---|---|---|
-| `age` | `uint16` | no | Age in quarters (decided 11 Dec: both time steps share one representation); ages 18+ |
+| `birth_time` | `float32` | no | Exact birth time in years relative to the game start (negative for people alive at start). Births are uniform over the year (Devon, 12 Dec 2026), so exact age $= t - \text{birth\_time}$ is continuous; store the birth time rather than an age so nothing drifts from repeated `+= dt`. Ages 18+ |
 | `sex` | `uint8` | no | 0 = M, 1 = F |
 | `income_band` | `uint8` | no | 1 to 5 |
 | `smoker` | `bool` | no | Observable, but not a rating factor in the demo |
-| `frailty` | `float32` | **yes** | $Z_i$, fixed for life |
+| `dependants` | `uint8` | no | Number of people relying on their income; drives demand (Devon, 12 Dec 2026) |
+| `home_loan` | `bool` | no | Has a bond; drives bond cover (decreasing term) demand |
+| `bmi_band` | `uint8` | underwriting | 1 underweight, 2 normal, 3 overweight, 4 obese, 5 severely obese |
+| `conditions` | `uint8` | underwriting | Bit flags: diabetes 1, hypertension 2, heart disease 4, cancer history 8 (bits 16–128 free) |
+| `hiv` | `bool` | underwriting | |
+| `occupation_class` | `uint8` | underwriting | 1 (office) to 4 (hazardous) |
+| `education` | `uint8` | underwriting | 1 none/primary, 2 some secondary, 3 matric, 4 diploma/degree |
+| `frailty` | `float32` | **yes** | $Z_i$, fixed for life. Plan: $\ln Z_i = \sum_k \beta_k \cdot \text{trait}_{ik} + \text{hidden residual}$, so underwriting reveals part of the risk |
+| `propensity` | `float32` | **yes** | $\eta_i$, personal appetite for insurance in the mixed-logit demand model, fixed for life |
 | `alive` | `bool` | no | Dead people stay in the arrays (so dot-grid indices never move) |
-| `insurer` | `int8` | no | −1 = no cover, else insurer index |
-| `channel` | `uint8` | no | 0 = none, 1 = broker, 2 = direct |
-| `start_year` | `int16` | no | Year the policy was bought; duration $d = t - \text{start\_year}$ |
-| `entry_age` | `uint8` | no | Age at purchase |
-| `term` | `uint8` | no | $n$ |
-| `sum_insured` | `float32` | no | $S_i$ |
-| `gross_premium` | `float32` | no | $G_i$, the price actually charged, locked at purchase |
-| `q_true` | `float32` | **yes** | Recomputed each step, kept for the debug report |
+| `policy_id` | `int32` | no | −1 = no cover, else the row of the person's current policy in `Policies` |
 
-Memory check: about 25 bytes per life stored, well inside the 100 B/life budget the benchmark confirmed.
+"Underwriting" columns are known to an insurer only for people it underwrites (`UNDERWRITING_COLUMNS` in `state.py`); hidden columns are never shown or exported (`HIDDEN_COLUMNS`). Coded columns use 0 for "not set yet". `q_true` is not stored on `People`: it is recomputed each step and kept in the debug report.
+
+Memory check: 27 bytes per life (built 12 Dec 2026 in `state.py`, tested), well inside the 100 B/life budget the benchmark confirmed.
 
 **Growth:** each year about $N \cdot \pi_{18}$ new 18-year-olds are appended. Over 20 years that's roughly +30–40% rows. Uninsured people over 65 are simply ignored by the market (masked out), not deleted.
 
@@ -110,7 +113,7 @@ DebugReport (tests and research only): true average $q$, true A/E, frailty mix o
 - new business by channel **and by entry-age band** (18–29, 30–39, 40–49, 50–64)
 - deaths, expected deaths on the insurer's basis and quarterly A/E (count and amount), lapses and expiries by channel
 - cash flows: premiums, claims paid, commission, expenses, overhead, investment income
-- reserves at the start and end of the quarter, free assets before and after, and a cover ratio $(	ext{assets} - V)/	ext{SCR}$
+- reserves at the start and end of the quarter, free assets before and after, and a cover ratio $(\text{assets} - V)/\text{SCR}$
 - **notable claims:** the few largest death claims, plus the earliest by policy duration (sum insured, age, sex, channel, duration). These are observable facts about real simulated lives, not hidden traits
 - new-business market share and each rival's published premium
 
@@ -206,11 +209,11 @@ The engine takes a time step `dt` in `GameConfig`: 1 (yearly) or ¼ (quarterly, 
 
 | Piece | Yearly | Quarterly ($h = \tfrac14$) |
 |---|---|---|
-| Death probability per step | ${}_1q_x$ | ${}_hq_{x+u}$ from the annual table with a fractional-age assumption: UDD ${}_hq_{x+u} = \frac{h\,q_x}{1 - u\,q_x}$ or constant force ${}_hq_{x+u} = 1 - (1-q_x)^h$ **[assumption: pick one]**. The hidden truth already uses constant force |
+| Death probability per step (birthday inside the step: split the step at the birthday and add the two force pieces, $\mu_x\,h_1 + \mu_{x+1}\,h_2$, vectorised) | ${}_1q_x$ | ${}_hq_{x+u}$ from the annual table with a fractional-age assumption: UDD ${}_hq_{x+u} = \frac{h\,q_x}{1 - u\,q_x}$ or constant force ${}_hq_{x+u} = 1 - (1-q_x)^h$ **[assumption: pick one]**. The hidden truth already uses constant force |
 | Premiums | annual in advance, $\ddot a_{x:\overline{n}\vert}$ | quarterly in advance, $\ddot a^{(4)}_{x:\overline{n}\vert}$ |
 | Reserves | integer durations | every quarter; recursion $({}_tV + P/4)(1+i)^{1/4} = {}_{1/4}q\,S + {}_{1/4}p\;{}_{t+1/4}V$ |
 | Lapses, shopping, interest | annual rates | $1-(1-w)^{h}$, $1-(1-s)^h$, $(1+i)^h$ |
-| Ages, durations | years | stored in quarters (`uint16`) |
+| Ages, durations | years | exact ages are continuous (from `birth_time`); policy durations in quarters (`uint16`), since policies start on turn boundaries |
 | Reports | yearly | short report each quarter; full year-end report (A/E, credibility, SCR) every Q4 |
 
 Death claims are still paid at the end of the step (now end of the quarter). Bots reprice once a year. The test oracle stays *Formulae and Tables*: run with `dt = 1` and the annual values must come out exactly.
