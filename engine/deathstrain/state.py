@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field, fields
+from datetime import date, datetime, timedelta
 
 import numpy as np
 
@@ -27,6 +28,7 @@ class GameConfig:
     n_lives: int = 500_000
     dt: float = 0.25
     horizon_years: int = 20
+    start_date: date = date(2026, 1, 1)  # calendar date of t = 0; only used to show dates
     tables: dict[str, LifeTable] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -46,6 +48,9 @@ class GameConfig:
                 f"horizon_years must be a whole number from 1 to {MAX_HORIZON_YEARS}, "
                 f"got {self.horizon_years!r}"
             )
+
+        if not isinstance(self.start_date, date) or isinstance(self.start_date, datetime):
+            raise ValueError(f"start_date must be a datetime.date, got {self.start_date!r}")
 
         for name, table in self.tables.items():
             if not isinstance(table, LifeTable):
@@ -325,6 +330,31 @@ class Person:
     def has_condition(self, name: str) -> bool:
         """True if this person has the named condition, e.g. "diabetes"."""
         return (self.conditions & CONDITION_FLAGS[name]) != 0
+
+
+# ---------------------------------------------------------------------------
+# Part 4b: calendar dates
+# Claude-assisted (12 Dec 2026): written in the "Build population.py" thread.
+# Logged in docs/AUTHORSHIP.md.
+# ---------------------------------------------------------------------------
+
+DAYS_PER_YEAR = 365.25  # birth_time is in years; a year is this many days on the calendar
+
+
+def date_at(t: float, start_date: date) -> date:
+    """The calendar date at time t (years since game start), to the nearest day."""
+    return start_date + timedelta(days=round(float(t) * DAYS_PER_YEAR))
+
+
+def birth_date(person: "Person", start_date: date) -> date:
+    """A person's exact birthday as a calendar date, derived from birth_time.
+
+    Not stored: birth_time is the single source of truth, so the two can't
+    disagree. Rounded to the nearest day, so exact age from birth_time can differ
+    from the date by under half a day. Years are 365.25 days, so the date can
+    drift a day or so from the real calendar (e.g. across 29 February).
+    """
+    return date_at(person.birth_time, start_date)
 
 
 # ---------------------------------------------------------------------------

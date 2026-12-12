@@ -9,6 +9,8 @@ from dataclasses import FrozenInstanceError, dataclass
 import numpy as np
 import pytest
 
+from datetime import date, datetime
+
 from deathstrain.state import (
     CONDITION_FLAGS,
     EMPTY_VALUES,
@@ -17,6 +19,8 @@ from deathstrain.state import (
     STREAMS,
     UNDERWRITING_COLUMNS,
     GameConfig,
+    birth_date,
+    date_at,
     People,
     Person,
     assumption,
@@ -40,6 +44,7 @@ def test_config_defaults():
     assert c.dt == 0.25
     assert c.horizon_years == 20
     assert c.tables == {}
+    assert c.start_date == date(2026, 1, 1)
 
 
 def test_quarterly_steps():
@@ -433,3 +438,46 @@ def test_streams_look_uniform():
 def test_rng_for_refuses_bad_inputs(args, word):
     with pytest.raises(ValueError, match=word):
         rng_for(*args)
+
+
+# --- Calendar dates ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("bad", ["2026-01-01", 2026, None, datetime(2026, 1, 1)])
+def test_bad_start_date_refused(bad):
+    with pytest.raises(ValueError, match="start_date"):
+        GameConfig(start_date=bad)
+
+
+def _person(birth_time):
+    p = People.empty(1)
+    p.birth_time[:] = birth_time
+    return p.person(0)
+
+
+def test_date_at_whole_years():
+    start = date(2026, 1, 1)
+    assert date_at(0, start) == start
+    assert date_at(1, start) == date(2027, 1, 1)  # 365.25 days rounds to 365 here
+    assert date_at(4, start) == date(2030, 1, 1)  # 4 * 365.25 = 1461 days, one leap day
+
+
+def test_birth_date_a_40_year_old_at_the_start():
+    # born exactly 40 years before 1 Jan 2026 -> 1 Jan 1986
+    assert birth_date(_person(-40.0), date(2026, 1, 1)) == date(1986, 1, 1)
+
+
+def test_birth_date_fractional():
+    # 31.5 years * 365.25 = 11505.4 days, rounded to 11505 days before 1 Jan 2026
+    assert birth_date(_person(-31.5), date(2026, 1, 1)) == date(1994, 7, 3)
+
+
+def test_birth_date_ordering_matches_birth_time():
+    start = date(2026, 1, 1)
+    older, younger = _person(-50.2), _person(-30.7)
+    assert birth_date(older, start) < birth_date(younger, start)
+
+
+def test_birth_date_moves_with_start_date():
+    p = _person(-25.0)
+    assert birth_date(p, date(2030, 1, 1)).year == birth_date(p, date(2026, 1, 1)).year + 4
