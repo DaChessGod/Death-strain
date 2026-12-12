@@ -73,7 +73,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const NICE = {income:"Income band 1 to 5", smoker_ratio:"Smoker ratio by age band", smoker_gap:"Smoker hidden gap", bmi:"BMI bands", conditions:"Diabetes, hypertension, heart disease, cancer", hiv:"HIV positive", occupation:"Occupation class 1 to 4", age_taper:"Old-age taper by age band"};
+const NICE = {income:"Income band 1 to 5", smoker_ratio:"Smoker ratio by age band", smoker_gap:"Smoker hidden gap", bmi:"BMI bands", conditions:"Diabetes, hypertension, heart disease, cancer", hiv:"HIV positive", occupation:"Occupation class 1 to 4", taper_from_age:"Taper starts at age", taper_to_age:"Taper ends at age", taper_floor:"Share of excess kept after that"};
 let busy = false;
 
 async function call(path, body) {

@@ -44,8 +44,8 @@ class MortalityAssumptions:
         "Relative mortality by income band 1 to 5 (top band 30-50% of the bottom, spec 3)",
     )
     smoker_ratio: tuple = assumption(
-        (1.8, 1.9, 1.9, 1.8, 1.6, 1.45, 1.3), "A-MORT-SMK",
-        "Smoker / non-smoker ratio R_x by age band, before the hidden gap",
+        (1.8, 1.9, 1.9, 1.8, 1.65, 1.5, 1.4), "A-MORT-SMK",
+        "Smoker / non-smoker ratio R_x by age band, before the hidden gap (already age-graded, so not tapered)",
     )
     smoker_gap: float = assumption(
         1.2, "A-MORT-SMKGAP",
@@ -67,9 +67,14 @@ class MortalityAssumptions:
         (0.9, 1.0, 1.1, 1.3), "A-MORT-OCC",
         "Relative mortality by occupation class 1 (office) to 4 (hazardous)",
     )
-    age_taper: tuple = assumption(
-        (1.0, 1.0, 1.0, 1.0, 1.0, 0.7, 0.4), "A-MORT-TAPER",
-        "By age band: share of each excess (M - 1) kept; relative risks fade in old age",
+    taper_from_age: float = assumption(
+        60.0, "A-MORT-TAPERFROM", "Exact age from which relative risks start to fade (share of each excess kept falls from 1)"
+    )
+    taper_to_age: float = assumption(
+        85.0, "A-MORT-TAPERTO", "Exact age by which the share of each excess kept has fallen to the floor"
+    )
+    taper_floor: float = assumption(
+        0.4, "A-MORT-TAPER", "Share of each excess (M - 1) kept from the end age on; falls in a straight line from 1"
     )
 
     def __post_init__(self) -> None:
@@ -79,7 +84,6 @@ class MortalityAssumptions:
             "bmi": N_BMI,
             "conditions": len(CONDITION_ORDER),
             "occupation": N_OCCUPATION,
-            "age_taper": N_AGE_BANDS,
         }
         for name, size in sizes.items():
             value = getattr(self, name)
@@ -91,8 +95,12 @@ class MortalityAssumptions:
             raise ValueError(f"smoker_gap must be above 0, got {self.smoker_gap!r}")
         if not self.hiv > 0:
             raise ValueError(f"hiv must be above 0, got {self.hiv!r}")
-        if not all(0 <= v <= 1 for v in self.age_taper):
-            raise ValueError(f"age_taper values must be from 0 to 1, got {self.age_taper!r}")
+        if not 0 <= self.taper_floor <= 1:
+            raise ValueError(f"taper_floor must be from 0 to 1, got {self.taper_floor!r}")
+        if not 0 < self.taper_from_age < self.taper_to_age:
+            raise ValueError(
+                f"need 0 < taper_from_age < taper_to_age, got {self.taper_from_age!r} and {self.taper_to_age!r}"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -101,19 +109,26 @@ class MortalityAssumptions:
 # ---------------------------------------------------------------------------
 
 
+def taper(age: np.ndarray, ma: MortalityAssumptions) -> np.ndarray:
+    """Share of each excess (M - 1) kept at each exact age: 1 up to taper_from_age, then a
+    straight line down to taper_floor at taper_to_age, and the floor after that."""
+    span = ma.taper_to_age - ma.taper_from_age
+    return np.clip(1 - (1 - ma.taper_floor) * (np.asarray(age, dtype=float) - ma.taper_from_age) / span, ma.taper_floor, 1.0)
+
+
 def raw_multiplier(people: People, t: float, ma: MortalityAssumptions) -> np.ndarray:
     """Each person's trait multiplier before normalising: the product of the six trait factors.
 
-    Every factor f has its excess shrunk by the age taper, 1 + taper * (f - 1), so relative
-    risks fade in old age. Frailty and the province multiplier are not in here.
+    Every factor f except smoking has its excess shrunk by the age taper, 1 + taper * (f - 1),
+    so relative risks fade smoothly in old age. The smoker ratio is already graded by age
+    band, so it is left out of the taper. Frailty and the province multiplier are not in here.
     """
     band = trait_age_band(people.age(t))
-    taper = np.asarray(ma.age_taper, dtype=float)[band]
+    shrink = taper(people.age(t), ma)
     smoker_r = np.asarray(ma.smoker_ratio, dtype=float)[band]
 
     factors = [
         np.asarray(ma.income, dtype=float)[people.income_band.astype(int) - 1],
-        np.where(people.smoker, 1 + ma.smoker_gap * (smoker_r - 1), 1.0),
         np.asarray(ma.bmi, dtype=float)[people.bmi_band.astype(int) - 1],
         np.where(people.hiv, ma.hiv, 1.0),
         np.asarray(ma.occupation, dtype=float)[people.occupation_class.astype(int) - 1],
@@ -123,9 +138,9 @@ def raw_multiplier(people: People, t: float, ma: MortalityAssumptions) -> np.nda
         has = (people.conditions & np.uint8(CONDITION_FLAGS[name])) != 0
         factors.append(np.where(has, mult, 1.0))
 
-    product = np.ones(len(people))
+    product = np.where(people.smoker, 1 + ma.smoker_gap * (smoker_r - 1), 1.0)  # not tapered
     for f in factors:
-        product *= 1 + taper * (f - 1)
+        product *= 1 + shrink * (f - 1)
     return product
 
 
