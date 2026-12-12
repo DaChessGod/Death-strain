@@ -19,9 +19,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent.parent / "engine"), str(Path
 
 from deathstrain.mortality import (  # noqa: E402
     MortalityAssumptions,
-    calibrate_province,
-    draw_deaths,
-    normalisation,
+    build_mortality_model,
 )
 from deathstrain.population import draw_population, new_entrants, trait_age_band  # noqa: E402
 from deathstrain.state import rng_for  # noqa: E402
@@ -46,10 +44,11 @@ class Game:
         self.n, self.seed, self.dt, self.ma = n, seed, dt, ma
         self.pa = load_population_assumptions(frailty_variance=frailty_variance)
         self.people = draw_population(n, self.pa, rng_for(seed, 0, "population"))
-        self.norm = normalisation(self.people, 0.0, ma)
-        self.tables = tuple(load_wpp_table(s) for s in SEXES)
         e0 = load_gauteng_e0()
-        self.province = tuple(calibrate_province(t, e0[s]) for t, s in zip(self.tables, SEXES))
+        self.model = build_mortality_model(
+            self.people, tuple(load_wpp_table(s) for s in SEXES), tuple(e0[s] for s in SEXES), ma
+        )
+        self.province = self.model.province
         self.step = 0
         self.stats = {g: [np.zeros(len(v[1])), np.zeros(len(v[1]))] for g, v in GROUPS.items()}  # deaths, exposure
         self.deaths_by_year = []
@@ -62,8 +61,7 @@ class Game:
         for _ in range(round(years / self.dt)):
             p, t = self.people, self.t
             before = p.alive.copy()
-            died, _ = draw_deaths(p, t, self.dt, rng_for(self.seed, self.step, "deaths"),
-                                  self.tables, self.province, self.ma, self.norm)
+            died, _ = self.model.draw_deaths(p, t, self.dt, rng_for(self.seed, self.step, "deaths"))
             for g, (cat, names) in GROUPS.items():
                 c = cat(p, t)
                 self.stats[g][0] += np.bincount(c[died], minlength=len(names))

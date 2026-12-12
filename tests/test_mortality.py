@@ -180,3 +180,13 @@ def test_other_streams_and_new_entrants_do_not_change_who_dies(pop):
     assert np.array_equal(base, deaths(other_stream_first=True))
     entrants = draw_population(500, load_population_assumptions(), rng_for(8, 0, "population"))
     assert np.array_equal(base, deaths(extra=entrants))
+
+
+def test_model_built_once_matches_the_loose_functions(pop):
+    from deathstrain.mortality import build_mortality_model
+
+    e0 = load_gauteng_e0()
+    model = build_mortality_model(pop, TABLES, (e0["male"], e0["female"]))
+    assert model.province == (calibrate_province(TABLES[0], e0["male"]), calibrate_province(TABLES[1], e0["female"]))
+    expected = death_probabilities(pop, 0.0, 0.25, TABLES, model.province, MortalityAssumptions(), model.norm)
+    assert np.array_equal(model.probabilities(pop, 0.0, 0.25), expected)
