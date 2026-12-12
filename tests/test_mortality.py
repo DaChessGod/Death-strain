@@ -160,3 +160,23 @@ def test_deaths_match_expected_and_the_dead_stay_dead(pop):
         again, _ = draw_deaths(p, 1.0, 1.0, rng_for(seed, 1, "deaths"), TABLES, province, ma, norm)
         assert not (again & died).any()  # nobody dies twice
     assert np.mean(counts) == pytest.approx(expected, abs=5 * np.sqrt(expected / 30))
+
+
+def test_other_streams_and_new_entrants_do_not_change_who_dies(pop):
+    ma = MortalityAssumptions()
+    norm = normalisation(pop, 0.0, ma)
+
+    def deaths(extra=None, other_stream_first=False):
+        people = People.empty(0)  # a fresh copy each time, since drawing kills people
+        people.append(pop)
+        if extra is not None:
+            people.append(extra)
+        if other_stream_first:
+            rng_for(7, 0, "lapses").random(1000)  # another stream in use: must make no difference
+        died, _ = draw_deaths(people, 0.0, 0.25, rng_for(7, 0, "deaths"), TABLES, (0.8, 0.9), ma, norm)
+        return died[: len(pop)]
+
+    base = deaths()
+    assert np.array_equal(base, deaths(other_stream_first=True))
+    entrants = draw_population(500, load_population_assumptions(), rng_for(8, 0, "population"))
+    assert np.array_equal(base, deaths(extra=entrants))
