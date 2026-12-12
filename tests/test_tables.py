@@ -64,15 +64,23 @@ def test_am92_loads_with_expected_age_range(am92):
     assert am92.number_of_ages == 102
 
 
-def test_is_closed(am92, sa8590_light):
-    assert am92.is_closed            # AM92 ends with q_120 = 1
-    assert not sa8590_light.is_closed  # SA85-90 stops at 104 with q < 1
+def test_closed_table_is_left_as_published(am92):
+    assert am92.is_closed  # AM92 ends with q_120 = 1, so no age is added
+    assert am92.last_age == 120
+
+
+def test_open_table_is_kept_as_published(sa8590_light):
+    # Decision (12 Dec 2026): open tables are not closed silently; close_table() does it.
+    raw = np.loadtxt(DATA / "sa8590_light_ultimate.csv", delimiter=",", skiprows=1)
+    assert not sa8590_light.is_closed
+    assert sa8590_light.last_age == raw[-1, 0]
+    np.testing.assert_array_equal(sa8590_light.qx_table, raw[:, 1])
 
 
 def test_unsorted_input_is_sorted_and_each_q_keeps_its_age():
-    t = LifeTable(qx_table=[0.3, 0.1, 0.2], ages=[42, 40, 41], name="shuffled")
+    t = LifeTable(qx_table=[1.0, 0.1, 0.2], ages=[42, 40, 41], name="shuffled")
     np.testing.assert_array_equal(t.ages, [40, 41, 42])
-    np.testing.assert_array_equal(t.qx_table, [0.1, 0.2, 0.3])
+    np.testing.assert_array_equal(t.qx_table, [0.1, 0.2, 1.0])
 
 
 def test_whole_number_float_ages_are_accepted_and_stored_as_int():
@@ -229,8 +237,76 @@ def test_kpx_past_the_end_of_a_closed_table_is_zero():
 
 @needs("kpx")
 def test_kpx_refuses_an_open_table(sa8590_light):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="close_table"):
         tables.kpx(sa8590_light, np.array([40]), 10)
+
+
+@needs("kpx")
+def test_kpx_works_on_a_closed_open_table(sa8590_light, am92):
+    closed, _ = tables.close_table(sa8590_light, am92)
+    x = np.arange(sa8590_light.starting_age, sa8590_light.last_age + 1)
+    np.testing.assert_allclose(tables.kpx(closed, x, 1)[:, 1], 1 - sa8590_light.qx(x))
+
+
+# ---------------------------------------------------------------------------
+# close_table(table, reference, fit_years)
+# ---------------------------------------------------------------------------
+
+def test_truncated_am92_closed_on_am92_gives_am92_back(am92):
+    cut = LifeTable(qx_table=am92.qx_table[am92.ages <= 100],
+                    ages=am92.ages[am92.ages <= 100], name="AM92 to 100")
+    closed, fit = tables.close_table(cut, am92)
+    assert fit.alpha == pytest.approx(0, abs=1e-9)
+    assert fit.beta == pytest.approx(1, abs=1e-9)
+    np.testing.assert_array_equal(closed.ages, am92.ages)
+    np.testing.assert_allclose(closed.qx_table, am92.qx_table, rtol=1e-9)
+
+
+def test_close_table_recovers_known_alpha_and_beta(am92):
+    # Build a table that follows the model exactly, then check the fit finds it.
+    ages = np.arange(60, 101)
+    lq = np.log(am92.qx(ages) / (1 - am92.qx(ages)))
+    q = 1 / (1 + np.exp(-(-0.3 + 0.9 * lq)))
+    _, fit = tables.close_table(LifeTable(q, ages, "synthetic"), am92)
+    assert fit.alpha == pytest.approx(-0.3, abs=1e-9)
+    assert fit.beta == pytest.approx(0.9, abs=1e-9)
+
+
+def test_close_table_keeps_data_and_closes_sa8590(sa8590_light, am92):
+    closed, fit = tables.close_table(sa8590_light, am92)
+    assert closed.is_closed
+    assert closed.last_age == am92.last_age
+    assert fit.last_data_age == sa8590_light.last_age
+    data = closed.ages <= sa8590_light.last_age
+    np.testing.assert_array_equal(closed.qx_table[data], sa8590_light.qx_table)
+    # From the last data age on, q never falls
+    tail = closed.ages >= sa8590_light.last_age
+    assert np.all(np.diff(closed.qx_table[tail]) >= 0)
+
+
+def test_closed_table_is_returned_unchanged(am92):
+    closed, fit = tables.close_table(am92, am92)
+    assert closed is am92 and fit is None
+
+
+@pytest.mark.parametrize(
+    "make_reference, why",
+    [
+        (lambda am92, sa: sa, "open reference"),
+        (lambda am92, sa: LifeTable(am92.qx_table[am92.ages <= 104].copy(),
+                                    am92.ages[am92.ages <= 104], "short"), "reference too short"),
+    ],
+    ids=["open reference", "reference ends too early"],
+)
+def test_close_table_rejects_bad_reference(am92, sa8590_light, make_reference, why):
+    with pytest.raises(ValueError):
+        tables.close_table(sa8590_light, make_reference(am92, sa8590_light))
+
+
+def test_close_table_needs_three_usable_ages(am92):
+    t = LifeTable(qx_table=[0.0, 0.0, 0.5], ages=[98, 99, 100], name="tiny")
+    with pytest.raises(ValueError, match="at least 3"):
+        tables.close_table(t, am92)
 
 
 # ---------------------------------------------------------------------------

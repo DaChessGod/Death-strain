@@ -61,6 +61,9 @@ class LifeTable:
                 f"e.g. {', '.join(examples)}"
             )
 
+        # Open tables (last q below 1) are kept as published: is_closed reports it,
+        # and close_table() extends them explicitly (decision, 12 Dec 2026).
+
         # frozen=True only stops reassigning the fields; this stops changing values
         # inside the arrays (e.g. table.qx_table[5] = 0.9). Sorting above made new
         # arrays, so the caller's own arrays are left writable.
@@ -110,18 +113,18 @@ class LifeTable:
 # One age in: 1-D array of length k + 1.
 # Array of ages in: 2-D array, one row per age, k + 1 columns.
 def kpx(table: LifeTable, age: int | np.ndarray, k: int) -> np.ndarray:
-    if not table.is_closed:
-        raise ValueError(
-            f"{table.name}: kpx needs a closed table (q = 1 at the last age), "
-            f"but q at age {table.last_age} is {table.qx_table[-1]}"
-        )
     if isinstance(k, bool) or not isinstance(k, (int, np.integer)) or k < 0:
         raise ValueError(f"k must be a whole number of years, 0 or more, got {k!r}")
+    if not table.is_closed:
+        raise ValueError(
+            f"{table.name}: table is open (last q is below 1); close it first "
+            f"with close_table()"
+        )
     start = table.age_index(age)  # raises if any age is not in the table
 
     # survival[i] = chance a life at the table's first age reaches first age + i,
     # i.e. l(first age + i) / l(first age). It has number_of_ages + 1 entries; the
-    # last is 0 because the table is closed.
+    # last is 0 because the table is closed (q = 1 at the last age).
     survival = np.concat(([1.0], np.cumprod(1 - table.qx_table)))
 
     # kpx = l(x+k) / l(x). Build every (age, k) position at once; positions past
@@ -129,8 +132,92 @@ def kpx(table: LifeTable, age: int | np.ndarray, k: int) -> np.ndarray:
     positions = np.minimum(start[..., None] + np.arange(k + 1), table.number_of_ages)
     return(survival[positions] / survival[start][..., None])
 
-    
+
+# ---------------------------------------------------------------------------
+# Closing an open table
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class LogitFit:
+    """What close_table did, so it can be shown in the UI and logged as an assumption."""
+    alpha: float              # level shift on the logit scale
+    beta: float               # slope: 1 = same age pattern as the reference
+    first_fit_age: int
+    last_fit_age: int
+    last_data_age: int        # ages above this are extrapolated, not data
+    reference_name: str
 
 
+def _logit(q: np.ndarray) -> np.ndarray:
+    return np.log(q / (1 - q))
 
+
+def _inv_logit(y: np.ndarray) -> np.ndarray:
+    return 1 / (1 + np.exp(-y))
+
+
+def close_table(
+    table: LifeTable, reference: LifeTable, fit_years: int = 20
+) -> tuple[LifeTable, LogitFit | None]:
+    """Extend an open table to the end of a closed reference table.
+
+    Relational logit model on q_x (Brass-type; Brass's original works on l_x):
+        logit q_x(table) = alpha + beta * logit q_x(reference)
+    alpha and beta are fitted by least squares over the table's last `fit_years`
+    ages, then used to project q_x for every age the table is missing, up to the
+    reference's last age. The reference is closed (q = 1 at its end), so the
+    result is too. Published rates are never changed.
+
+    A closed table is returned unchanged (with fit None).
+    """
+    if table.is_closed:
+        return table, None
+    if not reference.is_closed:
+        raise ValueError(f"reference {reference.name} must be closed")
+    if reference.last_age <= table.last_age:
+        raise ValueError(
+            f"reference {reference.name} ends at {reference.last_age}, so it cannot "
+            f"extend {table.name} past {table.last_age}"
+        )
+    if (isinstance(fit_years, bool) or not isinstance(fit_years, (int, np.integer))
+            or fit_years < 3):
+        raise ValueError(f"fit_years must be a whole number, 3 or more, got {fit_years!r}")
+
+    # Fit ages: the table's last `fit_years` ages that the reference also covers,
+    # dropping any q of exactly 0 or 1 (their logit is infinite).
+    fit_ages = np.arange(max(table.starting_age, reference.starting_age,
+                             table.last_age - fit_years + 1), table.last_age + 1)
+    q_tab, q_ref = table.qx(fit_ages), reference.qx(fit_ages)
+    usable = (q_tab > 0) & (q_tab < 1) & (q_ref > 0) & (q_ref < 1)
+    if np.count_nonzero(usable) < 3:
+        raise ValueError(
+            f"{table.name}: need at least 3 ages with 0 < q < 1 in both tables "
+            f"to fit the logit model, found {np.count_nonzero(usable)}"
+        )
+    beta, alpha = np.polyfit(_logit(q_ref[usable]), _logit(q_tab[usable]), 1)
+    if beta <= 0:
+        raise ValueError(
+            f"{table.name}: fitted beta = {beta:.3f} (must be positive; the table's "
+            f"old-age pattern does not follow {reference.name})"
+        )
+
+    # Project the missing ages. Where the reference has q = 1 (its last age), the
+    # logit is infinite and the projection is exactly 1.
+    new_ages = np.arange(table.last_age + 1, reference.last_age + 1)
+    q_ref_new = reference.qx(new_ages)
+    inside = q_ref_new < 1
+    q_new = np.ones_like(q_ref_new)
+    q_new[inside] = _inv_logit(alpha + beta * _logit(q_ref_new[inside]))
+
+    closed = LifeTable(
+        qx_table=np.concatenate((table.qx_table, q_new)),
+        ages=np.concatenate((table.ages, new_ages)),
+        name=f"{table.name} (closed with logit on {reference.name})",
+    )
+    fit = LogitFit(
+        alpha=float(alpha), beta=float(beta),
+        first_fit_age=int(fit_ages[usable][0]), last_fit_age=int(fit_ages[usable][-1]),
+        last_data_age=table.last_age, reference_name=reference.name,
+    )
+    return closed, fit
 
