@@ -109,6 +109,18 @@ class MortalityAssumptions:
 # ---------------------------------------------------------------------------
 
 
+# Normalisation cells: the trait bands up to 75, then 5-year cells above. The taper changes
+# with exact age, so a wide 75+ cell (dominated by 75-84) would leave 90-year-olds with an
+# average multiplier well below 1.
+NORM_AGE_STARTS = np.array([18, 25, 35, 45, 55, 65, 75, 80, 85, 90, 95], dtype=np.float32)
+N_NORM_BANDS = NORM_AGE_STARTS.size
+
+
+def norm_age_band(age: np.ndarray) -> np.ndarray:
+    """Index (0 to 10) of each person's normalisation cell, from their exact age."""
+    return np.maximum(np.searchsorted(NORM_AGE_STARTS, age, side="right") - 1, 0)
+
+
 def taper(age: np.ndarray, ma: MortalityAssumptions) -> np.ndarray:
     """Share of each excess (M - 1) kept at each exact age: 1 up to taper_from_age, then a
     straight line down to taper_floor at taper_to_age, and the floor after that."""
@@ -145,16 +157,16 @@ def raw_multiplier(people: People, t: float, ma: MortalityAssumptions) -> np.nda
 
 
 def normalisation(people: People, t: float, ma: MortalityAssumptions) -> np.ndarray:
-    """Average raw multiplier of the living in each [age band, sex] cell (1.0 if a cell is empty).
+    """Average raw multiplier of the living in each [normalisation age cell, sex] (see NORM_AGE_STARTS) (1.0 if a cell is empty).
 
     Computed on the starting population, and again once a game year (MortalityModel.renormalised),
     so that dividing by it keeps the average life's trait multiplier at 1.
     """
     raw = raw_multiplier(people, t, ma)
-    band = trait_age_band(people.age(t))
+    band = norm_age_band(people.age(t))
     alive = people.alive
-    norm = np.ones((N_AGE_BANDS, N_SEXES))
-    for b in range(N_AGE_BANDS):
+    norm = np.ones((N_NORM_BANDS, N_SEXES))
+    for b in range(N_NORM_BANDS):
         for sex in range(N_SEXES):
             cell = alive & (band == b) & (people.sex == sex)
             if cell.any():
@@ -166,7 +178,7 @@ def trait_multiplier(
     people: People, t: float, ma: MortalityAssumptions, norm: np.ndarray
 ) -> np.ndarray:
     """raw_multiplier divided by its start-of-game cell average (see normalisation)."""
-    band = trait_age_band(people.age(t))
+    band = norm_age_band(people.age(t))
     return raw_multiplier(people, t, ma) / norm[band, people.sex.astype(int)]
 
 

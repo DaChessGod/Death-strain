@@ -24,7 +24,7 @@ def test_rejects_bad_values(bad):
 
 import numpy as np
 
-from deathstrain.mortality import normalisation, raw_multiplier, taper, trait_multiplier
+from deathstrain.mortality import norm_age_band, normalisation, raw_multiplier, taper, trait_multiplier
 from deathstrain.population import draw_population, trait_age_band
 from deathstrain.state import People, rng_for
 from loaders.traits import load_population_assumptions
@@ -77,7 +77,7 @@ def test_normalised_multiplier_averages_one_in_every_cell():
     pop = draw_population(50_000, load_population_assumptions(), rng_for(2026, 0, "population"))
     norm = normalisation(pop, 0.0, ma)
     m = trait_multiplier(pop, 0.0, ma, norm)
-    band = trait_age_band(pop.age(0.0))
+    band = norm_age_band(pop.age(0.0))
     for b in range(norm.shape[0]):
         for s in range(2):
             cell = (band == b) & (pop.sex == s)
@@ -145,7 +145,7 @@ def plain(p):
 
 def test_multiplier_one_gives_hqu(pop):
     p = plain(pop)
-    q = death_probabilities(p, 0.0, 0.25, TABLES, (1.0, 1.0), ONES, np.ones((7, 2)))
+    q = death_probabilities(p, 0.0, 0.25, TABLES, (1.0, 1.0), ONES, np.ones((11, 2)))
     exact = p.age(0.0).astype(float)
     for sex in (0, 1):
         cell = p.sex == sex
@@ -156,8 +156,8 @@ def test_four_quarters_make_one_year(pop):
     p = plain(pop)
     survive = np.ones(len(p))
     for k in range(4):
-        survive *= 1 - death_probabilities(p, k / 4, 0.25, TABLES, (1.0, 1.0), ONES, np.ones((7, 2)))
-    one_year = death_probabilities(p, 0.0, 1.0, TABLES, (1.0, 1.0), ONES, np.ones((7, 2)))
+        survive *= 1 - death_probabilities(p, k / 4, 0.25, TABLES, (1.0, 1.0), ONES, np.ones((11, 2)))
+    one_year = death_probabilities(p, 0.0, 1.0, TABLES, (1.0, 1.0), ONES, np.ones((11, 2)))
     assert np.allclose(1 - survive, one_year)
 
 
