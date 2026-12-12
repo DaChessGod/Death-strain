@@ -40,8 +40,8 @@ class MortalityAssumptions:
     """
 
     income: tuple = assumption(
-        (1.5, 1.2, 1.0, 0.7, 0.5), "A-MORT-INC",
-        "Relative mortality by income band 1 to 5 (top band 30-50% of the bottom, spec 3)",
+        (1.4, 1.15, 1.0, 0.8, 0.65), "A-MORT-INC",
+        "Relative mortality by income band 1 to 5 (softened 12 Dec: top band about 46% of the bottom before HIV and smoking add on)",
     )
     smoker_ratio: tuple = assumption(
         (1.8, 1.9, 1.9, 1.8, 1.65, 1.5, 1.4), "A-MORT-SMK",

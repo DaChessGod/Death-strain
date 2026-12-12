@@ -47,14 +47,14 @@ def test_raw_multiplier_hand_worked():
     # Smoker, income band 1, HIV positive, diabetes and heart disease, age 30 (taper 1)
     p = one_person(income_band=1, smoker=True, hiv=True, conditions=1 + 4)
     smoker = 1 + 1.2 * (1.9 - 1)
-    assert raw_multiplier(p, 0.0, ma)[0] == pytest.approx(1.5 * smoker * 2.5 * 1.8 * 2.2)
+    assert raw_multiplier(p, 0.0, ma)[0] == pytest.approx(1.4 * smoker * 2.5 * 1.8 * 2.2)
 
 
 def test_taper_shrinks_the_excess_in_old_age():
     ma = MortalityAssumptions()
     p = one_person(income_band=1, hiv=True)
     p.birth_time[:] = -72.5  # age 72.5: halfway down the taper from 60 to 85, so 1 - 0.6 * 0.5 = 0.7
-    assert raw_multiplier(p, 0.0, ma)[0] == pytest.approx((1 + 0.7 * 0.5) * (1 + 0.7 * 1.5))
+    assert raw_multiplier(p, 0.0, ma)[0] == pytest.approx((1 + 0.7 * 0.4) * (1 + 0.7 * 1.5))
 
 
 def test_taper_is_smooth_across_65_and_75_and_flat_at_the_ends():
