@@ -137,7 +137,6 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-EXPTAU": ("Placeholder", "years to earn most of the experience gain"),
     "A-OPS-SALTRAIN": ("Placeholder", "trainee underwriter and clerk pay"),
     "A-OPS-GRADOUT": ("Placeholder", "graduate output (Devon: 0.4)"),
-    "A-OPS-GRADSUP": ("Placeholder", "graduates per qualified actuary"),
     "A-OPS-STUDY": ("Placeholder", "exam support costs, study time and pass chance"),
     "A-OPS-QUIT": ("Placeholder", "yearly leaving chance at market pay"),
     "A-OPS-PAYSENS": ("Placeholder", "how much pay above market reduces leaving"),

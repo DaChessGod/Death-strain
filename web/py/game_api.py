@@ -18,7 +18,7 @@ from deathstrain.market import MarketAssumptions
 from deathstrain.model_doc import as_json as _model_doc_json
 from deathstrain.bots import default_rivals, new_market_game
 from deathstrain.game_state import (
-    OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, TREATY_KINDS, UNDERWRITING_LEVELS,
+    OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, STUDY_TEAMS, TEAMS, TREATY_KINDS, UNDERWRITING_LEVELS,
     BasisChoice, Decisions, PricingAssumptions, ProductDecision, ProfitCriterion, Treaty,
 )
 from deathstrain.operations import UW_UNITS
@@ -143,7 +143,7 @@ def decisions_from(d: dict) -> Decisions:
     """
     d = dict(d)
     kw = {}
-    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "study", "uw_menu", "rating", "reviewable", "review",
+    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "raise_rate", "study", "uw_menu", "rating", "reviewable", "review",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
               "standby_limit", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
@@ -211,6 +211,8 @@ def setup_view() -> str:
         pl[code] = {
             "status": line.status, "launch_countdown": line.launch_countdown, "model_level": line.model_level,
             "assumptions": line.assumptions, "criterion": line.criterion, "lapses_in_pricing": line.lapses_in_pricing,
+            "reviewable": line.reviewable, "last_review_step": line.last_review_step,
+            "review_ok_now": st.step - line.last_review_step >= st.config.steps_per_year,
             "rates_term20": {"ages": (25, 35, 45, 55),
                              "male": [p[0, a - 18, 2] for a in (25, 35, 45, 55)],
                              "female": [p[1, a - 18, 2] for a in (25, 35, 45, 55)]},
@@ -241,13 +243,16 @@ def setup_view() -> str:
         "adv_info": {
             "fees": {"industry_stats": oa.fee_industry_stats, "mortality_study": oa.fee_mortality_study, "lapse_study": oa.fee_lapse_study,
                      "expense_survey": oa.fee_expense_survey, "rate_outlook": oa.fee_rate_outlook, "lapse_survey": w.lapse.survey_fee},
-            "offices": [{"size": n, "desks": d, "move": m, "rent_desk_month": r, "price": dict(oa.purchase_prices).get(n)} for n, d, m, r in oa.offices],
+            "offices": [{"size": o[0], "leaders": o[1], "juniors_per_leader": o[2], "juniors": o[1] * o[2], "desks": oa.office(o[0])[0], "move": o[3],
+                        "rent_desk_month": o[4], "price": dict(oa.purchase_prices).get(o[0])} for o in oa.offices],
+            "team_now": {t: {"leaders": ops.staff[f"actuary_{t}" if t in TEAMS else t] + ops.hires_arriving[f"actuary_{t}" if t in TEAMS else t],
+                             "juniors": ops.staff[f"grad_{t}"] + ops.hires_arriving[f"grad_{t}"]} for t in STUDY_TEAMS},
             "desks_used": oa.head_office_desks + sum(ops.staff.values()) + sum(ops.hires_arriving.values()), "head_office_desks": oa.head_office_desks,
             "prime": _rates.prime(st), "mortgage_margin": oa.mortgage_margin, "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years,
             "sub_spreads": list(oa.sub_spreads), "sub_cap": oa.sub_cap, "sub_years": oa.sub_years, "standby_fee": oa.standby_fee, "standby_min_cover": oa.standby_min_cover,
             "maintenance": oa.maintenance, "property_growth": oa.property_growth, "sell_cost": oa.sell_cost, "launch_cover": oa.launch_cover,
             "scr": ins.scr, "year_start": st.step % st.config.steps_per_year == 0},
-        "ops_info": {"pool": pool, "marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
+        "ops_info": {"review_guarantee_years": oa.review_guarantee_years, "review_max": oa.review_max, "pool": pool, "marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
                      "direct_old_age": w.market.direct_old_age, "direct_old_factor": w.market.direct_old_factor, "broker_pref": w.market.broker_pref,
                      "grad_output": oa.grad_output, "inflation": oa.inflation, "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
                      "medical_full": oa.medical_full, "medical_simplified": oa.medical_simplified, "decline_threshold": oa.decline_threshold, "rate_threshold": oa.rate_threshold, "rate_share": oa.rate_share, "rate_cap": oa.rate_cap, "rate_decline": oa.rate_decline,
@@ -287,6 +292,9 @@ def staffing_view(st, ins) -> dict:
     ratios = (0.8, 0.9, 1.0, 1.1, 1.2, 1.4)
     return {"founders": ops.founders, "tenure_avg": {r: (ops.tenure[r] / ops.staff[r] if ops.staff[r] else 0.0) for r in ROLES},
             "boost": {r: experience_boost(ops, oa, r) for r in ROLES}, "exp_gain": oa.exp_gain, "exp_tau": oa.exp_tau,
+            "raise_rate": ops.raise_rate, "last_raise": ops.last_raise,
+            "inflation_now": _rates.inflation(st), "market_growth_last_year": (idx / _rates.price_index(st, max(st.step - st.config.steps_per_year, 0)) - 1.0) if st.step >= st.config.steps_per_year else None,
+            "next_round_in": (-st.step) % st.config.steps_per_year or (st.config.steps_per_year if st.step == 0 else 0), "steps_per_year": st.config.steps_per_year,
             "quit_base": dict(oa.quit_base), "pay_sens": oa.pay_sensitivity, "pay": ops.pay, "study": ops.study, "events": ops.staff_events,
             "market_pay": {r: oa.salary(r) * idx for r in ROLES},
             "your_pay": {r: oa.salary(r, ops.pay[r]) * idx for r in ROLES},
@@ -297,7 +305,7 @@ def staffing_view(st, ins) -> dict:
                             "operations": [oa.quit_chance("operations", x, "off") for x in ratios],
                             "graduate": [oa.quit_chance("grad_pricing", x, "standard") for x in ratios]},
             "study_levels": [{"level": n, "cost": c, "work": w, "chance": ch} for n, c, w, ch in oa.study_levels],
-            "grad_output": oa.grad_output, "grad_per_actuary": oa.grad_per_actuary}
+            "grad_output": oa.grad_output, "grad_per_actuary": oa.ratio(ops.office_size)}
 
 
 def research_view() -> str:

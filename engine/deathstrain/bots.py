@@ -100,21 +100,18 @@ class Bot:
         apps = float(report.new_business.sum() + report.lost_sales + report.declined)
         need = {"underwriter": max(1, math.ceil(1.1 * apps / (oa.uw_capacity * dt))),
                 "operations": max(1, math.ceil(1.1 * float(report.in_force_end.sum()) / oa.ops_capacity))}
-        desks = oa.office(self.office)[0]
-        free = desks - oa.head_office_desks - 1 - sum(self.staff.values()) - sum(self.arriving.values())  # 1 actuary
+        room = oa.limits(self.office)[0]  # leaders a team may have in this office
         hire, fire, move = {}, {}, None
         for r, n in need.items():
             if self.staff[r] > n + 1:
                 fire[r] = self.staff[r] - (n + 1)
                 self.staff[r] -= fire[r]
-                free += fire[r]
             elif self.staff[r] + self.arriving[r] < n:
                 want = n - self.staff[r] - self.arriving[r]
-                got = min(want, max(free, 0))
+                got = min(want, max(room - self.staff[r] - self.arriving[r], 0))
                 if got:
                     hire[r] = got
                     self.arriving[r] += got
-                    free -= got
                 if got < want:
                     names = [o[0] for o in oa.offices]
                     if self.office != names[-1]:
