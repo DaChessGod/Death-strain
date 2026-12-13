@@ -71,6 +71,7 @@ class BotSpec:
     reprice_band: float = 0.03  # credibility bots reprice when m moves by more than this
     marketing_budget: float = 250_000.0  # rand per step (a quarter): 63% of full direct reach
     reinsure: bool = True  # buys treaties by rule (BOT_QS_SHARE, BOT_XOL)
+    launch: tuple = ()  # products launched when the bot opens (research stage 6: not every bot sells the advanced ones)
     reviewable: bool = False  # sells on reviewable terms; raises in-force premiums by REVIEW_RISE after a loss-making year
 
     def __post_init__(self) -> None:
@@ -177,7 +178,7 @@ class Bot:
                 pricing_basis=BasisChoice(sp.table, self.m), reserving_basis=BasisChoice(sp.table, self.m),
                 channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget, marketing_age=sp.marketing_age or None,
                 sign_broker=sp.broker, reviewable={"level_term": True} if sp.reviewable else {}, reinsure=self._treaty(None),
-                retention_programme=True if sp.entry == "incumbent" and sp.reinsure else None)
+                retention_programme=True if sp.entry == "incumbent" and sp.reinsure else None, launches=sp.launch)
         staffing = self._staffing(report, oa, dt) if report is not None and oa is not None else {}
         if report is not None and (t := self._treaty(report)):
             staffing["reinsure"] = t
@@ -202,7 +203,7 @@ def default_rivals(n_incumbents: int = 4, n_startups: int = 8) -> list[BotSpec]:
     configurable; more than the 12 named here get numbered names with cycled parameters."""
     inc = [
         BotSpec("Karoo Life", "naive", "incumbent", margin=0.10, reviewable=True),
-        BotSpec("Highveld Mutual", "credibility", "incumbent", margin=0.12),
+        BotSpec("Highveld Mutual", "credibility", "incumbent", margin=0.12, launch=("decreasing_term",)),
         BotSpec("Jacaranda Assurance", "naive", "incumbent", margin=0.08, direct=False),
         BotSpec("Protea Life", "credibility", "incumbent", margin=0.15, age_tilt=((18, 35, 0.9), (50, 66, 1.1)), marketing_age=(0.1, 0.2, 0.3, 0.4), reviewable=True),
     ]

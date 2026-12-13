@@ -27,10 +27,12 @@ policy's reserve at 0 (simple, policy by policy: it is not rebuilt from the earl
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 
 from deathstrain.game_state import PRICE_AGES, PRICE_TERMS
+from deathstrain.products import DEFAULT_LOAN_RATE, DECREASING_TERM, schedules
 from deathstrain.tables import Basis, q_path
 
 MAX_TERM = max(PRICE_TERMS)
@@ -52,6 +54,30 @@ class BasisTables:
     dt: float
     spy: int
     i: float
+    A_dec: np.ndarray | None = None  # as A, for a benefit that falls with a loan balance (decreasing term), per unit of the starting sum insured
+
+
+@lru_cache(maxsize=8)
+def _balance_cached(spy: int, loan_rate: float) -> tuple:
+    return tuple(np.repeat(schedules(DECREASING_TERM, term, loan_rate)[0], spy) for term in PRICE_TERMS)
+
+
+def balance_steps(spy: int, loan_rate: float = DEFAULT_LOAN_RATE) -> list[np.ndarray]:
+    """For each price term: the share of the starting sum insured a decreasing term pays on a death in each step (the loan balance at the
+    start of that policy year; a repayment loan at the game prime rate, products.schedules)."""
+    return list(_balance_cached(spy, loan_rate))
+
+
+def benefit_share(term_steps: np.ndarray, elapsed: np.ndarray, spy: int, loan_rate: float = DEFAULT_LOAN_RATE) -> np.ndarray:
+    """Share of the starting sum insured payable on a death in step `elapsed` of a decreasing term policy (1 for a level one: use only on dec policies)."""
+    tab = balance_steps(spy, loan_rate)
+    ti = term_index(term_steps, spy)
+    el = np.clip(np.asarray(elapsed).astype(int), 0, None)
+    out = np.zeros(len(ti))
+    for j in range(len(PRICE_TERMS)):
+        m = ti == j
+        out[m] = tab[j][np.minimum(el[m], len(tab[j]) - 1)]
+    return out
 
 
 def build_basis_tables(bases: tuple[Basis, Basis], multiplier: float, i: float, dt: float) -> BasisTables:
@@ -61,15 +87,17 @@ def build_basis_tables(bases: tuple[Basis, Basis], multiplier: float, i: float, 
     q_step = 1.0 - (1.0 - np.repeat(q_year, spy, axis=2)) ** dt  # (2, ages, kmax)
     v = (1.0 + i) ** -dt
     shape = (len(PRICE_TERMS), 2, N_AGES, kmax + 1)
-    A, D, C = (np.zeros(shape) for _ in range(3))
+    A, D, C, A_dec = (np.zeros(shape) for _ in range(4))
+    bal = balance_steps(spy)
     for ti, term in enumerate(PRICE_TERMS):
         K = term * spy
         for k in range(K - 1, -1, -1):
             q, p = q_step[:, :, k], 1.0 - q_step[:, :, k]
             A[ti, :, :, k] = v * (q + p * A[ti, :, :, k + 1])
+            A_dec[ti, :, :, k] = v * (q * bal[ti][k] + p * A_dec[ti, :, :, k + 1])
             D[ti, :, :, k] = dt + v * p * D[ti, :, :, k + 1]
             C[ti, :, :, k] = (dt if k >= spy else 0.0) + v * p * C[ti, :, :, k + 1]
-    return BasisTables(A, D, C, q_step, dt, spy, i)
+    return BasisTables(A, D, C, q_step, dt, spy, i, A_dec)
 
 
 def age_index(entry_age: np.ndarray) -> np.ndarray:
@@ -88,11 +116,12 @@ def term_index(term_steps: np.ndarray, spy: int) -> np.ndarray:
 def equivalence_price_list(
     tabs: BasisTables, sum_insured: float, initial_expense: float, renewal_expense: float,
     claim_expense: float, commission_initial: float, commission_renewal: float, margin: float,
+    decreasing: bool = False,
 ) -> np.ndarray:
     """Rate per R1,000 of sum insured for every [sex, age 18..65, term]: the equivalence premium
     G = ((S + f) A0 + I + e C0) / (D0 (1 - margin) - c0 - cr C0), computed for sum insured S and
     expressed per R1,000 (so the rand expenses are spread as if every policy were this size)."""
-    A0, D0, C0 = (np.moveaxis(x[:, :, :, 0], 0, -1) for x in (tabs.A, tabs.D, tabs.C))  # (sex, age, term)
+    A0, D0, C0 = (np.moveaxis(x[:, :, :, 0], 0, -1) for x in ((tabs.A_dec if decreasing else tabs.A), tabs.D, tabs.C))  # (sex, age, term)
     # spec §4.3 (aligned 13 Dec 2026): G (D0 (1 - lambda) - c0 - cr C0) = (S + f) A0 + I + e C0, with the
     # renewal expense and renewal commission from policy year 2 on (C0 is the annuity from year 2)
     G = ((sum_insured + claim_expense) * A0 + initial_expense + renewal_expense * C0) / (
@@ -103,6 +132,7 @@ def equivalence_price_list(
 def reserves(
     tabs: BasisTables, method: str, zeroise: bool, *, sex, entry_age, term_steps, elapsed,
     sum_insured, premium, claim_expense: float, renewal_expense: float, commission_renewal: float,
+    decreasing=None,
 ) -> np.ndarray:
     """Reserve of each policy with `elapsed` steps gone, before the next instalment is paid.
 
@@ -115,8 +145,12 @@ def reserves(
     elapsed = np.asarray(elapsed).astype(int)
     S = np.asarray(sum_insured, dtype=float)
     A, D, C = (x[ti, sex, ai, elapsed] for x in (tabs.A, tabs.D, tabs.C))
+    if decreasing is not None and np.any(decreasing):  # these policies' benefit falls with the loan balance
+        dec = np.asarray(decreasing, dtype=bool)
+        A = np.where(dec, tabs.A_dec[ti, sex, ai, elapsed], A)
     if method == "net":
-        A0, D0 = tabs.A[ti, sex, ai, 0], tabs.D[ti, sex, ai, 0]
+        A0 = tabs.A[ti, sex, ai, 0] if decreasing is None else np.where(np.asarray(decreasing, bool), tabs.A_dec[ti, sex, ai, 0], tabs.A[ti, sex, ai, 0])
+        D0 = tabs.D[ti, sex, ai, 0]
         V = S * (A - A0 / D0 * D)
     elif method == "gross":
         G = np.asarray(premium, dtype=float)

@@ -30,7 +30,8 @@ const HINTS = {
 };
 const SEC_TITLE = Object.fromEntries([...CORE, ...ADV]);
 
-let ctx = {}, view = null, py = null, section = "pricing", seq = 0, timer = null;
+let ctx = {}, view = null, py = null, section = "pricing", seq = 0, timer = null, curProduct = "level_term";
+const lineOf = (v) => v.products[curProduct] ?? v.products.level_term;
 
 /** Forget the draft: the next visit to Decisions rebuilds the form from the engine's current set-up. */
 export function resetDraft() { view = null; clearTimeout(timer); const f = $("decisions-form"); if (f) f.innerHTML = ""; }
@@ -46,7 +47,8 @@ export async function loadDecisions(pyWorker, force = false) {
   try { mk = await py.game("market_view", 5); } catch {}
   try { tbl = await py.game("table_stats"); } catch {}
   ctx = { v: view, rep, rv, rs, mk, tbl, preview: null, py };
-  const v = view, ch = v.choices, line = v.products.level_term;
+  if (!view.products[curProduct]) curProduct = "level_term";
+  const v = view, ch = v.choices, line = lineOf(v);
   const a = line.assumptions, c = line.criterion, pb = v.pricing_basis, rb = v.reserving_basis, sh = v.shares;
   const panel = (id, body) => `<div class="panel" data-sec="${id}" hidden><div class="hd"><h3>${SEC_TITLE[id]}</h3></div>${body}</div>`;
   const nav = (list) => list.map(([id, t]) => `<button class="subnav" data-sec="${id}">${t}</button>`).join("");
@@ -71,6 +73,7 @@ export async function loadDecisions(pyWorker, force = false) {
     </nav>
     <div class="dec-main card">
       ${panel("pricing", `
+        ${Object.keys(v.products).length > 1 ? `<label class="inline" data-tip="${tip("<b>Which product you are pricing</b><p>Each product has its own price, assumptions, profit-test rule and lapse rates. Switching rebuilds this form, so run or drop what you have changed first.</p>")}"><span><b>Product</b></span> <select id="p-product">${Object.entries(v.products).map(([c, ln]) => `<option value="${c}" ${c === curProduct ? "selected" : ""}>${c.replaceAll("_", " ")}${ln.status === "launching" ? " (launching)" : ""}</option>`).join("")}</select></label>` : ""}
         <div id="seg-banner"></div>
         <p class="note" style="margin-top:0">${RATE_CARD}</p>
         <div class="slider"><label for="p-scale-r" data-tip="${tip(SCALE_HELP)}">Premium level vs the rate card you would otherwise charge ${q(SCALE_HELP)}</label>
@@ -125,6 +128,10 @@ export async function loadDecisions(pyWorker, force = false) {
     <button class="ghost" data-act="reset">Reset to current</button>
     <button data-act="run" id="run-btn">Run quarter →</button></div>`;
   const f = $("decisions-form");
+  $("p-product")?.addEventListener("change", async (e) => {
+    if (Object.keys(collectDecisions()).length && !confirm("Switching product rebuilds the form and drops the changes you have not run yet. Continue?")) { e.target.value = curProduct; return; }
+    curProduct = e.target.value; await loadDecisions(py, true);
+  });
   setTreatyApi(py, view.step, view.findings); wireTreatyFindings(f, () => { syncHelp(); touched(); });
   f.oninput = f.onchange = (e) => { syncScale(e); if (e.target.id === "p-scale" || e.target.id === "p-scale-r") rescaleLive(num("p-scale")); if (e.target.id === "preset") { if (e.target.value) { applyPreset(e.target.value); $("preset-info").innerHTML = presetCard(e.target.value); e.target.value = ""; } } syncHelp(); touched(); };
   f.onclick = (e) => {
@@ -214,7 +221,7 @@ const basisOf = (t, m, i) => ({ table: $(t).value, multiplier: num(m), interest:
 
 /** One readable line per change, for the summary under the form. */
 function describe(d) {
-  const out = [], line = view.products.level_term, pd = d.products?.level_term;
+  const out = [], line = lineOf(view), pd = d.products?.[curProduct];
   if (pd?.assumptions) for (const [k, val] of Object.entries(pd.assumptions)) if (val !== line.assumptions[k]) out.push(`${k.replaceAll("_", " ")} ${line.assumptions[k]} → ${val}`);
   if (pd?.price_scale) out.push(`premium level ${(pd.price_scale * 100).toFixed(0)}%`);
   if (pd?.price_age_scale) out.push(`age-band prices ${pd.price_age_scale.map((x) => "×" + x.toFixed(2)).join(" / ")}`);
@@ -275,7 +282,7 @@ async function refreshImpact(d, err) {
   if (my !== seq || !body.isConnected) return;
   if (r.refused) { body.innerHTML = `<div class="error"><b>The engine would refuse this.</b><br>${r.refused.replace(/</g, "&lt;")}</div>`; return; }
   ctx.preview = r;
-  if (r.rates) updateLive(r.rates, ctx, d.products?.level_term?.price_scale ?? 1);
+  if (r.rates) updateLive(r.rates, ctx, d.products?.[curProduct]?.price_scale ?? 1);
   fillAids(ctx);
   const pp = r.profit_point, b = pp?.before, a = pp?.after, s = r.share, c = r.cover;
   const row = (k, v, hint = "", x = "") => `<tr><td${x ? ` data-explain="${x}"` : ""}>${k}${hint ? `<div class="note" style="font-size:.72rem">${hint}</div>` : ""}</td><td>${v}</td></tr>`;
@@ -300,7 +307,7 @@ async function refreshImpact(d, err) {
 // Only what differs from the current set-up goes to the engine.
 export function collectDecisions() {
   if (!view) return {};
-  const v = view, d = {}, line = v.products.level_term;
+  const v = view, d = {}, line = lineOf(v);
   const pbNew = basisOf("b-table", "b-m", "b-i"), rbNew = basisOf("r-table", "r-m", "r-i");
   if (!same(pbNew, v.pricing_basis)) d.pricing_basis = pbNew;
   if (!same(rbNew, v.reserving_basis)) d.reserving_basis = rbNew;
@@ -315,9 +322,11 @@ export function collectDecisions() {
   if (num("p-scale") !== 1) pd.price_scale = num("p-scale");
   const byAge = priceAgeScale(v); if (byAge) pd.price_age_scale = byAge;
   const aim = marketingAim(v); if (aim) d.marketing_age = aim;
-  if ($("p-reviewable").checked !== !!line.reviewable) d.reviewable = { level_term: $("p-reviewable").checked };
-  if (num("p-review") > 0) d.review = { level_term: num("p-review") / 100 };
-  if (Object.keys(pd).length) d.products = { level_term: pd };
+  if ($("p-reviewable").checked !== !!line.reviewable) d.reviewable = { [curProduct]: $("p-reviewable").checked };
+  if (num("p-review") > 0) d.review = { [curProduct]: num("p-review") / 100 };
+  if (Object.keys(pd).length) d.products = { [curProduct]: pd };
+  const ln = [...document.querySelectorAll(".pr-launch:checked")].map((x) => x.value);
+  if (ln.length) d.launches = ln;
   if (num("m-budget") !== v.marketing_budget) d.marketing_budget = num("m-budget");
   if (num("m-brand") !== (v.brand_budget ?? 0)) d.brand_budget = num("m-brand");
   const chn = { broker: $("ch-broker").checked, direct: $("ch-direct").checked };
