@@ -139,6 +139,45 @@ def export_policies(policies: Policies, insurer: int) -> dict[str, np.ndarray]:
 
 
 # ---------------------------------------------------------------------------
+# Selection: policyholders die less than their trait multipliers say, at first
+# Claude-assisted (13 Dec 2026): written in the "Add channel selection to mortality" thread.
+#
+# M_sel = 1 - d_channel * exp(-s / tau), where s is the policy's age (years since entry,
+# at the start of the step). At entry the person's death rate is cut by d (broker 10%,
+# direct 30%), and the cut fades to nothing over a few tau. Someone with several policies
+# in force gets the strongest cut (smallest M_sel); someone with none gets 1. The result is
+# the `selection` argument of death_probabilities / MortalityModel.draw_deaths.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SelectionAssumptions:
+    broker_discount: float = assumption(0.10, "A-SEL-BROKER", "Cut to the death rate at entry, broker channel")
+    direct_discount: float = assumption(0.30, "A-SEL-DIRECT", "Cut to the death rate at entry, direct channel")
+    tau_years: float = assumption(2.0, "A-SEL-TAU", "Time constant of the fade, years from policy entry")
+
+    def __post_init__(self) -> None:
+        for name in ("broker_discount", "direct_discount"):
+            if not 0 <= getattr(self, name) < 1:
+                raise ValueError(f"{name} must be at least 0 and below 1")
+        if self.tau_years <= 0:
+            raise ValueError("tau_years must be positive")
+
+
+def selection_factor(
+    n_people: int, policies: Policies, step: int, dt: float, sel: SelectionAssumptions
+) -> np.ndarray:
+    """M_sel for each person at this step: 1 for the uninsured, below 1 for policyholders."""
+    out = np.ones(n_people)
+    live = policies.in_force & (policies.entry_q <= step)
+    if live.any():
+        disc = np.where(policies.channel[live] == CHANNELS["broker"], sel.broker_discount, sel.direct_discount)
+        s = (step - policies.entry_q[live].astype(float)) * dt
+        np.minimum.at(out, policies.person[live], 1 - disc * np.exp(-s / sel.tau_years))
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Stub book: a placeholder until market.py and lapses.py
 # ---------------------------------------------------------------------------
 
@@ -204,10 +243,11 @@ def stub_lapse_and_expire(policies: Policies, step: int, dt: float, rng: np.rand
 
 def run_stub_book(
     people: People, model, n_steps: int, seed: int, sa: StubAssumptions | None = None,
-    dt: float = 0.25, insurer: int = 0,
+    dt: float = 0.25, insurer: int = 0, sel: SelectionAssumptions | None = None,
 ) -> tuple[Policies, np.ndarray]:
     """Run n_steps with the whole population dying (model.draw_deaths) and one stub insurer
     selling. No new entrants. Marks people.alive in place, like draw_deaths.
+    With sel given, policyholders' deaths are scaled by selection_factor (default: off).
 
     Returns the Policies table and died_step (step of death per person, -1 if alive).
     """
@@ -216,7 +256,8 @@ def run_stub_book(
     died_step = np.full(len(people), -1, dtype=np.int16)
     for k in range(n_steps):
         stub_buy(people, policies, k, dt, rng_for(seed, k, "demand"), sa, insurer)
-        died, _ = model.draw_deaths(people, k * dt, dt, rng_for(seed, k, "deaths"))
+        m_sel = None if sel is None else selection_factor(len(people), policies, k, dt, sel)
+        died, _ = model.draw_deaths(people, k * dt, dt, rng_for(seed, k, "deaths"), m_sel)
         died_step[died] = k
         policies.close_deaths(died, k)
         stub_lapse_and_expire(policies, k, dt, rng_for(seed, k, "lapses"), sa)
