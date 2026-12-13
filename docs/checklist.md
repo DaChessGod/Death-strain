@@ -203,11 +203,11 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Profit test works per product (endowment adds the maturity cash flow); test: endowment profit signature cross-checked in R
 
 **`sim.py`** (single insurer)
-- [ ] D · `new_game(config, seed)` (`game-loop.md` §3)
-- [ ] D · `step` in the order of `game-loop.md` §4 (one step = `dt` years), with new business stubbed (fixed number of buyers)
-- [ ] D · Lapse, shopping and interest rates scaled to the step: $1-(1-w)^{dt}$ etc.
-- [ ] D · Full run over the configured horizon (default 20 years = 80 quarters) to completion or ruin
-- [ ] D · Tests: determinism (same seed + decisions → identical reports); reports contain no hidden fields
+- [x] D · `new_game(config, seed)` (`game-loop.md` §3)
+- [x] D · `step` in the order of `game-loop.md` §4 (one step = `dt` years), with new business stubbed (fixed number of buyers)
+- [x] D · Lapse, shopping and interest rates scaled to the step: $1-(1-w)^{dt}$ etc.
+- [x] D · Full run over the configured horizon (default 20 years = 80 quarters) to completion or ruin
+- [x] D · Tests: determinism (same seed + decisions → identical reports); reports contain no hidden fields
 
 **Front end (Claude)**
 - [ ] C · **Actuarial Workbench** (the product lab): basis picker, term, expenses, commission (capped), margin; live premium bar
