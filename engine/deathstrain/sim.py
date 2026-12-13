@@ -53,6 +53,7 @@ from deathstrain.operations import (
 )
 from deathstrain.policies import CHANNELS, Policies, selection_factor
 from deathstrain.population import draw_population, new_entrants
+from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
 from deathstrain.shareholders import (
@@ -139,6 +140,7 @@ def new_game(config: GameConfig, seed: int, inputs: WorldInputs, names: tuple[st
     Each insurer gets starting capital, one live product (level_term) with a starter price list from
     the equivalence premium on the default basis, and no policies.
     """
+    clear_trait_cache()
     people = draw_population(config.n_lives, inputs.population, rng_for(seed, 0, "population"))
     model = build_mortality_model(people, inputs.wpp_tables, inputs.e0_targets)
     world = World(model, inputs.population, inputs.progression_rates, inputs.progression, dict(inputs.bases),
@@ -282,6 +284,7 @@ def _by_channel(values: np.ndarray, channel: np.ndarray, mask: np.ndarray) -> np
 def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[State, dict[str, Report]]:
     if state.game_over:
         raise ValueError("the game is over")
+    clear_trait_cache()  # the memoised trait multiplier only lives within one step
     cfg, w, people, pol = state.config, state.world, state.people, state.policies
     k, dt, spy, t = state.step, cfg.dt, cfg.steps_per_year, state.t
     decisions = decisions or {}
@@ -546,4 +549,5 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
     humans = [i for i in insurers if i.kind == "human"]
     state.game_over = (state.step >= cfg.n_steps or all(i.status == "ruined" for i in insurers)
                        or (bool(humans) and all(i.shareholding.fired or i.status == "ruined" for i in humans)))
+    clear_trait_cache()
     return state, reports

@@ -121,6 +121,8 @@ def progress_traits(
     gets one number per slot, so appending people never changes earlier people's draws.
     Returns how many people newly got each condition, HIV, and how many moved BMI band.
     """
+    from deathstrain.mortality import clear_trait_cache
+    clear_trait_cache()
     pa = ProgressionAssumptions() if pa is None else pa
     if not (np.isfinite(dt) and dt > 0):
         raise ValueError(f"dt must be > 0, got {dt!r}")
