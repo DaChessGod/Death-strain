@@ -244,8 +244,9 @@ th[data-tip] { text-decoration: underline dotted var(--faint); text-underline-of
 .tip p { margin: .25rem 0; } .tip b { color: #fff; } .tip .note { color: var(--muted); }
 
 /* guided page tour (tour.js) */
-#tour { position: fixed; inset: 0; z-index: 70; }
-.tour-block { position: absolute; inset: 0; background: transparent; }
+#tour { position: fixed; inset: 0; z-index: 70; pointer-events: none; }
+.tour-block, .tour-pop { pointer-events: auto; }
+.tour-block { position: absolute; background: transparent; }
 .tour-spot { position: absolute; border-radius: 10px; border: 2px solid var(--teal); box-shadow: 0 0 0 9999px rgba(5,8,16,.78); pointer-events: none; transition: all .2s ease; }
 .tour-spot[hidden] { display: block !important; left: 50%; top: 50%; width: 0; height: 0; border-color: transparent; }
 .tour-pop { position: absolute; width: min(26rem, calc(100vw - 24px)); background: var(--panel); border: 1px solid var(--teal); border-radius: 12px; padding: .9rem 1.1rem;

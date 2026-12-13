@@ -2,8 +2,7 @@
 // "your position", share trend, your rates against rivals', key opportunity from the niche finder. Teal = opportunity.
 import { $, F2, N, P } from "./ui.js";
 import { COLORS, donut, lineChart } from "./charts.js";
-import { resetTours, startTour, tourSeen } from "./tour.js";
-import { guideOff } from "./guide.js";
+import { relayoutTour, startTour, tourActive } from "./tour.js";
 
 // Income bands are monthly personal income including grants (data/*/a_pop_inc_cutoffs.csv, 2025 rand), not quintiles:
 // the share of Gauteng adults in each band is very uneven. Keep these in step with that file.
@@ -24,7 +23,15 @@ export async function showMarket(py) {
   data = m; rows = log; mine = view.products.level_term.rates_term20;
   product ??= m.segments[0]?.product;
   draw();
-  if (!guideOff() && !tourSeen("market")) setTimeout(() => replayMarketTour(), 150);
+}
+
+/** A made-up share trend for the tour: a newcomer that starts small, overtakes the industry average and nears the top rival. */
+function exampleTrend() {
+  const labels = ["Y1Q1", "Y1Q2", "Y1Q3", "Y1Q4", "Y2Q1", "Y2Q2", "Y2Q3", "Y2Q4"];
+  return lineChart({ labels, fmt: (v) => P(v, 0), height: 150, title: "Example market share (illustration)", series: [
+    { name: "You (example)", color: COLORS.you, values: [0.01, 0.025, 0.045, 0.07, 0.095, 0.115, 0.13, 0.14], fill: true },
+    { name: "Industry average", color: COLORS.industry, values: [0.08, 0.08, 0.08, 0.08, 0.079, 0.078, 0.077, 0.077], dashed: true },
+    { name: "Top rival", color: COLORS.blue, values: [0.3, 0.29, 0.28, 0.27, 0.26, 0.25, 0.24, 0.23], dashed: true }] });
 }
 
 /** The guided tour of this page: one element at a time, ending with a pointer to Decisions. */
@@ -33,15 +40,19 @@ export function replayMarketTour() {
   const s = data.under_served[0], prod = productName(product);
   const toDecisions = () => document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions" } }));
   startTour({ id: "market", steps: [
-    { target: "#m-heatcard", title: "The market heatmap", body: `<p>Every square is a group of adults: their <b>age</b> down the side, their <b>monthly income</b> across the top. The number is the share of that group who already hold <b>${prod}</b> cover.</p>
+    { target: "#m-heatcard", place: "right", title: "The market heatmap", body: `<p>Every square is a group of adults: their <b>age</b> down the side, their <b>monthly income</b> across the top. The number is the share of that group who already hold <b>${prod}</b> cover.</p>
       <p><b>Darker teal means a bigger gap.</b> Few people there are insured, so there are customers nobody has reached yet. A ★ marks groups that are under-insured and where rivals are not pricing far below a fair, profitable price, so you could compete there and still make money.</p>
-      <p class="note">Hover a square for exact figures, click one to price for that group, or switch product with the menu.</p>` },
-    { target: "#m-opp", title: "Your team's key opportunity", body: s
-      ? `<p>Your analysts have gone through every square and flagged the best gap: adults aged <b>${s.age_band}</b> earning <b>${incomeOf(s.income_band).range}</b>, where few people hold cover and rivals are not undercutting a fair, profitable price.</p><p>Treat it as a lead, not an order: ask whether you can serve them profitably.</p>`
-      : `<p>Your analysts scan every square of the heatmap for a group that is both under-insured and not already undercut by rivals. Right now none stands out, since rivals have thin books early on. Check back after a few quarters.</p>` },
+      <p><b>Try it now:</b> hover a square and its exact figures appear in the strip under the map. (Clicking a square to price for it is switched off during the tour.)</p>
+      <p><b>Product menu:</b> top right of the map. Today you sell one product, level term, so there is one map. As you develop and launch other products they appear in this menu and each gets its own heatmap.</p>` },
+    { target: "#m-opp", title: "Your team's key opportunity", body: (s
+      ? `<p>Your analysts have gone through every square and flagged the best gap: adults aged <b>${s.age_band}</b> earning <b>${incomeOf(s.income_band).range}</b>, where few people hold cover and rivals are not undercutting a fair, profitable price.</p>`
+      : `<p>Your analysts scan every square of the heatmap for a group that is both under-insured and not already undercut by rivals. Right now none stands out, since rivals have thin books early on. Check back after a few quarters.</p>`)
+      + `<p>Treat it as a lead, not an order: ask whether you can serve them profitably.</p>
+      <p><b>It is meant to grow with your company</b> (planned, not built yet): buying industry statistics for finer detail, consumer research on how buyers react to price for each product, and later a research analyst on your payroll who produces reports for you. For now it is a first look from public information, and it is free.</p>` },
     { target: "#m-pos", title: "Your position", body: `<p>Your share of all policies in force, next to the industry average and the biggest rival. It is empty until you have sold something.</p>` },
     { target: "#m-trend", title: "Market share over time", body: `<p>One point per quarter. The <b>solid line is you</b>; the dashed lines are the industry average and the top rival.</p>
-      <p>Climbing above the average means you are winning customers. A flat line means rivals are matching you; a falling one means you are losing business, usually on price or reach. It needs two quarters to draw.</p>` },
+      <p>Climbing above the average means you are winning customers. A flat line means rivals are matching you; a falling one means you are losing business, usually on price or reach.</p>
+      <p class="note">${rows.length < 2 ? "Your chart is empty until you have played two quarters. Here is an example of what it will look like, not your data:" : "Example of the three lines, not your data:"}</p>${exampleTrend()}` },
     { target: "#m-rates", title: "Your prices against rivals", body: `<p>What each of you charges a year for R1,000 of cover, by the age of the buyer. <b>You</b> are the solid line; the dashed lines are the rivals' average and the cheapest rival.</p>
       <p>Sitting below the cheapest line wins sales but thin margins can lose money on every policy. Sitting far above gives profit per policy but few sales.</p>` },
     { target: "#m-rivals", title: "The rivals", body: `<p>Who you are competing against. <b>Incumbents</b> already have books of policies when you arrive; <b>start-ups</b> open on the same day as you.</p>
@@ -71,7 +82,7 @@ function heat() {
 
 function position() {
   const a = rows.at(-1);
-  if (!a) return `<div class="card"><h3>Your position</h3><p class="note">Run a quarter to see your share.</p></div>`;
+  if (!a) return `<div class="card" id="m-pos"><h3>Your position</h3><p class="note">Run a quarter to see your share.</p></div>`;
   return `<div class="card" id="m-pos"><h3>Your position</h3><div style="display:flex;gap:1rem;align-items:center"><div><div class="note">Market share</div><b style="font-size:1.8rem">${P(a.market_share)}</b></div>
     <div style="margin-left:auto">${donut(a.market_share)}</div></div>
     <table><tbody><tr><td>Industry average</td><td><b>${P(a.industry_share)}</b></td></tr><tr><td>Top rival</td><td><b>${P(a.top_rival_share)}</b></td></tr></tbody></table></div>`;
@@ -97,7 +108,7 @@ function opportunity() {
 }
 
 function trend() {
-  if (rows.length < 2) return `<div class="card"><h3>Market share trend</h3><p class="note">Needs two or more quarters.</p></div>`;
+  if (rows.length < 2) return `<div class="card" id="m-trend"><h3>Market share trend</h3><p class="note">Needs two or more quarters.</p></div>`;
   return `<div class="card" id="m-trend"><h3>Market share trend</h3>${lineChart({ labels: rows.map((r) => `Y${r.year}Q${r.q}`), fmt: (v) => P(v, 0), height: 190, title: "Market share", series: [
     { name: "You", color: COLORS.you, values: rows.map((r) => r.market_share), fill: true },
     { name: "Industry average", color: COLORS.industry, values: rows.map((r) => r.industry_share), dashed: true },
@@ -107,7 +118,7 @@ function trend() {
 function rates() {
   const rv = Object.values(data.rivals).map((r) => Object.values(r.rates)[0]).filter(Boolean);
   const ages = data.rate_ages;
-  if (!rv.length) return `<div class="card"><h3>Your rates vs rivals</h3><p class="note">No rival is selling yet.</p></div>`;
+  if (!rv.length) return `<div class="card" id="m-rates"><h3>Your rates vs rivals</h3><p class="note">No rival is selling yet.</p></div>`;
   const avg = ages.map((_, i) => rv.reduce((s, r) => s + r[i], 0) / rv.length), cheapest = ages.map((_, i) => Math.min(...rv.map((r) => r[i])));
   return `<div class="card" id="m-rates"><div class="hd"><h3>Your rates vs rivals</h3><span class="note">male, 20-year term, a year per R1,000 of cover</span></div>${lineChart({ labels: ages.map((a) => "Age " + a), fmt: (v) => v.toFixed(0), height: 190, title: "Rates by age", series: [
     { name: "You", color: COLORS.you, values: mine.male }, { name: "Rival average", color: COLORS.industry, values: avg, dashed: true },
@@ -138,6 +149,7 @@ function draw() {
     $("seg-read").innerHTML = `<b>Ages ${s.age_band}, income ${incomeOf(s.income_band).range}</b>: ${N(s.adults)} adults, ${N(s.insured)} insured (<b>${P(s.insured_share)}</b>), ${N(s.adults - s.insured)} uninsured. Average price ${s.avg_price == null ? "none yet" : s.avg_price.toFixed(2) + " per R1,000"}.${s.under_served ? ' <span class="teal">Under-served.</span>' : ""} <span class="teal">Click to price for this group →</span>`; };
   const heatEl = document.querySelector(".heat");
   heatEl.onmouseover = (e) => read(e.target.closest("td")); heatEl.onfocusin = (e) => read(e.target.closest("td"));
-  heatEl.onclick = (e) => { const td = e.target.closest("td[data-age]"); if (td) document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions", section: "pricing", segment: segOf(td) } })); };
+  heatEl.onclick = (e) => { if (tourActive()) return; const td = e.target.closest("td[data-age]"); if (td) document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions", section: "pricing", segment: segOf(td) } })); };
+  relayoutTour();
   heatEl.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); heatEl.onclick(e); } };
 }
