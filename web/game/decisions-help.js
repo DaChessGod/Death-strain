@@ -201,6 +201,7 @@ export function startDecisionsTour(api) {
         <ul><li><b>Rates</b> per R1,000, old against new.</li><li><b>Share of new sales</b>, if rivals keep their prices.</li><li><b>Profit per policy</b> (NPV, IRR, margin). Needs a model upgrade.</li><li><b>SCR cover and free assets</b>: can you afford the growth?</li></ul>`,
       note: "Expected values: the quarter still has random deaths." }), before: pricing },
     { target: null, title: "That is the Decisions page", body: tourText({
-      look: "You have seen every tab and the preview.", act: ["Pick a preset or set your own numbers.", "Check the preview and add a note.", "Press <b>Run quarter</b>."], note: "Replay this tour from the button at the top of the page." }) },
+      look: "You have seen every tab and the preview.", act: ["Pick a preset or set your own numbers.", "Check the preview and add a note.", "Press <b>Run quarter</b>."], note: "Replay this tour from the button at the top of the page." }),
+      actions: [{ label: "Check prices: Profit test →", run: () => document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "profit" } })) }, { label: "Stay here", ghost: true }] },
   ] });
 }

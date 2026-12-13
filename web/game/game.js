@@ -6,6 +6,7 @@ import { replayDecisionsTour } from "./decisions.js";
 import { replayMarketTour, showMarket } from "./market.js";
 import { resetTours, stopTour } from "./tour.js";
 import { historyTour, quarterTour } from "./play-tour.js";
+import { profitTour } from "./profit-tour.js";
 import { initTips } from "./tip.js";
 import { showModel } from "./model.js";
 import { closeMaths, showReport } from "./report.js";
@@ -55,7 +56,7 @@ function show(screen) {
   $("title").textContent = SCREENS[screen][0];
   $("subtitle").textContent = SCREENS[screen][1];
   if (screen === "play") refreshPlay();
-  if (screen === "profit") openProfit(py).catch((e) => showError(e.message));
+  if (screen === "profit") openProfit(py).then(() => profitTour(true)).catch((e) => showError(e.message));
   if (screen === "market") refreshMarket().catch((e) => { console.error(e.stack); showError(e.message); });
   if (screen === "model") showModel(py).catch((e) => showError(e.message));
   if (screen === "history") showHistory(py, summary).then(async () => { if (summary?.played_steps) historyTour(await py.game("log"), true); }).catch((e) => showError(e.message));
@@ -257,6 +258,7 @@ async function main() {
   $("go").onclick = newGame;
   $("drawer-close").onclick = closeMaths;
   $("pt-run").onclick = () => runProfit(py);
+  $("pt-tour").onclick = () => profitTour(false);
   $("n_lives").oninput = updateSizeNote; updateSizeNote();
   $("import").onclick = () => $("file").click();
   $("file").onchange = async (e) => { const f = e.target.files[0]; if (f) await loadSave(await f.text()); };
