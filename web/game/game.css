@@ -318,3 +318,9 @@ table.staff input { width: 4rem !important; }
 .off-card.cur { border-color: #2dd4bf; background: rgba(45,212,191,.06); } .off-card.nofit { opacity: .6; } .off-hd { display: flex; justify-content: space-between; gap: .4rem; align-items: center; }
 .pill { font-size: .7rem; padding: .1rem .5rem; border-radius: 99px; background: rgba(45,212,191,.2); }
 table.proj td { text-align: left; vertical-align: top; }
+table.uwm td { text-align: left; vertical-align: middle; } table.uwm input[type=number] { width: 4rem; }
+details.team { border: 1px solid rgba(255,255,255,.1); border-radius: 8px; margin: .5rem 0; padding: 0; }
+details.team > summary { cursor: pointer; padding: .6rem .8rem; display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; list-style: none; }
+details.team > summary::before { content: "▸"; } details.team[open] > summary::before { content: "▾"; }
+details.team .chips { display: flex; gap: .4rem; flex-wrap: wrap; } .chip { font-size: .78rem; padding: .1rem .55rem; border-radius: 99px; background: rgba(255,255,255,.07); }
+.team-body { padding: 0 .8rem .8rem; } .team-study { margin: .2rem 0 .5rem; }

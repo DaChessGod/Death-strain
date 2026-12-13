@@ -5,6 +5,14 @@ import { $, N, P, R, Rm } from "./ui.js";
 import { q, tip } from "./decisions-help.js";
 
 const tipped = (label, html) => `<span tabindex="0" data-tip="${tip(html)}">${label} ${q(html)}</span>`;
+const useField = (use, html) => html.replace("<label ", `<label class="tr-use" data-use="${use}" `);
+export function syncTreaty() {
+  const k = $("t-kind")?.value, t = TREATY[k], box = $("tr-fields");
+  if (!box) return;
+  box.hidden = !t;
+  box.querySelectorAll(".tr-use").forEach((el) => { el.style.display = t && t.uses.includes(el.dataset.use) ? "" : "none"; });
+  $("tr-what").innerHTML = t ? `<b>${t.name}.</b> ${t.what} Fill in the boxes below.` : "Choose a treaty type to see the boxes it needs.";
+}
 const fieldLabel = (text, help, input) => `<label data-tip="${tip(help)}"><span>${text} ${q(help)}</span> ${input}</label>`;
 
 // ---------- reserving basis ----------
@@ -34,11 +42,14 @@ export const reinsurancePanel = (v) => `<div class="info" style="margin-bottom:.
   <div class="grid">
     <label data-tip="${tip("Choose the kind of treaty to take out. Leave on none to change nothing. Hover the cards above to compare.")}">New treaty ${q("Choose the kind of treaty to take out. Leave on none to change nothing. Hover the cards above to compare.")}
       <select id="t-kind"><option value="">none</option>${v.choices.treaty_kinds.map((k) => `<option value="${k}">${TREATY[k]?.name ?? k}</option>`).join("")}</select></label>
-    ${fieldLabel("Share ceded", "Quota shares: the fraction of premium and claims you hand over (0.3 is 30%).", `<span class="inp"><input id="t-share" type="number" step="0.05" value="0.3"><em>fraction</em></span>`)}
-    ${fieldLabel("Retention", "What you keep: surplus, the cover per policy you hold yourself; excess of loss, the size of claim (or yearly total) before the reinsurer pays.", `<span class="inp"><input id="t-ret" type="number" step="100000" value="0"><em>R</em></span>`)}
-    ${fieldLabel("Limit", "The most the reinsurer pays per claim (or per year for aggregate treaties).", `<span class="inp"><input id="t-lim" type="number" step="1000000" value="0"><em>R</em></span>`)}
-    ${fieldLabel("Rate (excess of loss)", "What an excess-of-loss treaty costs: a share of your premium, paid whether or not there is a claim.", `<span class="inp"><input id="t-rate" type="number" step="0.005" value="0"><em>of premium</em></span>`)}
-    ${fieldLabel("Commission", "Proportional treaties: the share of ceded premium the reinsurer pays back to you for the business you wrote. Higher is better for you.", `<span class="inp"><input id="t-com" type="number" step="0.01" value="0.2"><em>× premium</em></span>`)}</div>
+  </div>
+  <div id="tr-what" class="note" style="margin:.5rem 0"></div>
+  <div class="grid" id="tr-fields" hidden>
+    ${useField("share", fieldLabel("Share ceded", "Quota shares: the fraction of premium and claims you hand over (0.3 is 30%).", `<span class="inp"><input id="t-share" type="number" step="0.05" value="0.3"><em>fraction</em></span>`))}
+    ${useField("ret", fieldLabel("Retention", "What you keep: surplus, the cover per policy you hold yourself; excess of loss, the size of claim (or yearly total) before the reinsurer pays.", `<span class="inp"><input id="t-ret" type="number" step="100000" value="0"><em>R</em></span>`))}
+    ${useField("lim", fieldLabel("Limit", "The most the reinsurer pays per claim (or per year for aggregate treaties).", `<span class="inp"><input id="t-lim" type="number" step="1000000" value="0"><em>R</em></span>`))}
+    ${useField("rate", fieldLabel("Rate (excess of loss)", "What an excess-of-loss treaty costs: a share of your premium, paid whether or not there is a claim.", `<span class="inp"><input id="t-rate" type="number" step="0.005" value="0"><em>of premium</em></span>`))}
+    ${useField("com", fieldLabel("Commission", "Proportional treaties: the share of ceded premium the reinsurer pays back to you for the business you wrote. Higher is better for you.", `<span class="inp"><input id="t-com" type="number" step="0.01" value="0.2"><em>× premium</em></span>`))}</div>
   <p class="note">In force: ${v.treaties.length ? v.treaties.map((t) => TREATY[t.kind]?.name ?? t.kind).join(", ") : "none"}. Your solvency cover is ${v.cover_ratio == null ? "not yet measured" : v.cover_ratio.toFixed(2)}.</p>`;
 
 // ---------- research and projects ----------

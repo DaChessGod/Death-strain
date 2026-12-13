@@ -143,7 +143,7 @@ def decisions_from(d: dict) -> Decisions:
     """
     d = dict(d)
     kw = {}
-    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "study", "underwriting", "rating",
+    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "study", "uw_menu", "rating",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
               "standby_limit", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
@@ -221,7 +221,8 @@ def setup_view() -> str:
         "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
         "products": pl, "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
         "staffing": staffing_view(st, ins),
-        "staff": ops.staff, "hires_arriving": ops.hires_arriving, "underwriting": ops.underwriting, "rating": ops.rating,
+        "uw_stats": uw_stats(st, ins),
+        "staff": ops.staff, "hires_arriving": ops.hires_arriving, "uw_menu": ops.uw_menu, "rating": ops.rating,
         "office": {"size": ops.office_size, "owned": ops.office_owned, "moving_to": ops.office_move_to,
                    "building_value": ops.building_value},
         "loans": {"mortgage": ops.mortgage, "sub_loan": ops.sub_loan, "standby_limit": ops.standby_limit},
@@ -250,7 +251,7 @@ def setup_view() -> str:
                      "direct_old_age": w.market.direct_old_age, "direct_old_factor": w.market.direct_old_factor, "broker_pref": w.market.broker_pref,
                      "grad_output": oa.grad_output, "inflation": oa.inflation, "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
                      "medical_full": oa.medical_full, "medical_simplified": oa.medical_simplified, "decline_threshold": oa.decline_threshold, "rate_threshold": oa.rate_threshold, "rate_share": oa.rate_share, "rate_cap": oa.rate_cap, "rate_decline": oa.rate_decline,
-                     "uw_units": dict(UW_UNITS), "dt": st.config.dt, "recruit_share": oa.recruit_share, "severance_months": oa.severance_months,
+                     "uw_units": dict(UW_UNITS), "uw_hassle": dict(oa.uw_hassle), "uw_default_menu": {"full": -0.08, "simplified": 0.0, "none": 0.15}, "dt": st.config.dt, "recruit_share": oa.recruit_share, "severance_months": oa.severance_months,
                      "scale_max": oa.scale_max, "lapse_broker": list(w.lapse.w_broker), "lapse_direct": list(w.lapse.w_direct)},
         "cover_ratio": ins.cover_ratio, "free_assets": ins.free_assets, "assets": ins.assets,
         "shares": {"price": ins.shareholding.price, "shares": ins.shareholding.shares, "max_dividend": max_dividend(ins),
@@ -258,14 +259,35 @@ def setup_view() -> str:
     })
 
 
+def uw_stats(st, ins) -> dict:
+    """The player's book by the underwriting level each buyer chose: policies written, share of last quarter's sales and deaths per 1,000
+    policy-years so far (crude, not age-adjusted). Shown on the Underwriting tab so the menu can be judged on results."""
+    from deathstrain.operations import UW_CODE
+    pol, dt, k = st.policies, st.config.dt, st.step
+    mine = pol.insurer == ins.id
+    last = mine & (pol.entry_q == k - 1)
+    out = {}
+    for lv, code in UW_CODE.items():
+        m = mine & (pol.uw == code)
+        n = int(m.sum())
+        end = np.where(pol.exit_q[m] >= 0, pol.exit_q[m], k).astype(float)
+        years = float(((end - pol.entry_q[m].astype(float)).clip(0)).sum() * dt)
+        deaths = int((m & (pol.exit_reason == 1)).sum())
+        out[lv] = {"written": n, "last_quarter": int((last & (pol.uw == code)).sum()), "policy_years": years, "deaths": deaths,
+                   "deaths_per_1000": (1000.0 * deaths / years) if years >= 50 else None}
+    return out
+
+
 def staffing_view(st, ins) -> dict:
     """What the Staffing tab needs: pay against the market, study support, team capacity, leaving chances, last quarter's events."""
-    from deathstrain.operations import cost_index, team_capacity
+    from deathstrain.operations import cost_index, experience_boost, team_capacity
     from deathstrain.game_state import TEAMS
     oa, ops = st.world.ops, ins.operations
     idx = _rates.price_index(st)
     ratios = (0.8, 0.9, 1.0, 1.1, 1.2, 1.4)
-    return {"founders": ops.founders, "pay": ops.pay, "study": ops.study, "events": ops.staff_events,
+    return {"founders": ops.founders, "tenure_avg": {r: (ops.tenure[r] / ops.staff[r] if ops.staff[r] else 0.0) for r in ROLES},
+            "boost": {r: experience_boost(ops, oa, r) for r in ROLES}, "exp_gain": oa.exp_gain, "exp_tau": oa.exp_tau,
+            "quit_base": dict(oa.quit_base), "pay_sens": oa.pay_sensitivity, "pay": ops.pay, "study": ops.study, "events": ops.staff_events,
             "market_pay": {r: oa.salary(r) * idx for r in ROLES},
             "your_pay": {r: oa.salary(r, ops.pay[r]) * idx for r in ROLES},
             "team_capacity": {t: team_capacity(ops, oa, t) for t in TEAMS},

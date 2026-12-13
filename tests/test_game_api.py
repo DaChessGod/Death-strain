@@ -38,7 +38,7 @@ def test_full_decisions_apply_and_show_in_setup_view():
     game_api.step(json.dumps({
         "products": {"level_term": {"assumptions": a}}, "marketing_budget": 300_000, "hire": {"underwriter": 1},
         "reinsure": [{"kind": "quota_share", "share": 0.3, "commission": 0.2, "limit": None}],
-        "underwriting": {"direct": "simplified"}}))
+        "uw_menu": {"simplified": 0.0}}))
     v2 = json.loads(game_api.setup_view())
     assert not v2["first_set_up"] and v2["marketing_budget"] == 300_000
     assert v2["treaties"][0]["kind"] == "quota_share" and v2["hires_arriving"]["underwriter"] == 1
@@ -128,7 +128,7 @@ def test_rate_view_and_the_rate_outlook_report():
 
 def test_rating_decision_flows_through_the_game():
     game_api.new_game(json.dumps(CFG))
-    game_api.step(json.dumps({"marketing_budget": 1_000_000, "rating": {"direct": True, "broker": False}, "underwriting": {"direct": "full", "broker": "full"}}))
+    game_api.step(json.dumps({"marketing_budget": 1_000_000, "rating": {"direct": True, "broker": False}, "uw_menu": {"full": 0.0}}))
     v = json.loads(game_api.setup_view())
     assert v["rating"] == {"broker": False, "direct": True} and v["ops_info"]["rate_cap"] > 1
     game_api.step("{}")

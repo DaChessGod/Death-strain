@@ -28,7 +28,7 @@ def game(n=40_000, years=3, seed=3, names=("A", "B"), kappa=None):
     for ins in s.insurers.values():  # full reach and ample underwriters: these tests are about price and lapses
         ins.marketing_budget = 2e6  # direct reach 1 - exp(-8) = 99.97%
         ins.assets = TEST_ASSETS
-        ins.operations.underwriting = {"broker": "none", "direct": "none"}  # selection tests: no filter
+        ins.operations.uw_menu = {"none": 0.0}  # selection tests: no filter
     s.world.ops = dataclasses.replace(s.world.ops, uw_capacity=1e9)  # underwriters never run short here
     return s
 

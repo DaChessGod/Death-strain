@@ -127,6 +127,12 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-PROPG": ("Placeholder", "building value growth"),
     "A-OPS-RECRUIT": ("Placeholder", "recruitment fee"),
     "A-OPS-SALGRAD": ("Placeholder", "graduate actuary pay"),
+    "A-UW-PRICESENS": ("Placeholder", "applicants' taste for an underwriting discount"),
+    "A-UW-HASSLE": ("Placeholder", "applicants' effort at each underwriting level"),
+    "A-UW-CHECK": ("Placeholder", "how much risk each underwriting level reveals"),
+    "A-UW-RISKW": ("Placeholder", "applicants avoid checks in proportion to their own risk"),
+    "A-OPS-EXPGAIN": ("Placeholder", "largest output gain from experience"),
+    "A-OPS-EXPTAU": ("Placeholder", "years to earn most of the experience gain"),
     "A-OPS-SALTRAIN": ("Placeholder", "trainee underwriter and clerk pay"),
     "A-OPS-GRADOUT": ("Placeholder", "graduate output (Devon: 0.4)"),
     "A-OPS-GRADSUP": ("Placeholder", "graduates per qualified actuary"),
@@ -379,6 +385,8 @@ def _expenses() -> str:
 **Assumed expenses (pricing).** The player sets *I* (initial, rand per policy), *e* (renewal, rand per policy a year), *f* (per claim), *c*<sub>0</sub> and *c*<sub>r</sub> (commission) and λ (margin) per product. The starter plan is *I* = {_R(_SA.initial_expense)} (A-SIM-INIT), *e* = {_R(_SA.renewal_expense)} (A-SIM-RENEW), *f* = {_R(_SA.claim_expense)} (A-SIM-CLAIMEXP), *c*<sub>0</sub> = 50%, *c*<sub>r</sub> = 5% (set in `sim._new_insurer`) and λ = {_PCT(_SA.starter_margin)} (A-SIM-MARGIN). All Placeholders; sources.md lists South African expense levels as a known data gap.
 
 **Actual expenses (the ledger, operations.py).** What the company really spends each step: salaries (underwriter {_R(_OA.salary_underwriter)}, operations clerk {_R(_OA.salary_operations)}, actuary {_R(_OA.salary_actuary)} a year, A-OPS-SAL*), medical evidence ({_R(_OA.medical_full)} full, {_R(_OA.medical_simplified)} simplified), outsourcing above capacity ({_R(_OA.outsource_fee)} a policy a year), rent or building upkeep, head office ({_R(_OA.head_office)} a year), marketing, commission and one-offs. Wages, rent, head office, outsourcing and medical evidence rise with the simulated price level (the inflation of the interest-rates section). A-OPS-INFL ({_PCT(_OA.inflation, 1)}) is only the fallback when no game runs. Underwriting and operations capacity are {_OA.uw_capacity:,.0f} applications and {_OA.ops_capacity:,.0f} in-force policies per head a year.
+
+**Underwriting menu (operations.py, market.py).** Each insurer offers a menu of underwriting levels (full, simplified, none), each with a premium adjustment (for example −8%, 0, +15%). After an applicant has picked an insurer, they choose a level: utility = −{_OA.uw_price_sens} × ln(1 + adjustment) − hassle + {_OA.uw_risk_weight} × ln(risk) × (1 − check), so healthy applicants (ln risk below zero) take the medical and its discount while risky ones skip checks. They pay the premium adjusted for the level they chose; the level is recorded on the policy and a medical applicant may still be declined or rated. The insurer is chosen on base rates first, so the adjustment does not change which insurer wins. Rivals offer menus of their own.
 
 **Brand awareness (operations.py, market.py).** Each insurer has an awareness *a* between 0 and 1, built by a separate brand budget *B* a quarter: effort = 1 − e<sup>−*B*/{_R(_OA.brand_b0)}</sup>, and each step *a* ← *a* e<sup>−{_OA.brand_decay} *h*</sup> + (1 − *a*)(1 − e<sup>−{_OA.brand_build} · effort · *h*</sup>) (A-BRAND-B0, A-BRAND-BUILD, A-BRAND-DECAY). It lifts reach: direct reach × (1 + {_OA.brand_lift_direct} *a*), broker reach × (1 + {_OA.brand_lift_broker} *a*), capped at 1 (A-BRAND-LIFTD, A-BRAND-LIFTB). It is slow to build and fades, so it is a long-run lever against the quarter-by-quarter marketing budget. The brand budget is paid with marketing in the ledger.
 

@@ -33,6 +33,7 @@ POLICY_DTYPES = {
     "sum_insured": np.float32,  # rand
     "product": np.uint8,  # position of the product in the insurer's product list
     "premium": np.float32,  # annual premium in rand, fixed at entry from the price list
+    "uw": np.uint8,  # underwriting level the applicant chose: 0 full, 1 simplified, 2 none (UW_CODE)
     "exit_q": np.int16,  # -1 while in force
     "exit_reason": np.uint8,  # see EXIT_REASONS
 }
@@ -56,6 +57,7 @@ class Policies:
     sum_insured: np.ndarray
     product: np.ndarray
     premium: np.ndarray
+    uw: np.ndarray
     exit_q: np.ndarray
     exit_reason: np.ndarray
 
@@ -89,6 +91,7 @@ class Policies:
         given = {k: np.atleast_1d(v) for k, v in columns.items()}
         given.setdefault("product", np.zeros(1, dtype=np.uint8))
         given.setdefault("premium", np.zeros(1, dtype=np.float32))
+        given.setdefault("uw", np.zeros(1, dtype=np.uint8))
         expected = set(POLICY_DTYPES) - {"exit_q", "exit_reason"}
         if set(given) != expected:
             raise ValueError(f"add needs exactly these columns: {sorted(expected)}")

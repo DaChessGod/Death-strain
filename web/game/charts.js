@@ -15,15 +15,15 @@ function nice(lo, hi, n = 4) {
 const ticksLen = (series, fmt) => { const v = series.flatMap((s) => s.values).filter((x) => x != null && isFinite(x)); return v.length ? [String(fmt(Math.min(...v))).length, String(fmt(Math.max(...v))).length] : [4]; };
 
 /** series: [{name, color, values (null = gap), dashed, fill}]; labels: x labels; markers: [{i, label}] vertical event lines. */
-export function lineChart({ series, labels, fmt = (v) => v, height = 200, markers = [], title = "", width = narrow() ? 360 : 620 }) {
-  const W = width, H = height, L = Math.max(52, 6.5 * Math.max(...ticksLen(series, fmt)) + 10), Rr = 12, T = 10, B = 24;
+export function lineChart({ series, labels, fmt = (v) => v, height = 200, markers = [], title = "", width = narrow() ? 360 : 620, xTitle = "", yTitle = "" }) {
+  const W = width, H = height, L = Math.max(52, 6.5 * Math.max(...ticksLen(series, fmt)) + 10) + (yTitle ? 16 : 0), Rr = 12, T = 10, B = 24 + (xTitle ? 15 : 0);
   const all = series.flatMap((s) => s.values).filter((v) => v != null && isFinite(v));
   if (!all.length || labels.length < 2) return `<p class="note">Needs two or more quarters of play.</p>`;
   const ticks = nice(Math.min(...all), Math.max(...all)), lo = ticks[0], hi = ticks.at(-1);
   const x = (i) => L + (i / (labels.length - 1)) * (W - L - Rr), y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const grid = ticks.map((t) => `<line x1="${L}" x2="${W - Rr}" y1="${y(t)}" y2="${y(t)}" stroke="${COLORS.grid}"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${esc(fmt(t))}</text>`).join("");
   const every = Math.max(1, Math.ceil(labels.length / 8));
-  const xl = labels.map((l, i) => (i % every === 0 || i === labels.length - 1 ? `<text x="${x(i)}" y="${H - 6}" text-anchor="${i === labels.length - 1 ? "end" : i === 0 ? "start" : "middle"}">${esc(l)}</text>` : "")).join("");
+  const xl = labels.map((l, i) => (i % every === 0 || i === labels.length - 1 ? `<text x="${x(i)}" y="${H - 6 - (xTitle ? 15 : 0)}" text-anchor="${i === labels.length - 1 ? "end" : i === 0 ? "start" : "middle"}">${esc(l)}</text>` : "")).join("");
   const mk = markers.map((m) => `<g><line x1="${x(m.i)}" x2="${x(m.i)}" y1="${T}" y2="${H - B}" stroke="${COLORS.warn}" stroke-dasharray="3 3" stroke-opacity=".7"/><circle cx="${x(m.i)}" cy="${T + 3}" r="4" fill="${COLORS.warn}"><title>${esc(m.label)}</title></circle></g>`).join("");
   const lines = series.map((s) => {
     const pts = s.values.map((v, i) => (v == null || !isFinite(v) ? null : [x(i), y(v)]));
@@ -33,7 +33,8 @@ export function lineChart({ series, labels, fmt = (v) => v, height = 200, marker
     return `${area}<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dashed ? 'stroke-dasharray="5 4"' : ""}/>${dots}`;
   }).join("");
   const legend = `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}${markers.length ? `<span><i style="background:${COLORS.warn}"></i>your decisions (hover)</span>` : ""}</div>`;
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${grid}${xl}${mk}${lines}</svg>${legend}`;
+  const ax = (xTitle ? `<text x="${(L + W - Rr) / 2}" y="${H - 3}" text-anchor="middle" font-weight="600">${esc(xTitle)}</text>` : "") + (yTitle ? `<text transform="translate(11 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle" font-weight="600">${esc(yTitle)}</text>` : "");
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}">${grid}${xl}${mk}${lines}${ax}</svg>${legend}`;
 }
 
 /** steps: [{label, value, total?}]; positive green, negative red; total bars start from zero. */
