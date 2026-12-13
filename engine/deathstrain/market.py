@@ -17,8 +17,9 @@ age: kappa > 0 is the ONLY place anti-selection enters, so the book's mortality 
 population's by itself when kappa > 0 and not when kappa = 0. Nothing here reads a policyholder's
 hidden risk after the sale.
 
-Not here yet: the marketing-budget scaling of direct reach and broker agreements (operations.py),
-and underwriting (which would decline or reprice part of the risk).
+Operations (operations.py): direct reach is scaled by each insurer's marketing budget, 1 - exp(-M/M0);
+the broker channel needs a signed agreement; applications go through underwriting (underwriter time
+runs out in random order, then declines above a visible-multiplier threshold).
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from deathstrain.game_state import Insurer, State
+from deathstrain.operations import broker_open, marketing_factor, scale_factor, underwrite
 from deathstrain.policies import CHANNELS
 from deathstrain.state import assumption, rng_for
 from deathstrain.valuation import age_index, term_index
@@ -103,7 +105,8 @@ def choice_probabilities(price: np.ndarray, ref: np.ndarray, risk: np.ndarray, m
 
 def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.ndarray,
                  risk: np.ndarray) -> dict[int, dict]:
-    """Write this step's new policies. Returns {insurer id: {"channel": array, "age": array}}.
+    """Write this step's new policies. Returns {insurer id: {"channel": array, "age": array, "lost": n,
+    "declined": n, "medical": rand, "uw_units": x, "uw_capacity": x}}.
 
     ref_rates is the reference price list [sex, age 18..65, term] (Gbar per R1,000); risk comes from
     risk_index. Draws: one stream per decision, each of length n people, so a person's draws don't move
@@ -111,7 +114,8 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     """
     cfg, w, people, pol = state.config, state.world, state.people, state.policies
     ma, sim = w.market, w.sim
-    out = {ins.id: {"channel": np.zeros(0, int), "age": np.zeros(0)} for ins in state.insurers.values()}
+    out = {ins.id: {"channel": np.zeros(0, int), "age": np.zeros(0), "lost": 0, "declined": 0, "medical": 0.0,
+                    "uw_units": 0.0, "uw_capacity": 0.0} for ins in state.insurers.values()}
     if not open_ins:
         return out
     n, t, dt = len(people), state.t, cfg.dt
@@ -119,7 +123,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     uninsured = pol.count_by_person(n) == 0
     eligible = people.alive & uninsured & (age >= 18) & (np.floor(age) <= sim.max_buy_age)
     rng = rng_for(state.seed, k, "demand")
-    u = {name: rng.random(n) for name in ("shop", "reach_b", "reach_d", "choice", "chan", "prod", "sa", "term")}
+    u = {name: rng.random(n) for name in ("shop", "reach_b", "reach_d", "choice", "chan", "prod", "sa", "term", "uw")}
     who = np.flatnonzero(eligible & (u["shop"] < 1 - (1 - ma.shop_share) ** dt))
     if not who.size:
         return out
@@ -127,7 +131,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     band = people.income_band[who].astype(int) - 1
     a = age[who]
     reach_d = np.asarray(ma.reach_direct)[band] * np.where(a >= ma.direct_old_age, ma.direct_old_factor, 1.0)
-    reached = {"broker": u["reach_b"][who] < np.asarray(ma.reach_broker)[band], "direct": u["reach_d"][who] < reach_d}
+    reached_b = u["reach_b"][who] < np.asarray(ma.reach_broker)[band]
 
     # demand profile: product type, sum insured, term (price plays no part)
     codes = [c for c, _ in ma.product_mix]
@@ -144,13 +148,15 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     price = np.full((who.size, len(open_ins)), np.nan)
     avail = np.zeros((2, who.size, len(open_ins)), bool)  # [broker, direct]
     prod_index = np.full((who.size, len(open_ins)), -1)
+    in_force = pol.in_force
+    mkt = [marketing_factor(ins, dt, w.ops) for ins in open_ins]
     for j, ins in enumerate(open_ins):
         for pi, (code, line) in enumerate(ins.products.items()):
             if line.status != "live":
                 continue
             m = prod_code == code
-            ch_b = m & reached["broker"] & ins.channels_on["broker"]
-            ch_d = m & reached["direct"] & ins.channels_on["direct"]
+            ch_b = m & reached_b & broker_open(ins, k)
+            ch_d = m & (u["reach_d"][who] < reach_d * mkt[j]) & ins.channels_on["direct"]
             rate = line.price_list[sex, ai, ti]
             ok = (ch_b | ch_d) & ~np.isnan(rate)
             price[ok, j] = rate[ok]
@@ -172,6 +178,13 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
         both = avail[0, idx, j] & avail[1, idx, j]
         broker = np.where(both, u["chan"][who[idx]] < ma.broker_pref, avail[0, idx, j])
         chan = np.where(broker, CHANNELS["broker"], CHANNELS["direct"])
+        uw = underwrite(ins, people, t, w.mortality, who[idx], np.where(broker, "broker", "direct"),
+                        u["uw"][who[idx]], scale_factor(int((in_force & (pol.insurer == ins.id)).sum()), w.ops), dt, w.ops)
+        out[ins.id].update(lost=uw["lost"], declined=uw["declined"], medical=uw["medical"],
+                           uw_units=uw["units_used"], uw_capacity=uw["capacity"])
+        idx, chan = idx[uw["accept"]], chan[uw["accept"]]
+        if not idx.size:
+            continue
         for c, v in (("person", who[idx]), ("insurer", ins.id), ("channel", chan), ("entry_age", a[idx]),
                      ("sex", sex[idx]), ("term_q", terms[idx] * cfg.steps_per_year), ("sum_insured", sa[idx]),
                      ("product", prod_index[idx, j]), ("premium", price[idx, j] * sa[idx] / 1000.0)):
