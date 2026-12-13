@@ -9,8 +9,8 @@ lambda = r(t) e^{-kappa h} / c). It stays positive and reverts to theta. The who
 step, so a saved game (which replays decisions) sees the same rates.
 
 Everything that earns or pays interest hangs off r:
-  asset yield  = r + A-RATE-ASSETSPREAD   (what the insurer's assets earn; 8.5% when r = theta, the old fixed value)
-  prime        = r + A-RATE-PRIMESPREAD   (loans and mortgage; 10.75% when r = theta, the old fixed value)
+  asset yield  = r + A-RATE-ASSETSPREAD   (what the insurer's assets earn; 8.05% when r = theta)
+  prime        = r + A-RATE-PRIMESPREAD   (loans and mortgage; 10.48% when r = theta)
 Reserving and pricing interest stay the player's own choices; the gap between them and the earned rate is the investment spread.
 """
 from __future__ import annotations
@@ -24,12 +24,12 @@ from deathstrain.state import assumption
 
 @dataclass(frozen=True)
 class RateAssumptions:
-    start: float = assumption(0.0725, "A-RATE-START", "Short rate at the first step; also the long-run level theta (repo rate 7.25%)")
-    kappa: float = assumption(0.30, "A-RATE-KAPPA", "CIR speed of reversion to the long-run level (a year); half-life about 2.3 years")
-    theta: float = assumption(0.0725, "A-RATE-THETA", "CIR long-run level of the short rate")
-    sigma: float = assumption(0.07, "A-RATE-SIGMA", "CIR volatility: the rate moves about sigma x sqrt(r) a year (about 1.9 points at 7%)")
-    asset_spread: float = assumption(0.0125, "A-RATE-ASSETSPREAD", "Asset yield above the short rate (8.5% at the starting rate)")
-    prime_spread: float = assumption(0.035, "A-RATE-PRIMESPREAD", "Prime above the short rate (10.75% at the starting rate)")
+    start: float = assumption(0.0725, "A-RATE-START", "Short rate at the first step (the repo rate when the game was written, 7.25%)")
+    kappa: float = assumption(0.22, "A-RATE-KAPPA", "CIR speed of reversion to the long-run level (a year); half-life about 3.1 years. Fitted: SA 3-month interbank rate, quarterly 2000-2026, maximum likelihood (scripts/fit_cir.py)")
+    theta: float = assumption(0.068, "A-RATE-THETA", "CIR long-run level of the short rate. Fitted (as A-RATE-KAPPA); the 2000-2026 average was 7.3%")
+    sigma: float = assumption(0.045, "A-RATE-SIGMA", "CIR volatility: the rate moves about sigma x sqrt(r) a year (about 1.2 points at 7%). Fitted (as A-RATE-KAPPA)")
+    asset_spread: float = assumption(0.0125, "A-RATE-ASSETSPREAD", "Asset yield above the short rate (8.05% at the long-run level). Judgement: the long government yield averaged 2.1 points above the 3-month rate in 2000-2026, and assets are part cash, part bonds")
+    prime_spread: float = assumption(0.0368, "A-RATE-PRIMESPREAD", "Prime above the short rate: prime = repo + 3.5 points, and the 3-month interbank rate averaged 0.18 points below repo in 2000-2026")
 
     def __post_init__(self) -> None:
         if min(self.start, self.kappa, self.theta) <= 0 or self.sigma < 0:
