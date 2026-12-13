@@ -27,6 +27,7 @@ from deathstrain import capital, experience, operations, overview, products, pro
 from deathstrain.game_state import BasisChoice, ProfitCriterion
 from deathstrain.lapses import LapseAssumptions
 from deathstrain.rates import RateAssumptions
+from deathstrain.intel import IntelAssumptions
 from deathstrain.market import MarketAssumptions
 from deathstrain.mortality import N_NORM_BANDS, MortalityAssumptions
 from deathstrain.operations import OpsAssumptions
@@ -76,6 +77,14 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-MKT-BP": ("Assumption", "logit price sensitivity"),
     "A-MKT-BB": ("Assumption", "brand weight (0 in the demo)"),
     "A-MKT-KAPPA": ("Assumption", "self-knowledge weight of own hidden risk in the buy decision"),
+    "A-MKT-BCOMM": ("Placeholder", "broker reach elasticity to first-year commission relative to the market (direction from broker practice, size chosen for play)"),
+    "A-MKT-COMMCLIP": ("Placeholder", "limit on the commission effect on broker reach"),
+    "A-OPS-FEEBROKER": ("Placeholder", "price of the broker survey"),
+    "A-OPS-FEECOMP": ("Placeholder", "price of competitor intelligence"),
+    "A-OPS-FEEPRICE": ("Placeholder", "price of the price-sensitivity study"),
+    "A-INTEL-BROKERS": ("Placeholder", "brokers a survey reaches"),
+    "A-INTEL-BNOISE": ("Placeholder", "noise in a surveyed broker's stated response"),
+    "A-INTEL-PNOISE": ("Placeholder", "noise in the price-sensitivity estimate"),
     "A-MKT-BPREF": ("Assumption", "broker share when both channels reach the person"),
     "A-MKT-PMIX": ("Assumption", "demand by product type (level term only in the demo)"),
     "A-MKT-SA": ("Assumption", "sum insured chosen by income band"),
@@ -274,6 +283,7 @@ _CLASSES = (
     ("reinsurers", "ReinsAssumptions", ReinsAssumptions),
     ("studies", "StudyAssumptions", StudyAssumptions),
     ("cox", "CoxAssumptions", CoxAssumptions),
+    ("intel", "IntelAssumptions", IntelAssumptions),
     ("progression", "ProgressionAssumptions", ProgressionAssumptions),
     ("population", "PopulationAssumptions", PopulationAssumptions),
 )
@@ -357,6 +367,8 @@ def _v(tag: str) -> str:
 _MA, _LA, _SEL, _SA, _OA, _RA = MortalityAssumptions(), LapseAssumptions(), SelectionAssumptions(), SimAssumptions(), OpsAssumptions(), ReinsAssumptions()
 _I, _RDR = BasisChoice('t').interest, ProfitCriterion().rdr
 _CA = CoxAssumptions()
+_IA = IntelAssumptions()
+_MA = MarketAssumptions()
 _PCT = lambda x, d=0: f"{x * 100:.{d}f}%"  # noqa: E731
 _CA = CoxAssumptions()
 _R = lambda x: "R" + f"{x:,.0f}".replace(",", " ")  # noqa: E731
@@ -402,6 +414,8 @@ so *M* = 1 gives the base table back, and a multiplier acts on the force of mort
 **Studying your own mortality (`studies.py`).** An *own mortality investigation* is a valuation-team project (one actuary-quarter). From the policies that really exist it works out actual and expected deaths on your pricing basis, with a 95% range (Wilson-Hilferty, deaths treated as Poisson), by entry-age band, sex, channel, underwriting level and policy year. The credibility is Z = min(1, √(expected deaths ÷ {_v('A-EXP-FULL')})) and the suggested multiplier is *m* × [Z × own A/E + (1 − Z) × complement], where the complement is the pooled external data (A/E 1 if none is bought). **External data** you can buy: the *industry pooled study* (every other insurer's policies, {_v('A-STUDY-LAG')} years old), the *reinsurer's pool* (the other insurers ceding to your reinsurer; free with a treaty) and a *rival block* through a consultant. These are real policies from other books, so their mix of underwriting levels and ages differs from yours and their A/E is a biased guide to yours. The card shows how alike the mixes are (relevance: 1 minus a quarter of the summed distance between the two mixes; High from {_v('A-STUDY-RELHI')}, Low under {_v('A-STUDY-RELLO')}; A-STUDY-RELHI, A-STUDY-RELLO) and widens the pooled range by 1 ÷ relevance, and each source is weighted by its expected deaths × relevance. **Gates (keeping research a decision all game).** Every report must be digested by an analyst before its findings open: one team-quarter from the pricing or valuation team, the same capacity that reprices and values (so a one-actuary start digests about one report a quarter, and none in Q4 when the valuation team does the year end). Report fees are a base fee plus {_PCT(_OA.fee_scale, 1)} of your annual premium in force (A-OPS-FEESCALE). An own mortality investigation needs {_v('A-STUDY-MINDEATHS')} expected deaths (A-STUDY-MINDEATHS), and a repeat needs {_PCT(_v_float('A-STUDY-REFIT'))} more than the last one used (A-STUDY-REFIT). An own lapse investigation needs {_v_float('A-STUDY-MINLAPSES'):.0f} lapses in the last year (A-STUDY-MINLAPSES). A findings card is out of date after its stale_after quarters and then loses its *Use it* button.
 
 **Cox model and pricing by factor (`cox.py`, `factors.py`).** A *Cox model* is a pricing-team or valuation-team project of two actuary-quarters, and it needs your own mortality investigation done first. It fits, on your own policies, the effect of each factor you tick: smoker, build (BMI band), income band, occupation, diagnosed conditions. The hazard of death at age *t* is a baseline for that age times exp(Σ βx), so the baseline cancels out of the partial likelihood and only the β are fitted. Age is the time scale and each policy is watched from the age it was bought at (left truncation: nobody can be seen to die before they buy cover). The β are found by Newton-Raphson with step halving, with Breslow's rule for deaths at the same age, and the standard errors come from the observed information. For each level the card shows the hazard ratio against the most common level, its 95% range and p-value. Diagnosed conditions are only known for applicants who had a medical (full or simplified underwriting), so ticking them fits the model on those policies. It needs {_v('A-COX-MINDEATHS')} deaths and {_v('A-COX-EPV')} deaths per fitted term (A-COX-MINDEATHS, A-COX-EPV), and a refit needs {_PCT(_CA.refit_growth)} more deaths than the last (A-COX-REFIT). *Pricing by factor* is a pricing project per live product: premiums become the standard rate times a loading for each level the applicant declares. The suggested loading is exp(Z × β), with Z = τ² ÷ (τ² + se²) and τ = {_CA.prior_sd:g} (A-COX-PRIORSD), so a poorly measured effect is pulled towards 1. The loadings are made neutral on adoption: they are divided by the average loading on your book in force, so prices move between groups without a general price rise. Because applicants compare quotes, a group you load drifts to rivals that do not, which is real anti-selection across companies.
+
+**Broker commission and market reports (`market.py`, `intel.py`).** A broker steers clients to the insurer that pays more: broker reach is multiplied by (your first-year commission ÷ the average among insurers whose broker channel is open) ^ β<sub>C</sub>, with β<sub>C</sub> = {_MA.beta_commission:g} (A-MKT-BCOMM) and the factor held between 1 ÷ {_MA.comm_clip:g} and {_MA.comm_clip:g} (A-MKT-COMMCLIP). Commission is also a pricing assumption, so paying more raises the premium or cuts margin. The *broker survey* ({_R(_OA.fee_broker_survey)}) shows each insurer's commission and broker sales and estimates β<sub>C</sub> from about {_IA.n_brokers:g} brokers with noise (spread {_IA.broker_noise:g} per broker on the log scale), giving a range for the sales gain from +10% commission and the cost to you. *Competitor intelligence* ({_R(_OA.fee_competitor_intel)}) lists each rival's sales by age band and channel, underwriting menu, commission and factor loadings, and the age band with the fewest rival policies per 1,000 uninsured adults. The *price-sensitivity study* ({_R(_OA.fee_price_sensitivity)}) estimates your sales elasticity by age band as −β<sub>P</sub> × (1 − your share of the band's sales) with noise that shrinks with the square root of your own sales in the band (spread {_IA.price_noise:g}; A-INTEL-PNOISE). They are market reports: out of date after four quarters.
 
 **Lapses and retention (`lapse_studies.py`).** The *industry lapse study* gives market lapse rates by policy year, a 95% range and whether healthy lives are leaving first. Your *own lapse investigation* fits the price-gap effect λ by Poisson maximum likelihood (Newton's method) on your policy-years of the last year and blends it with the industry rates by credibility. Your profit test can use lapse rates (A-LAP-ASSUMED) when lapses are switched on in pricing. The *retention programme* costs {_v('A-OPS-RETCOST')} a year (A-OPS-RETCOST) and cuts lapse chances by {_v('A-OPS-RETCUT')} (A-OPS-RETCUT), mostly the price-sensitive ones (A-OPS-RETETA).
 

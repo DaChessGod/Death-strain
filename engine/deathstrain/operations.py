@@ -158,6 +158,9 @@ class OpsAssumptions:
     fee_scale: float = assumption(0.004, "A-OPS-FEESCALE", "Research fees scale with your book: consultants price by scope, so a fee is its base fee plus this share of your annual premium in force")
     fee_lapse_study: float = assumption(150_000.0, "A-OPS-FEELAPSE", "Industry lapse study (rand)")
     fee_expense_survey: float = assumption(100_000.0, "A-OPS-FEEEXP", "Industry expense survey (rand)")
+    fee_broker_survey: float = assumption(100_000.0, "A-OPS-FEEBROKER", "Broker survey (rand)")
+    fee_competitor_intel: float = assumption(120_000.0, "A-OPS-FEECOMP", "Competitor intelligence (rand)")
+    fee_price_sensitivity: float = assumption(200_000.0, "A-OPS-FEEPRICE", "Price-sensitivity study (rand)")
     fee_rate_outlook: float = assumption(150_000.0, "A-OPS-FEERATE", "Interest-rate outlook report (rand): the rate model's own forecast fan")
 
     def office(self, size: str) -> tuple[int, float, float]:
@@ -216,7 +219,8 @@ class OpsAssumptions:
         return {"industry_stats": self.fee_industry_stats, "mortality_study": self.fee_mortality_study,
                 "mortality_data_reinsurer": self.fee_mortality_reinsurer, "mortality_data_rival": self.fee_mortality_rival,
                 "lapse_study": self.fee_lapse_study, "expense_survey": self.fee_expense_survey,
-                "lapse_survey": lapse_survey_fee, "rate_outlook": self.fee_rate_outlook}[report]
+                "lapse_survey": lapse_survey_fee, "rate_outlook": self.fee_rate_outlook,
+                "broker_survey": self.fee_broker_survey, "competitor_intel": self.fee_competitor_intel, "price_sensitivity": self.fee_price_sensitivity}[report]
 
 
 def cost_index(k: int, dt: float, oa: OpsAssumptions, index: float | None = None) -> float:
