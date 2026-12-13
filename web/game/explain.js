@@ -8,7 +8,7 @@ const f2 = (x) => (x == null || !isFinite(x) ? "not defined yet" : x.toFixed(2))
 /** Each entry returns {title, measures, how: [lines with live values], why, worse}. c = {s: summary, rows, a: last log row, r: last report, sh: r.shares, v: setup_view}. */
 const E = {
   market_cap: (c) => ({ title: "Market cap", measures: "What the market says your company is worth: share price × shares in issue. It is the headline score of the game.",
-    how: ["Each quarter the price moves halfway to a fair price: fair value = spare capital + business embedded value × P/EV, times a solvency factor, divided by shares.",
+    how: ["Embedded value (EV) is your free assets plus the value of the policies already on the books.", "Each quarter the price moves halfway to a fair price: fair value = spare capital + business embedded value × P/EV, times a solvency factor, divided by shares.",
       c.sh ? `Now: price ${F2(c.sh.price)} × ${N(c.sh.shares)} shares = ${R(c.sh.market_cap)}. Spare capital ${R(c.sh.spare_capital)}, business EV ${R(c.sh.business_ev)}, P/EV ${F2(c.sh.p_ev)} (limited to 0.5 to 2), solvency factor ${F2(c.sh.solvency_factor)}.` : "Live numbers appear after your first quarter."],
     why: "Ranking is by value created (market cap + dividends paid − capital raised − starting capital), so growing the company's value is the goal, not size on its own.",
     worse: "Lower embedded value, a return on EV below the 12% cost of equity (P/EV falls towards 0.5), or SCR cover below 1.5 (the solvency factor falls from 1 to 0.8, and to 0.5 under supervision). A ruined insurer is worth zero." }),
