@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<!-- Claude-written. The playable game shell: Start screen, quarter stepper, saves. Desktop first. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Death Strain: play</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="game.css">
+</head>
+<body>
+<header class="bar">
+  <strong>Death <span>Strain</span></strong>
+  <nav id="tabs">
+    <button class="tab ghost" data-screen="start">Start</button>
+    <button class="tab ghost" data-screen="play" disabled>Play</button>
+    <button class="tab ghost" data-screen="market" disabled>Market</button>
+  </nav>
+  <span id="clock" class="note"></span>
+</header>
+
+<div id="loading" class="status">Starting the engine…</div>
+
+<section id="start" class="screen" hidden>
+  <h2>New game</h2>
+  <div class="grid">
+    <label>Lives in the population <input id="n_lives" type="number" min="10000" max="1000000" step="10000" value="500000"></label>
+    <label>Years to play <input id="horizon" type="number" min="20" max="40" value="20"></label>
+    <label>Time step <select id="dt"><option value="0.25">Quarterly</option><option value="1">Yearly</option></select></label>
+    <label>Seed <input id="seed" type="number" value="1"></label>
+    <label>Incumbent rivals <input id="n_inc" type="number" min="0" max="12" value="4"></label>
+    <label>Start-up rivals <input id="n_start" type="number" min="0" max="12" value="8"></label>
+  </div>
+  <p class="note" id="size-note"></p>
+  <p><button id="go">Start game</button>
+     <button id="import" class="ghost">Load save file…</button><input id="file" type="file" accept=".json" hidden>
+     <button id="resume" class="ghost" hidden>Resume autosave</button></p>
+  <h2>Rivals</h2>
+  <table id="rivals"><thead><tr><th>Insurer</th><th>Entry</th><th>Pricing</th><th>Margin</th></tr></thead><tbody></tbody></table>
+</section>
+
+<section id="play" class="screen" hidden>
+  <h2 id="when"></h2>
+  <div id="kpis" class="kpis"></div>
+  <p><button id="step">Step one quarter</button> <button id="exportsave" class="ghost">Download save</button></p>
+  <h2>Last quarter</h2>
+  <pre id="last">Nothing yet.</pre>
+</section>
+
+<section id="market" class="screen" hidden>
+  <h2>Market overview</h2>
+  <pre id="mkt"></pre>
+</section>
+
+<script type="module" src="game.js"></script>
+</body>
+</html>

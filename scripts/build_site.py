@@ -24,6 +24,12 @@ def main():
         with zipfile.ZipFile(OUT / "engine.zip", "w", zipfile.ZIP_DEFLATED) as z:
             for f in sorted(ENGINE.rglob("*.py")):
                 z.write(f, f.relative_to(ENGINE.parent).as_posix())
+            # loaders/ and data/ (not data/raw) so the worker can build WorldInputs like the tests do
+            for f in sorted((ROOT / "loaders").rglob("*.py")):
+                z.write(f, f.relative_to(ROOT).as_posix())
+            for f in sorted((ROOT / "data").rglob("*.csv")):
+                if "raw" not in f.relative_to(ROOT / "data").parts:
+                    z.write(f, f.relative_to(ROOT).as_posix())
         print(f"engine.zip: {len(list(ENGINE.rglob('*.py')))} modules")
     else:
         print("engine/deathstrain not found: site built without the engine")

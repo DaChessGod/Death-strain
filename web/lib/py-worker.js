@@ -27,6 +27,11 @@ export class PyWorker {
   }
   init() { return this.call("init"); }
   run(code) { return this.call("run", { code }); }
+  // Game API (web/py/game_api.py). Every function returns JSON text; this parses it.
+  async game(fn, ...args) {
+    const text = await this.call("game", { fn, args });
+    return text ? JSON.parse(text) : null;
+  }
   bench(n, opts = {}) { return this.call("bench", { n, ...opts }); }
   terminate() { this.worker.terminate(); }
 }
