@@ -38,6 +38,8 @@ class StudyAssumptions:
     industry_lag_years: int = assumption(2, "A-STUDY-LAG", "The industry pooled study is this many years old when it arrives")
     relevance_high: float = assumption(0.85, "A-STUDY-RELHI", "Mix similarity at or above this is graded High relevance")
     relevance_low: float = assumption(0.70, "A-STUDY-RELLO", "Mix similarity below this is graded Low relevance")
+    min_deaths: float = assumption(50.0, "A-STUDY-MINDEATHS", "Expected deaths your own book needs before an own mortality investigation can run (below this there is nothing to study)")
+    refit_growth: float = assumption(0.25, "A-STUDY-REFIT", "A repeat mortality investigation needs this much more expected deaths than the last one used (a refit is only worth it once the data has grown)")
     min_expected: float = assumption(5.0, "A-STUDY-MINE", "Smallest expected deaths in a cell before the study shows its A/E (below this the cell is too thin to read)")
 
 
@@ -69,6 +71,18 @@ class Exposure:
     @property
     def A(self) -> float:
         return float(self.actual.sum())
+
+
+def mortality_gate(ins) -> dict:
+    """Can an own mortality investigation run now? {ok, have, need, why}. It needs a minimum of expected deaths, and a repeat needs the data to have grown."""
+    have = float(ins.exp_cum.expected_n.sum())
+    prev = ins.research_findings.get("own_mortality_study")
+    last = prev["summary"].get("expected") if isinstance(prev, dict) and "summary" in prev else None
+    need = SA.min_deaths if last is None else max(SA.min_deaths, last * (1.0 + SA.refit_growth))
+    ok = have >= need
+    why = "" if ok else (f"needs {need:.0f} expected deaths, you have {have:.0f}" if last is None else
+                         f"a refit needs {need:.0f} expected deaths (your last study used {last:.0f}), you have {have:.0f}")
+    return {"ok": ok, "have": have, "need": need, "why": why}
 
 
 def exposure(pol, mask: np.ndarray, q_step: np.ndarray, as_at: int, spy: int) -> Exposure:
@@ -237,4 +251,4 @@ def own_study(state, ins, q_step: np.ndarray, current_m: float, expected_per_ste
     return {"finding": finding("own_mortality_study", "Own mortality investigation", k, ["Cut", "Deaths", "Expected", "A/E", "95% range"], rows, means, use,
                                ["A/E is actual over expected deaths on your pricing basis. The range is 95%, treating deaths as Poisson. Credibility Z = min(1, sqrt(expected deaths / 1,082)).",
                                 "A multiplier above your current one means prices are too light for the deaths you see. Changing the pricing basis is a pricing project."]),
-            "ae": own_ae, "z": z, "complement": comp, "blended": blended, "m_suggested": m_new, "range": (lo, hi)}
+            "expected": own.E, "ae": own_ae, "z": z, "complement": comp, "blended": blended, "m_suggested": m_new, "range": (lo, hi)}

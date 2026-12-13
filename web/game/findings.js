@@ -18,9 +18,9 @@ export function findingCard(f, { now = f.as_at, pinned = false } = {}) {
   const head = f.found.cols.map((c) => `<th>${esc(c)}</th>`).join("");
   const rows = f.found.rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td>${esc(c)}</td>` : `<th scope="row">${esc(c)}</th>`)).join("")}</tr>`).join("");
   const notes = f.notes?.length ? `<details class="fc-notes"><summary>More about this</summary>${f.notes.map((n) => `<p class="note">${esc(n)}</p>`).join("")}</details>` : "";
-  const use = f.use && !pinned ? `<button type="button" data-use-finding="${esc(JSON.stringify(f.use.prefill))}" data-decision="${esc(f.use.decision)}" data-key="${esc(f.key)}">${esc(f.use.label)} →</button>` : "";
+  const use = f.use && !pinned && !stale ? `<button type="button" data-use-finding="${esc(JSON.stringify(f.use.prefill))}" data-decision="${esc(f.use.decision)}" data-key="${esc(f.key)}">${esc(f.use.label)} →</button>` : "";
   return `<div class="finding${stale ? " stale" : ""}${pinned ? " pinned" : ""}" data-finding="${esc(f.key)}">
-    <div class="fc-hd"><b>${esc(f.title)}</b><span class="note">as at ${quarter(f.as_at)}${stale ? " · out of date" : ""}${pinned ? " · pinned beside this decision" : ""}</span></div>
+    <div class="fc-hd"><b>${esc(f.title)}</b><span class="note">as at ${quarter(f.as_at)}${stale ? " · out of date: buy it again for a fresh one" : ""}${pinned ? " · pinned beside this decision" : ""}</span></div>
     <div class="fc-part"><span class="fc-lab">What we found</span><table class="cmp fc-tbl"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>
     <div class="fc-part"><span class="fc-lab">What it means for you</span><p>${esc(f.means)}</p></div>
     ${notes}<div class="fc-use">${use}${pinned ? `<button type="button" class="ghost" data-unpin="${esc(f.use?.decision ?? "")}">Unpin</button>` : ""}</div></div>`;

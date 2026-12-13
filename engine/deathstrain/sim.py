@@ -58,7 +58,7 @@ from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
 from deathstrain.reinsurers import Book, net_scr, settle
-from deathstrain.studies import SOURCES, exposure, external_card, external_pool, own_study
+from deathstrain.studies import SOURCES, mortality_gate, exposure, external_card, external_pool, own_study
 from deathstrain.shareholders import (
     COST_OF_EQUITY, apply_shareholder_levers, board_fires, embedded_value, net_worth, outstanding_years, update_price,
 )
@@ -200,6 +200,8 @@ def _finish_project(state: State, ins: Insurer, payload: dict) -> None:
         code = payload["code"]
         if code not in ins.products:
             ins.products[code] = ProductLine(code, status="launching", launch_countdown=state.world.sim.launch_steps)
+    elif what == "report":  # an analyst has digested the report: the findings open in this step's results
+        ins.operations.digest_done[payload["report"]] = state.step
     elif what == "own_mortality_study":
         q, _ = _own_exposure(state, ins)
         res = own_study(state, ins, q, ins.pricing_basis.multiplier, float(ins.exp_last.expected_n.sum()))
@@ -232,6 +234,11 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
     for basis in (d.pricing_basis, d.reserving_basis):
         if basis is not None:
             basis_tables(w, basis, dt)  # fails early on an unknown table
+    for r in d.buy_research:
+        if any(p_.get("report") == r for p_ in ins.operations.queue_payloads):
+            raise ValueError(f"{r.replace('_', ' ')} is already waiting for an analyst")
+    if "own_mortality_study" in d.projects and not mortality_gate(ins)["ok"]:
+        raise ValueError("own mortality investigation: " + mortality_gate(ins)["why"])
     if "mortality_data_reinsurer" in d.buy_research and not any(t.reinsurer and t.active_at(k) for t in [*ins.treaties, *d.reinsure]):
         raise ValueError("the reinsurer's data comes with a treaty: take one out first")
     snapshot = (copy.deepcopy(ins.operations), ins.assets)
@@ -305,8 +312,9 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
             ins.treaties.append(settle(tr, book, ins, rates.prime(state, k), state.config.steps_per_year, k))
         else:
             ins.treaties.append(dataclasses.replace(tr, start_step=max(tr.start_step, k)))
-    for r in d.buy_research:  # each purchase is a fresh edition (and a fresh fee)
+    for r in d.buy_research:  # each purchase is a fresh edition (and a fresh fee); an analyst must digest it before the findings open
         ins.operations.research_bought[r] = k
+        queue_project(ins, "report", {"what": "report", "report": r}, k)
     ins.decisions = d
     return one_offs
 
@@ -428,7 +436,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         comm_init = sum(ins.products[c].assumptions.commission_initial * float(pol.premium[newp & (pol.product == pi) & broker].astype(float).sum())
                         for pi, c in enumerate(ins.products))
         comm_ren = commission - comm_init
-        research = sum(oa.research_fee(r, w.lapse.survey_fee) for r, bought in ops.research_bought.items() if bought == k)
+        ann_prem = float(pol.premium[mine].astype(float).sum())  # the book's annual premium: research fees scale with it
+        research = sum(oa.research_fee(r, w.lapse.survey_fee, ann_prem) for r, bought in ops.research_bought.items() if bought == k)
         scale = scale_factor(n_mine, oa)
         led = step_ledger(ins, k, dt, oa, index=rates.price_index(state, k), medical=nb["medical"] * rates.price_index(state, k), in_force=n_mine, scale=scale, commission_initial=comm_init,
                           commission_renewal=comm_ren, research=research, one_offs=one_offs[ins.id],
@@ -460,7 +469,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
     before = pol.in_force.copy()
     lapse_and_expire(pol, k, dt, spy, rng_for(state.seed, k, "lapses"), w.lapse, risk, best_market_rates(open_ins or insurers))
     for ins in insurers:  # bought research arrives this step, after the year's exits
-        bought = ins.operations.research_bought
+        bought = ins.operations.digest_done  # findings open the step an analyst has digested the report
         if bought.get("lapse_survey") == k:
             ins.research_findings["lapse_survey"] = lapse_survey(pol, k, spy, risk)
         if bought.get("lapse_study") == k:  # the same industry-wide numbers, as the lapse study
