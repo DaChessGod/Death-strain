@@ -96,7 +96,8 @@ def test_wages_rent_and_head_office_follow_the_simulated_price_level():
         go(s)
     r4 = go(s)
     assert r4.ledger["head_office"] / r0.ledger["head_office"] == pytest.approx(rates.price_index(s, 4))
-    assert r4.ledger["salaries_actuary"] / r0.ledger["salaries_actuary"] == pytest.approx(rates.price_index(s, 4))
+    # salaries rise by the pay round (default 5%), not by the market: the market's rise changes pay against the market only
+    assert r4.ledger["salaries_actuary"] / r0.ledger["salaries_actuary"] == pytest.approx(1.05)
 
 
 def test_scale_economy_lifts_capacity_per_head_up_to_30_percent():

@@ -114,7 +114,7 @@ export function officePanel(v) {
     const rentTxt = isCur && o.owned ? `owned (upkeep ${P(a.maintenance, 1)} of value a year)` : `${Rm(rent)} a year rent (${R(x.rent_desk_month)} a desk a month)`;
     const html = `<b>${label[x.size]} office</b><p>Each team can have ${x.leaders} leader${x.leaders > 1 ? "s" : ""} and ${x.juniors} juniors (${x.juniors_per_leader} per leader); ${x.desks} desks in all. ${x.move ? `Moving in costs ${R(x.move)} once.` : "No moving cost."} ${x.price ? `Can be bought for ${R(x.price)}.` : "Cannot be bought."}</p>`;
     return `<div class="off-card${isCur ? " cur" : ""}${fits ? "" : " nofit"}" data-tip="${tip(html)}" tabindex="0"><div class="off-hd"><b>${label[x.size]}</b>${isCur ? `<span class="pill">you are here</span>` : ""}${o.moving_to === x.size ? `<span class="pill">arriving next quarter</span>` : ""}</div>
-      <div class="big">${x.leaders} <span class="note">leader${x.leaders > 1 ? "s" : ""} + ${x.juniors} juniors a team</span></div><div class="note">${x.desks} desks: more people, more rent</div><div class="note">${rentTxt}</div>
+      <div class="big">${x.leaders} <span class="note">leader${x.leaders > 1 ? "s" : ""}</span> + ${x.juniors} <span class="note">juniors</span></div><div class="note">in each team</div><div class="note">${x.desks} desks: more people, more rent</div><div class="note">${rentTxt}</div>
       <div class="note">${x.move ? `Move cost ${R(x.move)}` : "No move cost"} · ${x.price ? `buy for ${R(x.price)}` : "cannot buy"}</div>
       ${isCur ? "" : `<button type="button" class="ghost" data-move="${x.size}" ${fits ? "" : "disabled"}>${fits ? "Move here" : "Too small for your teams"}</button>`}</div>`;
   }).join("");

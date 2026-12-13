@@ -49,7 +49,7 @@ from deathstrain.market import new_business, risk_index
 from deathstrain import rates
 from deathstrain.overview import expense_survey, market_overview
 from deathstrain.operations import (
-    PRICING_KINDS, allocate, apply_finance, apply_levers, interest_this_step, next_awareness, settle_finance, staff_turnover, accrue_experience, cost_index, effective_staff, queue_project, run_projects, scale_factor, start_of_step,
+    PRICING_KINDS, allocate, apply_finance, apply_levers, interest_this_step, next_awareness, settle_finance, staff_turnover, accrue_experience, annual_pay_round, cost_index, effective_staff, queue_project, run_projects, scale_factor, start_of_step,
     starting_staff, step_ledger, unit_costs,
 )
 from deathstrain.policies import CHANNELS, Policies, selection_factor
@@ -333,6 +333,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
     for ins in insurers:
         start_of_step(ins)
         accrue_experience(ins, dt)
+        if ins.kind == "human" and ins.status != "ruined":  # the rivals pay the market rate, i.e. their pay rise matches wage growth
+            annual_pay_round(ins, k, spy, rates.price_index(state, k), rates.price_index(state, max(k - spy, 0)), w.ops)
         if ins.kind == "human" and ins.status != "ruined":  # only the player's staff is poached and studies (rivals' staff follow fixed rules)
             ins.operations.staff_events = staff_turnover(ins, rng_for(state.seed, k, "staff"), dt, w.ops)
         one_offs[ins.id] = apply_decisions(state, ins, decisions.get(ins.name, Decisions()), k)

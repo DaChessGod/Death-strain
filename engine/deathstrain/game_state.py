@@ -262,6 +262,8 @@ class Operations:
     founders: dict[str, int] = field(default_factory=lambda: {r: 0 for r in ROLES})  # the people the company started with: they never leave (Devon, 13 Dec)
     tenure: dict[str, float] = field(default_factory=lambda: {r: 0.0 for r in ROLES})  # total person-years in the job, per role (experience)
     pay: dict[str, float] = field(default_factory=lambda: {r: 1.0 for r in ROLES})  # pay as a multiple of the market rate, per role
+    raise_rate: float = 0.05  # yearly pay rise given at each year start (Devon, 13 Dec); the market follows inflation, so a lower rise lowers pay vs market
+    last_raise: dict = field(default_factory=lambda: {"step": -1, "raise": 0.0, "market": 0.0})  # the latest pay round, for the player to read
     study: dict[str, str] = field(default_factory=lambda: {t: "standard" for t in STUDY_TEAMS})  # exam or training support for each team's graduates
     team_carry: dict[str, float] = field(default_factory=lambda: {t: 0.0 for t in TEAMS})  # part-projects carried to the next quarter
     staff_events: dict = field(default_factory=lambda: {"left": {}, "qualified": {}})  # who left and who qualified last step (for the player to read)
@@ -291,6 +293,7 @@ class Operations:
         _need(set(self.founders) == set(ROLES) and all(0 <= v <= self.staff[r] for r, v in self.founders.items()), "founders need each role and cannot exceed the staff")
         _need(set(self.tenure) == set(ROLES) and all(v >= 0 for v in self.tenure.values()), "tenure needs each role, >= 0")
         _need(set(self.pay) == set(ROLES) and all(0.5 <= v <= 2.0 for v in self.pay.values()), "pay is a multiple of the market rate, 0.5 to 2, for each role")
+        _need(-0.1 <= self.raise_rate <= 0.3, "the yearly pay rise is between -10% and 30%")
         _need(set(self.study) == set(STUDY_TEAMS) and all(v in STUDY_LEVELS for v in self.study.values()), f"study level must be one of {STUDY_LEVELS}")
         _need(set(self.team_carry) == set(TEAMS), "team_carry needs each team")
         _need(len(self.uw_menu) >= 1 and set(self.uw_menu) <= set(UNDERWRITING_LEVELS), f"the underwriting menu offers at least one of {UNDERWRITING_LEVELS}")
@@ -436,6 +439,7 @@ class Decisions:
     hire: dict[str, int] = field(default_factory=dict)
     fire: dict[str, int] = field(default_factory=dict)
     pay: dict[str, float] = field(default_factory=dict)  # role -> new pay as a multiple of the market rate
+    raise_rate: float | None = None  # yearly pay rise given at each year start (None = no change)
     study: dict[str, str] = field(default_factory=dict)  # team -> exam support for its graduates
     uw_menu: dict[str, float] = field(default_factory=dict)  # the whole menu (level -> adjustment); empty = no change
     rating: dict[str, bool] = field(default_factory=dict)  # channel -> accept higher-risk applicants at a higher premium instead of declining
@@ -462,6 +466,7 @@ class Decisions:
         _need(all(r in ROLES for r in (*self.hire, *self.fire)), "unknown role")
         _need(all(v >= 0 for v in (*self.hire.values(), *self.fire.values())), "negative hire/fire")
         _need(all(r in ROLES and np.isfinite(v) and 0.5 <= v <= 2.0 for r, v in self.pay.items()), "pay is a multiple of the market rate, 0.5 to 2")
+        _need(self.raise_rate is None or (np.isfinite(self.raise_rate) and -0.1 <= self.raise_rate <= 0.3), "the yearly pay rise is between -10% and 30%")
         _need(all(t in STUDY_TEAMS and v in STUDY_LEVELS for t, v in self.study.items()), f"study level must be one of {STUDY_LEVELS}")
         _need(set(self.uw_menu) <= set(UNDERWRITING_LEVELS) and all(np.isfinite(v) and -0.3 <= v <= 0.5 for v in self.uw_menu.values()),
               "the underwriting menu offers levels full, simplified or none with adjustments between -30% and +50%")

@@ -45,6 +45,20 @@ def accrue_experience(ins: Insurer, dt: float) -> None:
         ops.tenure[r] += ops.staff[r] * dt
 
 
+def annual_pay_round(ins: Insurer, k: int, spy: int, index_now: float, index_before: float, oa: OpsAssumptions) -> None:
+    """At the start of each year after the first the company gives its pay rise (Devon, 13 Dec). Market wages follow the
+    simulated price level, so pay as a multiple of the market moves by (1 + rise) / market growth: a rise under inflation
+    lowers pay against the market, which raises the chance people leave. Pay stays within 0.5 to 2 times the market."""
+    if k < spy or k % spy != 0:
+        return
+    ops = ins.operations
+    market = index_now / index_before - 1.0
+    factor = (1.0 + ops.raise_rate) / (1.0 + market)
+    for r in ROLES:
+        ops.pay[r] = float(min(2.0, max(0.5, ops.pay[r] * factor)))
+    ops.last_raise = {"step": k, "raise": float(ops.raise_rate), "market": float(market)}
+
+
 def _leave(ops, role: str, n: int) -> None:
     """n people of this role go (fired, poached): the role keeps the average of those who stay."""
     if n and ops.staff[role] > 0:
@@ -336,6 +350,8 @@ def apply_levers(ins: Insurer, d: Decisions, k: int, dt: float, oa: OpsAssumptio
         _check_limits(ins, oa, d, ops.office_size)
     for role, v in d.pay.items():
         ops.pay[role] = float(v)
+    if d.raise_rate is not None:
+        ops.raise_rate = float(d.raise_rate)
     for team, level in d.study.items():
         ops.study[team] = level
     for role, n in d.fire.items():

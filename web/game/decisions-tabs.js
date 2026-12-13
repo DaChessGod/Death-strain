@@ -205,6 +205,29 @@ const quitP = (sf, role, pay, study) => {
   const grad = role.startsWith("grad_"), key = grad ? (study !== "off" ? "grad_study" : "grad") : role.startsWith("actuary_") ? "actuary" : role;
   return Math.min(0.6, Math.max(0.01, sf.quit_base[key] * Math.exp(-sf.pay_sens * (pay - 1))));
 };
+/** Yearly pay rise (Devon, 13 Dec): market wages follow inflation, so a rise under it lowers pay against the market. */
+function payRoundCard(v) {
+  const sf = v.staffing, mg = sf.market_growth_last_year, lr = sf.last_raise;
+  const when = sf.next_round_in === 0 ? "at the start of this quarter's year" : `in ${sf.next_round_in} quarter${sf.next_round_in === 1 ? "" : "s"}`;
+  const hint = `The pay round is applied once a year, at the start of each year after the first. Market wages move with inflation, so pay against the market changes by (1 + your rise) ÷ (1 + market wage growth). A rise below inflation makes people feel under-paid: they become more likely to leave or be poached. A rise above it costs more but keeps people. Rivals' pay rise matches the market.`;
+  return `<div class="card inner" id="pay-round" data-tip="${tip(hint)}"><div class="hd"><b>Yearly pay rise</b> ${q(hint)}<span class="note">next round ${when}</span></div>
+    <label style="display:flex;gap:.6rem;align-items:center;margin:.4rem 0"><span>Rise at each year start</span> <span class="inp"><input id="raise-rate" type="number" step="0.5" min="-10" max="30" value="${(sf.raise_rate * 100).toFixed(1)}" style="width:5rem"><em>% a year</em></span></label>
+    <div class="note" id="raise-info" style="margin-bottom:.4rem"></div>
+    <div class="mkt-grid" style="margin:.4rem 0"><div><div class="note">Inflation now</div><div class="big">${P(sf.inflation_now, 1)}</div></div>
+      <div><div class="note">Market wage growth, last year</div><div class="big">${mg == null ? "not yet" : P(mg, 1)}</div></div>
+      <div><div class="note">Rivals' last rise</div><div class="big">${mg == null ? "not yet" : P(mg, 1)}</div></div></div>
+    <p class="note"><b>How to decide.</b> Matching inflation (about ${P(sf.inflation_now, 1)} now) keeps pay level with the market. Go lower to save cost, but each year below inflation cuts pay against the market and raises leave chances (see the table below). Go higher to build loyalty, or to repair pay that has already slipped. ${lr.step >= 0 ? `Last round (quarter ${lr.step + 1}): you gave ${P(lr.raise, 1)} against market wage growth of ${P(lr.market, 1)}.` : "No round has happened yet."} You can also set any role's pay directly in its team.</p></div>`;
+}
+
+export function syncRaise(v) {
+  const el = $("raise-rate"), box = $("raise-info");
+  if (!el || !box) return;
+  const sf = v.staffing, r = parseFloat(el.value) / 100, m = sf.inflation_now;
+  const rel = (1 + r) / (1 + m);
+  const x = sf.pay.actuary_pricing * rel;
+  box.innerHTML = `If inflation stays near ${P(m, 1)}, a ${P(r, 1)} rise moves pay to <b>${P(rel, 1)}</b> of last year's level against the market (${rel < 1 ? "under-paying: more people leave" : rel > 1 ? "paying more than the market" : "level with the market"}). An actuary paid ${P(sf.pay.actuary_pricing, 0)} of market now would be at ${P(Math.min(2, Math.max(0.5, x)), 0)}.`;
+}
+
 export function syncStudy(v) {
   if (!$("study-valuation")) return;
   const sf = v.staffing, o = v.ops_info;
@@ -229,6 +252,7 @@ export function staffingPanel(v) {
     <div class="mkt-grid"><div class="card inner"><div class="note">People on the payroll</div><div class="big">${people}</div><div class="note">Your ${v.office.size.replace("_", " ")} office allows ${v.adv_info.offices.find((x) => x.size === v.office.size).leaders} leader${v.adv_info.offices.find((x) => x.size === v.office.size).leaders > 1 ? "s" : ""} and ${v.adv_info.offices.find((x) => x.size === v.office.size).juniors} juniors in each team. A bigger office (Advanced, Office) raises both.</div></div>
       <div class="card inner"><div class="note">Last quarter</div>${left.length || qual.length ? `${qual.map(([t, n]) => `<div><b>${n} qualified</b> in ${t}</div>`).join("")}${left.map(([r, n]) => `<div><b>${n} ${r.replaceAll("_", " ")}</b> left for another employer</div>`).join("")}` : `<div class="note">Nobody joined or left.</div>`}
         ${arriving.length ? `<div class="note">Arriving: ${arriving.map(([r, n]) => `${n} ${r.replaceAll("_", " ")}`).join(", ")}</div>` : ""}${queue.length ? `<div class="note">Projects waiting: ${queue.map((x) => x.replaceAll("_", " ")).join(", ")}</div>` : ""}</div></div>
+    ${payRoundCard(v)}
     ${staffRows(v)}
     <details class="team"><summary><b>Market pay and who leaves</b> <span class="note">chance a person leaves in a year, by your pay against the market</span></summary><div class="team-body">
       <div class="scroll-x"><table class="cmp"><thead><tr><th>Pay as % of market</th>${qb.ratios.map((x) => `<th>${pct(x)}</th>`).join("")}</tr></thead><tbody>
@@ -238,7 +262,7 @@ export function staffingPanel(v) {
       <tr><td>Operations clerk</td>${qb.operations.map((x) => `<td>${P(x, 0)}</td>`).join("")}</tr></tbody></table></div>
       <p class="note">Market pay (cost to company a year): qualified actuary ${R(sf.market_pay.actuary_valuation)}, junior analyst ${R(sf.market_pay.grad_valuation)}, underwriter ${R(sf.market_pay.underwriter)}, operations clerk ${R(sf.market_pay.operations)}. Pay above market costs more every quarter but nearly guarantees people stay; pay below saves money until they leave. A graduate who qualifies takes the qualified pay setting. Study and training costs are part of the salary bill.</p>
       <p class="note"><b>Experience:</b> output rises with the average time in the job, by up to ${P(sf.exp_gain, 0)} (about two-thirds of it after ${sf.exp_tau} years), so keeping people pays off and poaching hurts.</p></div></details>
-    <p class="note">Hires arrive next quarter, cost a recruitment fee of ${P(o.recruit_share, 0)} of a year's pay and need a desk (see Advanced, Office). Letting someone go costs ${o.severance_months} month of pay.</p>
+    <p class="note">Hires arrive next quarter, cost a recruitment fee of ${P(o.recruit_share, 0)} of a year's pay and must fit the office limits on leaders and juniors (see Advanced, Office). Letting someone go costs ${o.severance_months} month of pay.</p>
     ${locked([{ name: "Research analyst", what: "A person on your payroll who produces industry reports for you, instead of buying each one.", how: "later: planned as a hire (about R600k a year) that produces one report a quarter" },
       { name: "Experience team of actuaries", what: "Specialists who analyse your own deaths and costs, faster than a generalist.", how: "later extension to the actuarial teams, not built" }])}`;
 }

@@ -3,8 +3,8 @@
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
 import { RES_HELP, financingPanel, officePanel, projectsPanel, reinsurancePanel, reservingIntro, syncTreaty } from "./decisions-advanced.js";
 import { aidButton, fillAids, livePricePanel, rescaleLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
-import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
-import { INTEREST_HELP, LAPSE_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
+import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncRaise, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
+import { INTEREST_HELP, LAPSE_HELP, REVIEWABLE_HELP, REVIEW_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
 
 const num = (id) => parseFloat($(id).value);
 const opt = (list, sel) => list.map((v) => `<option ${v === sel ? "selected" : ""}>${v}</option>`).join("");
@@ -91,7 +91,11 @@ export async function loadDecisions(pyWorker, force = false) {
         <details class="grp" id="grp-profit"><summary>Profit-test rule <span class="note">the standard a price must meet</span></summary><div class="grid">
           <label data-tip="${tip(RULE_HELP)}"><span>Rule ${q(RULE_HELP)}</span> <select id="c-kind">${ch.profit_criteria.map((k) => `<option value="${k}" ${k === c.kind ? "selected" : ""}>${RULE[k].label}</option>`).join("")}</select></label>
           <label><span>Target <span id="c-target-q"></span></span> ${U(`<input id="c-target" type="number" step="0.01" value="${c.target}">`, "of premium")}</label>
-                    <label class="inline" data-tip="${tip(LAPSE_HELP)}"><input id="p-lapses" type="checkbox" ${line.lapses_in_pricing ? "checked" : ""}> Allow for lapses in pricing ${q(LAPSE_HELP)}</label></div><div class="note tbl-info" id="c-info"></div>${aidButton("profit", "📊 Where my policy stands against this rule")}</details>`)}
+                    <label class="inline" data-tip="${tip(LAPSE_HELP)}"><input id="p-lapses" type="checkbox" ${line.lapses_in_pricing ? "checked" : ""}> Allow for lapses in pricing ${q(LAPSE_HELP)}</label></div><div class="note tbl-info" id="c-info"></div>${aidButton("profit", "📊 Where my policy stands against this rule")}</details>
+        <details class="grp" id="grp-review"><summary>Reviewable premiums <span class="note">start cheaper, raise later</span></summary><div style="display:flex;flex-direction:column;gap:.6rem;margin:.5rem 0">
+          <label class="inline" data-tip="${tip(REVIEWABLE_HELP)}"><input id="p-reviewable" type="checkbox" ${line.reviewable ? "checked" : ""}> Sell new policies on reviewable terms ${q(REVIEWABLE_HELP)}</label>
+          <label data-tip="${tip(REVIEW_HELP)}"><span>Raise in-force premiums ${q(REVIEW_HELP)}</span> ${U(`<input id="p-review" type="number" min="0" max="${v.ops_info.review_max * 100}" step="1" value="0" style="width:5rem" ${line.review_ok_now ? "" : "disabled"}>`, "% (once a year)")}</label></div>
+          <div class="note" id="review-info">Reviewable policies keep their premium for ${v.ops_info.review_guarantee_years} years from the start, then you can raise them by up to ${Math.round(v.ops_info.review_max * 100)}%, once a year. ${line.review_ok_now ? "A review is allowed now." : "You reviewed premiums less than a year ago, so the next review has to wait."} <b>Lapse risk:</b> a raise pushes some policyholders to leave, healthiest first, and rivals' cheaper prices win them. Only policies sold after you switch this on are reviewable.</div></details>`)}
       ${panel("marketing", marketingPanel(v, rep))}
       ${panel("distribution", distributionPanel(v))}
       ${panel("underwriting", underwritingPanel(v, rep))}
@@ -138,7 +142,7 @@ export async function loadDecisions(pyWorker, force = false) {
 /** Table descriptions and the profit-rule hint follow what is selected. */
 function syncHelp() {
   for (const [sel, box] of [["b-table", "b-table-info"], ["r-table", "r-table-info"]]) if ($(sel)) $(box).innerHTML = tableHelp($(sel).value);
-  syncMarketing(view); syncUnderwriting(view); syncStudy(view); syncTreaty();
+  syncMarketing(view); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty();
   if ($("c-kind")) { $("c-info").innerHTML = ruleHint($("c-kind").value); $("c-target-q").innerHTML = q(ruleHint($("c-kind").value)); const u = { margin: "of premium", npv: "rand", irr: "a year", payback: "years" }[$("c-kind").value]; $("c-target").nextElementSibling.textContent = u; $("c-target").step = $("c-kind").value === "npv" ? "1000" : $("c-kind").value === "payback" ? "1" : "0.01"; }
 }
 
@@ -217,6 +221,7 @@ function describe(d) {
   for (const [r, n] of Object.entries(d.fire ?? {})) out.push(`let go ${n} ${r.replaceAll("_", " ")}`);
   for (const [r, x] of Object.entries(d.pay ?? {})) out.push(`pay ${r.replaceAll("_", " ")} at ${Math.round(x * 100)}% of market`);
   for (const [t, l] of Object.entries(d.study ?? {})) out.push(`${t} team exam support: ${l}`);
+  if (d.raise_rate !== undefined) out.push(`yearly pay rise ${(d.raise_rate * 100).toFixed(1)}%`);
   if (d.move_office_to) out.push(`move to a ${d.move_office_to} office`);
   if (d.buy_office) out.push("buy the office"); if (d.sell_office) out.push("sell the office");
   if (d.borrow_mortgage) out.push(`mortgage ${R(d.borrow_mortgage)}`); if (d.borrow_sub_loan) out.push(`sub loan ${R(d.borrow_sub_loan)}`);
@@ -224,6 +229,8 @@ function describe(d) {
   if (d.dividend) out.push(`dividend ${R(d.dividend)}`); if (d.issue_shares) out.push(`issue shares ${R(d.issue_shares)}`);
   if (d.projects) out.push("model upgrade project"); if (d.buy_research) out.push(`buy ${d.buy_research.join(", ")}`);
   if (d.reinsure) out.push(`reinsurance: ${d.reinsure[0].kind}`);
+  if (d.reviewable) out.push(Object.values(d.reviewable)[0] ? "sell on reviewable terms" : "stop selling reviewable policies");
+  if (d.review) out.push(`raise reviewable premiums ${Math.round(Object.values(d.review)[0] * 100)}%`);
   return out;
 }
 
@@ -291,6 +298,8 @@ export function collectDecisions() {
   if (!same(crit, line.criterion)) pd.criterion = crit;
   if ($("p-lapses").checked !== line.lapses_in_pricing) pd.lapses_in_pricing = $("p-lapses").checked;
   if (num("p-scale") !== 1) pd.price_scale = num("p-scale");
+  if ($("p-reviewable").checked !== !!line.reviewable) d.reviewable = { level_term: $("p-reviewable").checked };
+  if (num("p-review") > 0) d.review = { level_term: num("p-review") / 100 };
   if (Object.keys(pd).length) d.products = { level_term: pd };
   if (num("m-budget") !== v.marketing_budget) d.marketing_budget = num("m-budget");
   if (num("m-brand") !== (v.brand_budget ?? 0)) d.brand_budget = num("m-brand");
@@ -312,6 +321,7 @@ export function collectDecisions() {
   for (const r of v.choices.roles) if (Math.abs(num(`pay-${r}`) / 100 - v.staffing.pay[r]) > 1e-9) pay[r] = num(`pay-${r}`) / 100;
   for (const t of ["valuation", "pricing", "product", "underwriter", "operations"]) if ($(`study-${t}`).value !== v.staffing.study[t]) study[t] = $(`study-${t}`).value;
   if (Object.keys(pay).length) d.pay = pay;
+  if (Math.abs(num("raise-rate") / 100 - v.staffing.raise_rate) > 1e-9) d.raise_rate = num("raise-rate") / 100;
   if (Object.keys(study).length) d.study = study;
   if (Object.keys(hire).length) d.hire = hire;
   if (Object.keys(fire).length) d.fire = fire;

@@ -132,3 +132,28 @@ def test_a_qualifying_graduate_keeps_their_experience():
         if out["qualified"]:
             break
     assert ops.staff["actuary_pricing"] > 0 and ops.tenure["actuary_pricing"] > 0
+
+
+def test_office_size_limits_leaders_and_juniors_in_each_team():
+    from deathstrain.operations import OpsAssumptions
+    oa = OpsAssumptions()
+    assert oa.limits("small") == (2, 6) and oa.ratio("small") == 3
+    assert oa.limits("medium")[0] > oa.limits("small")[0] and oa.ratio("large") > oa.ratio("small")
+    assert oa.office("medium")[0] > oa.office("small")[0]  # a bigger office has more desks, so more rent
+    assert oa.study("full")[2] == 0.30
+
+
+def test_pay_rise_below_inflation_lowers_pay_against_the_market_and_rivals_are_untouched():
+    from deathstrain import rates
+    from deathstrain.operations import annual_pay_round, OpsAssumptions
+    ins = ins_()
+    ins.operations.raise_rate = 0.02
+    annual_pay_round(ins, 2, 4, 1.0, 1.0, OpsAssumptions())  # not a year start after the first: nothing
+    assert ins.operations.pay["underwriter"] == 1.0
+    annual_pay_round(ins, 4, 4, 1.08, 1.0, OpsAssumptions())  # market up 8%, rise 2%
+    assert ins.operations.pay["underwriter"] == pytest.approx(1.02 / 1.08)
+    assert ins.operations.last_raise["raise"] == 0.02 and ins.operations.last_raise["market"] == pytest.approx(0.08)
+    ins.operations.raise_rate = 0.3
+    for _ in range(6):
+        annual_pay_round(ins, 4, 4, 1.0, 1.0, OpsAssumptions())
+    assert ins.operations.pay["underwriter"] == 2.0  # capped at twice the market
