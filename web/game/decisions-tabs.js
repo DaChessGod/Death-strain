@@ -11,8 +11,21 @@ export const locked = (items, title = "Unlocks later") => `<div class="locked"><
   ${items.map((i) => `<div class="lk-item" tabindex="0" data-tip="${tip(`<b>${i.name}</b><p>${i.what}</p><p class='note'>How you might get there: ${i.how}</p>`)}"><b>${i.name}</b><span>${i.how}</span></div>`).join("")}</div>`;
 
 const reachFactor = (v, budget) => 1 - Math.exp(-budget / v.ops_info.marketing_m0);
-const bars = (rows) => `<table class="reach"><thead><tr><th>Income a month</th><th>Broker</th><th>Direct</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.name}</td>
-  <td><i class="bar b" style="width:${(r.b * 100).toFixed(0)}%"></i> ${P(r.b, 0)}</td><td><i class="bar d" style="width:${(r.d * 100).toFixed(0)}%"></i> ${P(r.d, 1)}</td></tr>`).join("")}</tbody></table>`;
+// People who could consider you: uninsured adults of buying age (ops_info.pool) times the chance each is reached. Reached is not bought.
+const reachRows = (v, f) => {
+  const o = v.ops_info, pl = o.pool;
+  return INCOME.map((x, i) => {
+    const n = pl.adults[i], old = pl.adults_old[i], d = o.reach_direct[i] * f;
+    return { name: x.short, n, b: o.reach_broker[i], d, bn: n * o.reach_broker[i], dn: (n - old + old * o.direct_old_factor) * d };
+  });
+};
+const bars = (rows) => {
+  const tot = rows.reduce((a, r) => ({ n: a.n + r.n, bn: a.bn + r.bn, dn: a.dn + r.dn }), { n: 0, bn: 0, dn: 0 });
+  return `<table class="reach"><thead><tr><th>Income a month</th><th>Uninsured adults</th><th>Broker reaches</th><th>Direct reaches</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.name}</td><td>${N(r.n)}</td>
+  <td><i class="bar b" style="width:${(r.b * 100).toFixed(0)}%"></i> ${P(r.b, 0)} <span class="note">(${N(r.bn)})</span></td><td><i class="bar d" style="width:${(r.d * 100).toFixed(0)}%"></i> ${P(r.d, 1)} <span class="note">(${N(r.dn)})</span></td></tr>`).join("")}
+  <tr><td><b>All</b></td><td><b>${N(tot.n)}</b></td><td><b>${N(tot.bn)}</b></td><td><b>${N(tot.dn)}</b></td></tr></tbody></table>
+  <p class="note">Numbers are people in the game's population who are uninsured and of buying age, and how many of them each channel puts your products in front of (the two overlap). <b>Reached is not sold:</b> a reached person only <i>considers</i> you. Whether they buy at all, and whether they pick you over rival insurers, depends on your price against theirs.</p>`;
+};
 
 const ch = (rep, i) => (Array.isArray(rep?.new_business) ? rep.new_business[i] : null);
 const lastQuarter = (rep, extra = "") => rep ? `<div class="info lq"><b>Last quarter:</b> ${N(rep.new_business?.reduce?.((a, b) => a + b, 0))} new policies sold${rep.lost_sales ? `, <b>${N(rep.lost_sales)} applicants lost for lack of underwriter time</b>` : ""}${rep.declined ? `, ${N(rep.declined)} declined at underwriting` : ""}.${extra}</div>` : `<div class="note lq">Nothing to compare yet: results from the last quarter appear here after you run one.</div>`;
@@ -21,10 +34,10 @@ const lastQuarter = (rep, extra = "") => rep ? `<div class="info lq"><b>Last qua
 export function marketingPanel(v, rep) {
   const o = v.ops_info, uw = v.staff.underwriter, cap = uw * o.uw_capacity * o.dt;
   const direct = ch(rep, 1), perPolicy = direct > 0 ? v.marketing_budget / direct : null;
-  return `<p>Marketing buys <b>reach on the direct channel</b>: the share of shoppers who ever hear of you. It is a cost every quarter, whether or not it sells. With no budget you make no direct sales at all.</p>
+  return `<p>Marketing buys <b>reach on the direct channel</b>: the share of shoppers who get to hear of you and will <b>consider</b> your cover. Reach is not a sale: a reached person still compares your price with rivals and may buy nothing. It is a cost every quarter, whether or not it sells. With no budget you make no direct sales at all.</p>
     <div class="slider"><label for="m-budget-r">Marketing budget ${q("The same number as the key lever at the top. Set it with this slider or the box up there; they move together.")}</label>
       <div style="display:flex;gap:.8rem;align-items:center"><input id="m-budget-r" type="range" min="0" max="3000000" step="50000" value="${v.marketing_budget}" style="flex:1;padding:0"><b id="mkt-amt"></b><span class="note">a quarter</span></div></div>
-    <div class="mkt-grid"><div class="card inner"><div class="note">Share of reachable shoppers you reach</div><div class="big" id="mkt-reach"></div>
+    <div class="mkt-grid"><div class="card inner"><div class="note">Share of shoppers your direct channel puts your cover in front of</div><div class="big" id="mkt-reach"></div><div class="note" id="mkt-abs"></div>
       <div class="note" id="mkt-marginal"></div></div>
       <div class="card inner"><div class="note">Reach at some budgets (diminishing returns)</div>${[250000, 500000, 1000000, 2000000].map((m) => `<div class="mini"><span>${R(m)}</span><b>${P(reachFactor(v, m), 0)}</b></div>`).join("")}</div></div>
     <p class="note">Reach = 1 − e<sup>−budget ÷ ${R(o.marketing_m0)}</sup>, so the first rand works hardest. Spend beyond what your underwriters can process turns buyers away: your <b>${uw}</b> underwriter${uw === 1 ? "" : "s"} can assess about <b>${N(cap)}</b> full applications a quarter.</p>
@@ -45,8 +58,9 @@ export function syncMarketing(v) {
   $("mkt-amt").textContent = R(m);
   $("mkt-reach").textContent = P(f, 0);
   $("mkt-marginal").textContent = `The next R100,000 adds about ${(100 * (reachFactor(v, m + 100000) - f)).toFixed(1)} points of reach.`;
-  const rows = INCOME.map((x, i) => ({ name: x.short, b: o.reach_broker[i], d: o.reach_direct[i] * f }));
-  $("mkt-by-income").innerHTML = `<div class="note" style="margin:.4rem 0">Share of each income group your direct channel reaches at this budget (broker reach for comparison; it does not depend on marketing):</div>${bars(rows)}`;
+  const rows = reachRows(v, f);
+  $("mkt-abs").innerHTML = `About <b>${N(rows.reduce((a, r) => a + r.dn, 0))}</b> of the ${N(o.pool.adults.reduce((a, b) => a + b, 0))} uninsured adults would consider you through direct (not all will buy).`;
+  $("mkt-by-income").innerHTML = `<div class="note" style="margin:.4rem 0">Who each channel reaches at this budget (broker reach does not depend on marketing):</div>${bars(rows)}`;
   if ($("m-budget-r")) $("m-budget-r").value = Math.min(3_000_000, m);
   if ($("m-brand")) {
     const b = parseFloat($("m-brand").value) || 0, effort = 1 - Math.exp(-b / o.brand_b0), g = o.brand_build * effort, a = g / (g + o.brand_decay);
@@ -71,7 +85,7 @@ export function distributionPanel(v) {
     <div class="info" style="margin:.8rem 0"><b>What signing a broker agreement does.</b> You pay the one-off ${R(v.costs.broker_fee)} fee and the broker channel switches on from the <b>next quarter</b>. From then on, brokers can sell your policies and you pay them commission only when they sell (so a broker costs nothing until it works), at the rates in Pricing. When a person can be reached by both channels, about ${P(o.broker_pref, 0)} choose the broker. You can switch the channel off again without losing the agreement.<br><b>Status:</b> ${status}</div>
     <div class="grid" style="max-width:34rem"><label class="inline"><input id="sign-broker" type="checkbox"> Sign a broker agreement ${q("One-off fee. Opens the broker channel from next quarter. Commission is then paid per policy sold.")} <em class="note">${R(v.costs.broker_fee)} one-off</em></label></div>
     <div class="note" style="margin:.6rem 0">Switch each channel on or off in the key levers at the top of this page. How far each reaches, by income group (direct at your marketing budget of ${R(v.marketing_budget)}):</div>
-    ${bars(INCOME.map((x, i) => ({ name: x.short, b: o.reach_broker[i], d: o.reach_direct[i] * f })))}
+    ${bars(reachRows(v, f))}
     ${locked([{ name: "A sales force (tied agents)", what: "Your own agents, paid a salary plus commission. A third channel with its own reach, costs and lapses.", how: "later: needs hiring and a larger office (documented in the growth design, not built)" },
       { name: "More distribution agreements", what: "Agreements with different kinds of distributors, each with its own reach and terms.", how: "not designed yet: your suggestions welcome" }])}`;
 }

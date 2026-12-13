@@ -286,3 +286,14 @@ table.staff input { width: 4.2rem; } table.staff .inp { white-space: nowrap; }
 #nav-confirm { position: fixed; inset: 0; z-index: 90; background: rgba(5,8,16,.7); display: flex; align-items: center; justify-content: center; padding: 1rem; }
 .nav-confirm-box { background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; padding: 1rem 1.2rem; width: min(26rem, 100%); box-shadow: 0 12px 40px rgba(0,0,0,.6); }
 .nav-confirm-box h3 { font-size: 1.05rem; margin-bottom: .4rem; }
+
+/* decisions aids: in-page summaries and the live example premium (Devon, 13 Dec) */
+.aidwrap { margin: .6rem 0; } .aid { margin: .6rem 0; } .aid[hidden] { display: none; }
+.linkbtn { background: none; border: none; padding: 0; color: inherit; text-decoration: underline dotted; cursor: pointer; font: inherit; }
+.live { margin: .8rem 0; } .live-ctl { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin-bottom: .5rem; }
+.live-hero { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; margin: .5rem 0; }
+.quickm { display: flex; gap: .4rem; flex-wrap: wrap; margin: .5rem 0; }
+table.cmp { font-size: .8rem; width: 100%; } table.cmp td, table.cmp th { padding: .15rem .4rem; text-align: right; } table.cmp td:first-child, table.cmp th:first-child { text-align: left; }
+.scroll-x { overflow-x: auto; }
+@media (max-width: 768px) { .live-hero { grid-template-columns: 1fr; } }
+.live-hero .big { font-size: 1.35rem; white-space: nowrap; } .live-ctl label { display: flex; gap: .4rem; align-items: center; white-space: nowrap; }

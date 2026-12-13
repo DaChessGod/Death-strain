@@ -88,9 +88,9 @@ export const MULT_HELP = `<b>Multiplier m</b><p>Scales the table's death rates. 
 
 // ---------- profit-test rule ----------
 export const RULE = {
-  margin: { label: "Profit margin", unit: "share of premium", def: "NPV divided by the present value of premiums, both at the risk discount rate (RDR).",
+  margin: { label: "Profit margin", unit: "share of premium", def: "Profit margin: the profit (NPV) as a share of the present value of premiums, both discounted at the risk discount rate (RDR, the yearly return you require on money tied up in the business, 12%).",
     target: "The share of every rand of premium you want left as profit after claims, costs and commission, in today's money. 0.05 = 5%. About 0.05 to 0.15 is usual; the Market page's fair price uses 10% after tax." },
-  npv: { label: "Net present value (NPV)", unit: "rand per policy", def: "The present value, at the RDR, of every year's profit on one policy, for a model policy.",
+  npv: { label: "Net present value (NPV)", unit: "rand per policy", def: "The value today of every year's profit on one policy, each discounted at the RDR: the risk discount rate, the yearly return you demand on money tied up in the business (12% by default). A rand of profit in ten years is worth less to you than a rand now, and RDR says how much less.",
     target: "Rand of profit you want per policy, in today's money. 0 = just earn the RDR; anything above is extra. A big policy earns more rand than a small one, so margin is the fairer rule across sizes." },
   irr: { label: "Internal rate of return (IRR)", unit: "a year, as a fraction", def: "The yearly return that makes the policy's profits worth exactly nothing in present value terms: the rate of return on the money you put in at the start.",
     target: "The return you demand on the capital you tie up in a policy. 0.15 = 15% a year. Should be above the RDR; unlike margin it ignores how big the profit is." },
@@ -124,7 +124,7 @@ export function startDecisionsTour(api) {
     { target: null, title: "The Decisions page", body: `<p>This is where you run the company. Each quarter you change what you want, see what it would do, then press <b>Run quarter</b>.</p>
       <p>The page has <b>key levers</b> at the top (the few things that move results most), a set of <b>decision tabs</b> down the left, and an <b>impact preview</b> on the right that recalculates as you type.</p>
       <p class="note">Nothing is final until you run the quarter, and your draft is kept if you visit other pages.</p>` },
-    { target: "#levers-card", title: "The key levers", body: `<p>Three numbers do most of the work, so they sit at the top:</p>
+    { target: ".lev-grid", title: "The key levers", body: `<p>Three numbers do most of the work, so they sit at the top:</p>
       <p><b>Margin:</b> the profit you build into the price. It decides how many people buy and how much you keep on each. Try about 10 to 20%.</p>
       <p><b>Marketing budget:</b> money spent on being found. No marketing, no direct sales. Roughly match what your underwriters can handle.</p>
       <p><b>Distribution channels:</b> broker and/or direct, as covered by the (?) tips. Brokers give reach, direct gives cheaper policies.</p>

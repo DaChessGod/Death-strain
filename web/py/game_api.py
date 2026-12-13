@@ -199,6 +199,12 @@ def setup_view() -> str:
     w = st.world
     oa = w.ops
     ops = ins.operations
+    people, pol = st.people, st.policies
+    age = np.floor(people.age(st.t))
+    open_ = people.alive & (pol.count_by_person(len(people.alive)) == 0) & (age >= 18) & (age <= w.sim.max_buy_age)
+    old = open_ & (age >= w.market.direct_old_age)
+    pool = {"adults": [int((open_ & (people.income_band == b)).sum()) for b in range(1, 6)],
+            "adults_old": [int((old & (people.income_band == b)).sum()) for b in range(1, 6)]}
     pl = {}
     for code, line in ins.products.items():
         p = line.price_list
@@ -230,7 +236,7 @@ def setup_view() -> str:
                   "offices": oa.offices, "broker_fee": oa.broker_fee, "launch_cover": oa.launch_cover,
                   "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years},
         # facts the Decisions tabs explain (marketing reach, channels, underwriting, staff capacity), straight from the assumptions
-        "ops_info": {"marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
+        "ops_info": {"pool": pool, "marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
                      "direct_old_age": w.market.direct_old_age, "direct_old_factor": w.market.direct_old_factor, "broker_pref": w.market.broker_pref,
                      "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
                      "medical_full": oa.medical_full, "medical_simplified": oa.medical_simplified, "decline_threshold": oa.decline_threshold, "rate_threshold": oa.rate_threshold, "rate_share": oa.rate_share, "rate_cap": oa.rate_cap, "rate_decline": oa.rate_decline,
@@ -248,6 +254,17 @@ def research_view() -> str:
     ins = st.insurers[PLAYER]
     return _dumps({"bought": ins.operations.research_bought, "expense_survey": ins.research_findings.get("expense_survey"),
                    "fee_expense_survey": st.world.ops.fee_expense_survey, "step": st.step})
+
+
+def table_stats() -> str:
+    """Death rates per 1,000 of each pricing table at a few entry ages, policy year 1 and year 5, male and female (for the pricing basis aid)."""
+    from deathstrain.tables import q_path
+    w = G["market"].state.world
+    ages = (25, 35, 45, 55, 65)
+    out = {}
+    for name, (m, f) in w.bases.items():
+        out[name] = {sx: {str(a): [float(q_path(b, a, 5)[0]) * 1000, float(q_path(b, a, 5)[4]) * 1000] for a in ages} for sx, b in (("male", m), ("female", f))}
+    return _dumps({"ages": ages, "tables": out})
 
 
 def rate_view() -> str:
