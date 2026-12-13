@@ -58,6 +58,7 @@ from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
 from deathstrain.reinsurers import Book, net_scr, settle
+from deathstrain.lapse_studies import industry_card, own_lapse_study
 from deathstrain.studies import SOURCES, exposure, external_card, external_pool, own_study
 from deathstrain.shareholders import (
     COST_OF_EQUITY, apply_shareholder_levers, board_fires, embedded_value, net_worth, outstanding_years, update_price,
@@ -186,7 +187,7 @@ def _finish_project(state: State, ins: Insurer, payload: dict) -> None:
             line = ins.products.get(code)
             if line is None:
                 continue
-            for attr in ("price_list", "assumptions", "criterion", "lapses_in_pricing"):
+            for attr in ("price_list", "assumptions", "criterion", "lapses_in_pricing", "lapse_w"):
                 value = getattr(pd, attr)
                 if value is not None:
                     setattr(line, attr, value.copy() if attr == "price_list" else value)
@@ -204,6 +205,10 @@ def _finish_project(state: State, ins: Insurer, payload: dict) -> None:
         q, _ = _own_exposure(state, ins)
         res = own_study(state, ins, q, ins.pricing_basis.multiplier, float(ins.exp_last.expected_n.sum()))
         ins.research_findings["own_mortality_study"] = {"card": res["finding"], "summary": {k_: v for k_, v in res.items() if k_ != "finding"}}
+    elif what == "own_lapse_study":
+        industry = next((ins.research_findings[x] for x in ("lapse_study", "lapse_survey") if x in ins.research_findings), None)
+        res = own_lapse_study(state, ins, best_market_rates([i for i in state.insurers.values() if i.status == "active"] or list(state.insurers.values())), industry)
+        ins.research_findings["own_lapse_study"] = {"card": res["finding"], "summary": {k_: v for k_, v in res.items() if k_ != "finding"}}
     elif what == "model_upgrade":
         line = ins.products.get(payload["code"])
         if line is not None and line.model_level < 2:
@@ -220,7 +225,7 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
     for code, pd in d.products.items():
         if code not in ins.products:
             raise ValueError(f"{ins.name} has no product {code!r}")
-        if any(getattr(pd, a) is not None for a in ("price_list", "assumptions", "criterion", "lapses_in_pricing")):
+        if any(getattr(pd, a) is not None for a in ("price_list", "assumptions", "criterion", "lapses_in_pricing", "lapse_w")):
             queued_products[code] = pd
     for code in d.launches:
         if code not in PRODUCT_CODES:
@@ -277,6 +282,8 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
                & (pol.reviewable == 1) & ((k - pol.entry_q.astype(int)) >= w.ops.review_guarantee_years * spy))
         pol.premium[hit] = (pol.premium[hit].astype(float) * (1.0 + pct)).astype(pol.premium.dtype)
         line.last_review_step = k
+    if "own_lapse_study" in d.projects and "own_lapse_study" not in ins.operations.project_queue:
+        queue_project(ins, "own_lapse_study", {"what": "own_lapse_study"}, k)
     if "own_mortality_study" in d.projects and "own_mortality_study" not in ins.operations.project_queue:
         queue_project(ins, "own_mortality_study", {"what": "own_mortality_study"}, k)
     if "model_upgrade" in d.projects:
@@ -286,6 +293,8 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
             units = 1 if line.model_level == 0 else 2  # products.md §5: level 1 is 1 project, level 2 is 2 more
             for i in range(units):  # the level goes up when the last project finishes
                 queue_project(ins, "model_upgrade", {"what": "model_upgrade", "code": line.code, "final": i == units - 1}, k)
+    if d.retention_programme is not None:
+        ins.operations.retention = d.retention_programme
     if d.channels_on is not None:
         ins.channels_on = dict(d.channels_on)
     if d.marketing_budget is not None:
@@ -434,7 +443,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
                           commission_renewal=comm_ren, research=research, one_offs=one_offs[ins.id],
                           interest=interest_this_step(ins, dt, oa, rates.prime(state, k)))
         expenses = (led["salaries_underwriter"] + led["salaries_operations"] + led["medical_evidence"] + led["outsourcing"]
-                    + led["rent"] + led["building_upkeep"] + led["marketing"] + led["one_offs"])
+                    + led["rent"] + led["building_upkeep"] + led["marketing"] + led["one_offs"] + led["retention"])
         overhead = led["salaries_actuary"] + led["head_office"] + led["research"] + led["interest"]
         ops_cap = effective_staff(ops, oa, "operations") * oa.ops_capacity * scale
         use = {"underwriters": nb["uw_units"] / nb["uw_capacity"] if nb["uw_capacity"] > 0 else float("nan"),
@@ -458,13 +467,18 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
 
     # --- D: exits --------------------------------------------------------
     before = pol.in_force.copy()
-    lapse_and_expire(pol, k, dt, spy, rng_for(state.seed, k, "lapses"), w.lapse, risk, best_market_rates(open_ins or insurers))
+    keeps = np.zeros(max(i.id for i in insurers) + 1, bool)
+    for i_ in insurers:
+        keeps[i_.id] = i_.operations.retention
+    lapse_and_expire(pol, k, dt, spy, rng_for(state.seed, k, "lapses"), w.lapse, risk, best_market_rates(open_ins or insurers),
+                     keeps[pol.insurer], w.ops.retention_cut, w.ops.retention_eta)
     for ins in insurers:  # bought research arrives this step, after the year's exits
         bought = ins.operations.research_bought
-        if bought.get("lapse_survey") == k:
-            ins.research_findings["lapse_survey"] = lapse_survey(pol, k, spy, risk)
-        if bought.get("lapse_study") == k:  # the same industry-wide numbers, as the lapse study
-            ins.research_findings["lapse_study"] = lapse_survey(pol, k, spy, risk)
+        for key in ("lapse_survey", "lapse_study"):  # the same industry-wide numbers, as the survey and as the study
+            if bought.get(key) == k:
+                raw = lapse_survey(pol, k, spy, risk)
+                raw["card"] = industry_card(raw, ins, next(iter(ins.products.values())), k, spy, key)
+                ins.research_findings[key] = raw
         if bought.get("rate_outlook") == k:
             ins.research_findings["rate_outlook"] = rates.forecast(state)
         if bought.get("industry_stats") == k:

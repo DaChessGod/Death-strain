@@ -45,7 +45,7 @@ ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "a
 TEAMS = ("valuation", "pricing", "product")
 STUDY_TEAMS = TEAMS + ("underwriter", "operations")  # whose graduates or trainees can be supported through study or training
 STUDY_LEVELS = ("off", "standard", "full")
-PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study")
+PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study", "own_lapse_study")
 RESEARCH_REPORTS = (
     "industry_stats", "mortality_study", "mortality_data_reinsurer", "mortality_data_rival", "lapse_study", "expense_survey", "rate_outlook",
     "lapse_survey",  # why people lapse (price rise, competitor, hardship); feeds lapse-supported pricing
@@ -66,10 +66,11 @@ TREATY_KINDS = (
 PROPORTIONAL_KINDS = ("quota_share", "surplus", "aggregate_quota_share", "financing_quota_share")
 PRICE_AGES = np.arange(18, 66)  # entry age last birthday, 18..65
 PRICE_TERMS = (10, 15, 20)
+DEFAULT_LAPSE_W = (0.10, 0.10, 0.10)  # A-LAP-ASSUMED: the lapse rates by policy year 1, 2, 3+ a product line starts with in its profit test
 LEDGER_LINES = (
     "salaries_underwriter", "salaries_operations", "salaries_actuary", "medical_evidence",
     "outsourcing", "rent", "building_upkeep", "head_office", "marketing", "commission_initial",
-    "commission_renewal", "research", "interest", "one_offs", "tax", "reinsurance_premium",
+    "commission_renewal", "research", "interest", "one_offs", "tax", "reinsurance_premium", "retention",
 )
 # Allocation buckets and counts kept beside each step's ledger lines (growth.md §6.2)
 ALLOCATION_KEYS = ("initial", "renewal", "claim", "overhead", "one_off")
@@ -157,6 +158,7 @@ class ProductLine:
     assumptions: PricingAssumptions = field(default_factory=PricingAssumptions)
     criterion: ProfitCriterion = field(default_factory=ProfitCriterion)
     lapses_in_pricing: bool = False
+    lapse_w: tuple = DEFAULT_LAPSE_W  # assumed lapse rate by policy year 1, 2, 3+ (used when lapses_in_pricing)
     reviewable: bool = False  # policies sold from now on may have their premium raised after the guarantee period
     last_review_step: int = -1000  # step of the last in-force premium increase
 
@@ -295,6 +297,7 @@ class Operations:
     mortgage_steps_left: int = 0
     standby_limit: float = 0.0
     broker_agreement_step: int = -1  # step the channel opens, -1 = no agreement
+    retention: bool = False  # runs a retention programme (fewer early lapses, fewer healthy lives leaving)
     research_bought: dict[str, int] = field(default_factory=dict)  # report -> step bought
     project_queue: list[str] = field(default_factory=list)  # project kinds waiting
     queue_payloads: list[dict] = field(default_factory=list)  # what each queued project does, same order
@@ -419,7 +422,7 @@ class Insurer:
         self.exp_last.check()
         self.exp_cum.check()
         self.operations.check()
-        _need(set(self.research_findings) <= set(RESEARCH_REPORTS) | {"own_mortality_study"}, "unknown research finding")
+        _need(set(self.research_findings) <= set(RESEARCH_REPORTS) | {"own_mortality_study", "own_lapse_study"}, "unknown research finding")
         self.shareholding.check()
 
 
@@ -436,10 +439,13 @@ class ProductDecision:
     assumptions: PricingAssumptions | None = None
     criterion: ProfitCriterion | None = None
     lapses_in_pricing: bool | None = None
+    lapse_w: tuple | None = None
 
     def __post_init__(self) -> None:
         if self.price_list is not None:
             _need(self.price_list.shape == empty_price_list().shape, "price list has wrong shape")
+        if self.lapse_w is not None:
+            _need(len(self.lapse_w) == 3 and all(0 <= x <= 0.95 for x in self.lapse_w), "lapse assumption needs three rates between 0 and 95%")
 
 
 @dataclass(frozen=True)
@@ -473,6 +479,7 @@ class Decisions:
     borrow_sub_loan: float = 0.0
     standby_limit: float | None = None
     sign_broker: bool = False
+    retention_programme: bool | None = None  # start or stop the retention programme
     buy_research: tuple[str, ...] = ()
     projects: tuple[str, ...] = ()  # project kinds to queue
     reinsure: tuple[Treaty, ...] = ()  # new treaties to take out
