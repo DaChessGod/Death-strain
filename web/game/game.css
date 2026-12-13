@@ -12,3 +12,8 @@ input, select { font: inherit; padding: .35rem .5rem; border: 1px solid var(--li
 .kpi { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .9rem; }
 .kpi b { display: block; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
 .kpi span { color: var(--muted); font-size: .8rem; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; }
+button.maths { padding: 0 .4rem; font-size: .75rem; margin-left: .4rem; }
+#drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 380px; background: var(--bg); border-left: 1px solid var(--line);
+  padding: 1rem 1.25rem; overflow-y: auto; box-shadow: -4px 0 12px rgba(0,0,0,.12); }
+#drawer[hidden] { display: none; }

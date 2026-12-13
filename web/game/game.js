@@ -1,5 +1,6 @@
 // Claude-written. Game shell: talks to web/py/game_api.py through PyWorker.game().
 import { PyWorker } from "../lib/py-worker.js";
+import { closeMaths, showReport } from "./report.js";
 import { collectDecisions, loadDecisions } from "./decisions.js";
 
 const $ = (id) => document.getElementById(id);
@@ -75,7 +76,7 @@ async function stepOnce(withDecisions) {
   try {
     const out = await py.game("step", JSON.stringify(dec));
     summary = out.summary;
-    $("last").textContent = JSON.stringify(out.report, null, 1).slice(0, 4000) + "\n…";
+    showReport(out.report);
     await autosave();
     $("run-err").textContent = "";
     busy(null); render(); show("play"); return;
@@ -100,6 +101,7 @@ async function main() {
   document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => show(t.dataset.screen)));
   $("go").onclick = newGame;
   $("step").onclick = () => stepOnce(false);
+  $("drawer-close").onclick = closeMaths;
   $("run").onclick = () => stepOnce(true);
   $("n_lives").oninput = updateSizeNote; updateSizeNote();
   $("import").onclick = () => $("file").click();
