@@ -123,7 +123,7 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-OPSCAP": ("Placeholder", "policies one operations clerk looks after"),
     "A-OPS-OUTSRC": ("Placeholder", "outsourcing cost per policy above capacity"),
     "A-OPS-PRICES": ("Placeholder", "office purchase prices"),
-    "A-OPS-PRIME": ("Assumption", "prime = repo 7.25% + 3.5% at the long-run level; the game's prime moves with the CIR short rate (rates.py), this is the fixed fallback"),
+    "A-OPS-PRIME": ("Assumption", "prime = repo + 3.5%; the game's prime moves with the CIR short rate (rates.py), this is the fixed fallback"),
     "A-OPS-PROPG": ("Placeholder", "building value growth"),
     "A-OPS-RECRUIT": ("Placeholder", "recruitment fee"),
     "A-OPS-SALACT": ("Placeholder", "actuary cost to company"),
@@ -180,13 +180,13 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-SIM-SAP": ("Assumption", "probabilities of those sums"),
     "A-SIM-TERMP": ("Assumption", "probabilities of the terms"),
     "A-SIM-TERMS": ("Assumption", "terms on offer"),
-    "A-SIM-YIELD": ("Assumption", "long-run asset yield 8.5%, above the 4% pricing rate on purpose (investment spread); valuation and the profit test default use it, actual earnings follow the CIR path"),
+    "A-SIM-YIELD": ("Assumption", "long-run asset yield 8.05% (fitted long-run short rate 6.8% + 1.25% spread), above the 4% pricing rate on purpose (investment spread); valuation and the profit test default use it, actual earnings follow the CIR path"),
     "A-RATE-START": ("Assumption", "short rate at game start = repo 7.25%"),
-    "A-RATE-THETA": ("Assumption", "CIR long-run short rate 7.25%"),
-    "A-RATE-KAPPA": ("Assumption", "CIR reversion speed 0.30 a year (half-life 2.3 years); chosen to give multi-year rate cycles, not fitted to data"),
-    "A-RATE-SIGMA": ("Assumption", "CIR volatility 0.07: the rate moves about 1.9 points a year at 7%; not fitted to data"),
-    "A-RATE-ASSETSPREAD": ("Assumption", "assets earn the short rate + 1.25% (gives 8.5% at the long-run level)"),
-    "A-RATE-PRIMESPREAD": ("Assumption", "prime = short rate + 3.5% (gives 10.75% at the long-run level)"),
+    "A-RATE-THETA": ("Derived", "Fitted: CIR long-run short rate 6.8%. Maximum likelihood on quarterly SA 3-month interbank rates, 2000-2026 (FRED/OECD IR3TIB01ZAM156N; scripts/fit_cir.py)"),
+    "A-RATE-KAPPA": ("Derived", "Fitted: CIR reversion speed 0.22 a year (half-life 3.1 years), same fit as A-RATE-THETA (post-2009 only gives 0.33, pre-Covid 0.24)"),
+    "A-RATE-SIGMA": ("Derived", "Fitted: CIR volatility 0.045: the rate moves about 1.2 points a year at 7%, same fit as A-RATE-THETA"),
+    "A-RATE-ASSETSPREAD": ("Assumption", "assets earn the short rate + 1.25% (8.05% at the long-run level); judgement: the long government yield averaged 2.1 points above the 3-month rate in 2000-2026 and assets are part cash, part bonds"),
+    "A-RATE-PRIMESPREAD": ("Derived", "prime = repo + 3.5 points (SA convention); the 3-month interbank rate averaged 0.18 points below repo in 2000-2026, so prime = short rate + 3.68% (10.48% at the long-run level)"),
     "A-SIM-ZERO": ("Convention", "reserves floored at 0 policy by policy (zeroisation)"),
     "A-STUB-AGE": ("Placeholder", "test harness: stub book, oldest buyer"),
     "A-STUB-BUY": ("Placeholder", "test harness: stub book, buying rate"),
@@ -406,7 +406,7 @@ def _interest() -> str:
 
 Investment income each step is (assets after the step's premiums, commission, expenses and reinsurance) × ((1 + *i*<sub>A</sub>)<sup>*h*</sup> − 1) (`sim.py`). Reserves are discounted at {_PCT(_I)} but assets earn {_PCT(_SA.asset_yield, 1)}, so the spread (about {_PCT(_SA.asset_yield - _I, 1)}) is a source of profit that grows with the reserves held. That is intentional: the more advanced products hold more reserves and are meant to make more money. It is a demonstration assumption, not an estimate of South African bond yields.
 
-**The short rate follows a CIR model** (`rates.py`). d*r* = κ(θ − *r*) d*t* + σ√*r* d*W*, simulated exactly with the noncentral chi-square transition, so it stays positive and reverts to θ. κ = {_PCT(_SA.rates.kappa, 0)} a year, θ = {_PCT(_SA.rates.theta, 2)}, σ = {_SA.rates.sigma} (A-RATE-KAPPA, A-RATE-THETA, A-RATE-SIGMA: assumptions, not fitted). The path is fixed by the game seed. Assets earn *r* + {_PCT(_SA.rates.asset_spread, 2)}, prime is *r* + {_PCT(_SA.rates.prime_spread, 2)}. The player's own pricing and reserving rate stays a choice, so a long run of falling rates squeezes the investment spread and can turn a price loss-making: the forecasting problem. The **rate outlook** report (research, {_R(_OA.fee_rate_outlook)}) gives the model's own expected path and a 10th to 90th percentile band for the next five years; free information is the current rate and the history.
+**The short rate follows a CIR model** (`rates.py`). d*r* = κ(θ − *r*) d*t* + σ√*r* d*W*, simulated exactly with the noncentral chi-square transition, so it stays positive and reverts to θ. κ = {_PCT(_SA.rates.kappa, 0)} a year, θ = {_PCT(_SA.rates.theta, 2)}, σ = {_SA.rates.sigma} (A-RATE-KAPPA, A-RATE-THETA, A-RATE-SIGMA: fitted by maximum likelihood to quarterly South African 3-month interbank rates, 2000 to 2026; the start is the 7.25% repo rate). The path is fixed by the game seed. Assets earn *r* + {_PCT(_SA.rates.asset_spread, 2)}, prime is *r* + {_PCT(_SA.rates.prime_spread, 2)}. The player's own pricing and reserving rate stays a choice, so a long run of falling rates squeezes the investment spread and can turn a price loss-making: the forecasting problem. The **rate outlook** report (research, {_R(_OA.fee_rate_outlook)}) gives the model's own expected path and a 10th to 90th percentile band for the next five years; free information is the current rate and the history.
 """
 
 

@@ -30,7 +30,7 @@ class SimAssumptions:
     """Placeholders for the parts that are not built yet (market.py, operations.py)."""
 
     start_capital: float = assumption(100_000_000.0, "A-SIM-CAPITAL", "Starting capital of a new insurer (rand)")
-    asset_yield: float = assumption(0.085, "A-SIM-YIELD", "Long-run asset yield: used for valuation and as the default earned rate in the profit test. Assets actually earn the CIR path in rates.py, which starts and reverts here")
+    asset_yield: float = assumption(0.0805, "A-SIM-YIELD", "Long-run asset yield (long-run short rate 6.8% + 1.25%): used for valuation and as the default earned rate in the profit test. Assets actually earn the CIR path in rates.py, which reverts to it")
     rates: RateAssumptions = field(default_factory=RateAssumptions)
     initial_expense: float = assumption(1_500.0, "A-SIM-INIT", "Actual cost of writing a policy (rand)")
     renewal_expense: float = assumption(350.0, "A-SIM-RENEW", "Actual cost of servicing a policy (rand a year)")

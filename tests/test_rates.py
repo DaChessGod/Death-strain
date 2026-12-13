@@ -15,7 +15,7 @@ def test_path_is_deterministic_positive_and_starts_at_the_start_rate():
 
 
 def test_zero_volatility_is_a_constant_at_theta_when_started_there():
-    p = rates.path(1, 40, 0.25, RateAssumptions(sigma=0.0))
+    p = rates.path(1, 40, 0.25, RateAssumptions(start=RA.theta, sigma=0.0))
     assert np.allclose(p, RA.theta)
 
 
