@@ -178,8 +178,22 @@ def trait_multiplier(
     people: People, t: float, ma: MortalityAssumptions, norm: np.ndarray
 ) -> np.ndarray:
     """raw_multiplier divided by its start-of-game cell average (see normalisation)."""
+    key = (id(people), len(people), float(t), id(norm), id(ma))
+    hit = _TRAIT_CACHE.get("k")
+    if hit is not None and hit[0] == key:
+        return hit[1]
     band = norm_age_band(people.age(t))
-    return raw_multiplier(people, t, ma) / norm[band, people.sex.astype(int)]
+    out = raw_multiplier(people, t, ma) / norm[band, people.sex.astype(int)]
+    _TRAIT_CACHE["k"] = (key, out)
+    return out
+
+
+_TRAIT_CACHE: dict = {}
+
+
+def clear_trait_cache() -> None:
+    """Forget the memoised trait multiplier. Call whenever a trait changes in place."""
+    _TRAIT_CACHE.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -260,17 +274,24 @@ def death_probabilities(
     The result has one value per slot; blank slots and the dead get 0.
     """
     n = len(people)
-    exact_age = people.age(t).astype(float)
-    q_base = np.zeros(n)
-    m = np.zeros(n)
     in_play = people.alive
-    traits = trait_multiplier(people, t, ma, norm)
-    sel = np.ones(n) if selection is None else np.asarray(selection, dtype=float)
-    for sex in range(N_SEXES):
-        cell = in_play & (people.sex == sex)
-        if cell.any():
-            q_base[cell] = hqu(tables[sex], exact_age[cell], dt, "cfm")
-            m[cell] = traits[cell] * province[sex] * people.frailty[cell].astype(float) * sel[cell]
+    key = (id(people), n, float(t), float(dt), id(norm), id(ma), id(tables), tuple(province), int(in_play.sum()))
+    hit = _TRAIT_CACHE.get("dp")
+    if hit is not None and hit[0] == key:
+        q_base, base_m = hit[1], hit[2]
+    else:
+        exact_age = people.age(t).astype(float)
+        q_base = np.zeros(n)
+        base_m = np.zeros(n)
+        traits = trait_multiplier(people, t, ma, norm)
+        for sex in range(N_SEXES):
+            cell = in_play & (people.sex == sex)
+            if cell.any():
+                q_base[cell] = hqu(tables[sex], exact_age[cell], dt, "cfm")
+                base_m[cell] = traits[cell] * province[sex] * people.frailty[cell].astype(float)
+        _TRAIT_CACHE["dp"] = (key, q_base, base_m)
+    # Selection is the last factor, so a call with and without it share everything else, bit for bit.
+    m = base_m if selection is None else base_m * np.asarray(selection, dtype=float)
     return np.where(in_play, 1 - (1 - q_base) ** m, 0.0)
 
 

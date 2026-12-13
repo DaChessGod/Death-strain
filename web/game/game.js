@@ -113,12 +113,27 @@ async function autosave() {
   try { localStorage.setItem(AUTOSAVE, await py.call("game", { fn: "save", args: [] })); savedAt = Date.now(); $("autosaved").innerHTML = autosavedText(); } catch {}
 }
 
-async function newGame() {
-  const cfg = {
+function startCfg() {
+  return {
     n_lives: +$("n_lives").value, horizon_years: +$("horizon").value, dt: +$("dt").value, seed: +$("seed").value,
     market_activity: +$("activity").value, n_incumbents: +$("n_inc").value, n_startups: +$("n_start").value,
   };
-  busy("Building the world and running the incumbents' warm-up years. About 20 seconds at 500,000 lives…");
+}
+
+// While the player reads the Start screen the worker is idle, so build the world for the current settings in advance.
+// Starting with the same settings then takes the finished world (same seed, same result). Waits 3 s after the last change,
+// so a click right after an edit never queues behind a build of the old settings; skipped mid-game or with a save to resume.
+let prebuildTimer = null;
+function schedulePrebuild() {
+  clearTimeout(prebuildTimer);
+  if (summary || localStorage.getItem(AUTOSAVE)) return;
+  prebuildTimer = setTimeout(() => { if (current === "start" && !summary) py.game("prebuild", JSON.stringify(startCfg())).catch(() => {}); }, 3000);
+}
+
+async function newGame() {
+  clearTimeout(prebuildTimer);
+  const cfg = startCfg();
+  busy("Building the world and running the incumbents' warm-up years. A few seconds at 500,000 lives, longer on a slow computer…");
   try {
     summary = await py.game("new_game", JSON.stringify(cfg));
     resetDraft(); staleProfit(); stripFor = null;
@@ -156,7 +171,7 @@ function updateSizeNote() {
   const n = +$("n_lives").value;
   $("size-note").textContent = n > 500_000
     ? "Above 500,000 lives the browser needs more memory and each quarter takes longer."
-    : "500,000 lives is the design size: a new game takes about 20 seconds and each quarter about 2 seconds on a typical laptop.";
+    : "500,000 lives is the design size: a new game takes about 10 seconds (it starts building while you read this page, so often less) and each quarter about 1 second on a typical laptop.";
 }
 
 async function main() {
@@ -215,6 +230,8 @@ async function main() {
   const o = await py.game("options");
   $("rivals").tBodies[0].innerHTML = o.rivals.map((r) =>
     `<tr><td>${r.name}</td><td>${r.entry}</td><td>${r.kind}</td><td>${pct(r.margin)}</td></tr>`).join("");
+  for (const id of ["n_lives", "horizon", "dt", "seed", "activity", "n_inc", "n_start"]) $(id).addEventListener("input", schedulePrebuild);
+  schedulePrebuild();
   busy(null); updateTabs(); show("start");
 }
 main().catch((e) => { $("loading").hidden = false; $("loading").classList.add("err"); $("loading-msg").textContent = "Failed to start: " + e.message; });

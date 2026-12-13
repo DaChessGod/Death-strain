@@ -62,6 +62,9 @@ def _dumps(o) -> str:
 DEFAULT_MARKET_ACTIVITY = 0.4
 
 
+_pre: dict = {}  # prebuilt world: {key, market}
+
+
 def inputs(market_activity: float = DEFAULT_MARKET_ACTIVITY):
     global _inputs
     if _inputs is None or _inputs[0] != market_activity:
@@ -96,9 +99,29 @@ def _build(cfg: dict):
                            warmup_years=int(cfg.get("warmup_years", 3)))
 
 
+def _canon(cfg_json: str) -> str:
+    return json.dumps(json.loads(cfg_json), sort_keys=True)
+
+
+def prebuild(cfg_json: str) -> str:
+    """Build the world for these settings ahead of time, while the player is still on the Start screen. new_game with the
+    same settings then takes the finished world, so it starts at once; any other settings build as usual. Same seed,
+    same world: nothing about the result changes. It touches no running game."""
+    key = _canon(cfg_json)
+    if _pre.get("key") != key:
+        _pre.clear()
+        _pre.update(key=key, market=_build(json.loads(cfg_json)))
+    return "true"
+
+
 def new_game(cfg_json: str) -> str:
     cfg = json.loads(cfg_json)
-    G["market"], G["cfg"], G["history"], G["log"] = _build(cfg), cfg, [], []
+    if _pre.get("key") == _canon(cfg_json):
+        market = _pre["market"]
+    else:
+        market = _build(cfg)
+    _pre.clear()  # a prebuilt world is used once: it moves on as the game
+    G["market"], G["cfg"], G["history"], G["log"] = market, cfg, [], []
     return summary()
 
 
