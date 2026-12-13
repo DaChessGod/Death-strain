@@ -40,6 +40,7 @@ class StudyAssumptions:
     relevance_low: float = assumption(0.70, "A-STUDY-RELLO", "Mix similarity below this is graded Low relevance")
     min_deaths: float = assumption(50.0, "A-STUDY-MINDEATHS", "Expected deaths your own book needs before an own mortality investigation can run (below this there is nothing to study)")
     refit_growth: float = assumption(0.25, "A-STUDY-REFIT", "A repeat mortality investigation needs this much more expected deaths than the last one used (a refit is only worth it once the data has grown)")
+    min_lapses: float = assumption(30.0, "A-STUDY-MINLAPSES", "Lapses in the last year your own book needs before an own lapse investigation can run")
     min_expected: float = assumption(5.0, "A-STUDY-MINE", "Smallest expected deaths in a cell before the study shows its A/E (below this the cell is too thin to read)")
 
 

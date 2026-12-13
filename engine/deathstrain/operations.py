@@ -152,6 +152,9 @@ class OpsAssumptions:
     fee_mortality_study: float = assumption(300_000.0, "A-OPS-FEEMORT", "Industry mortality study (rand): the pooled data of every other insurer, two years old")
     fee_mortality_reinsurer: float = assumption(0.0, "A-OPS-FEEMREINS", "Reinsurer's pooled mortality data (rand): free to an insurer that holds a treaty, as reinsurers support their cedants")
     fee_mortality_rival: float = assumption(400_000.0, "A-OPS-FEEMRIVAL", "A rival's anonymised book through a consultant (rand)")
+    retention_cost: float = assumption(400_000.0, "A-OPS-RETCOST", "Retention programme: running cost, rand a year (a persistency team, win-back calls, service)")
+    retention_cut: float = assumption(0.15, "A-OPS-RETCUT", "Retention programme: cut in lapse rates in policy years 1 and 2")
+    retention_eta: float = assumption(0.5, "A-OPS-RETETA", "Retention programme: share of the healthy-lives-leave-first effect it removes (it keeps the healthy, who are the ones who would otherwise go)")
     fee_scale: float = assumption(0.004, "A-OPS-FEESCALE", "Research fees scale with your book: consultants price by scope, so a fee is its base fee plus this share of your annual premium in force")
     fee_lapse_study: float = assumption(150_000.0, "A-OPS-FEELAPSE", "Industry lapse study (rand)")
     fee_expense_survey: float = assumption(100_000.0, "A-OPS-FEEEXP", "Industry expense survey (rand)")
@@ -509,7 +512,7 @@ def run_projects(ins: Insurer, k: int, spy: int, apply, oa: OpsAssumptions) -> t
         total = ops.team_carry[team] + team_capacity(ops, oa, team)
         free[team] = int(total + 1e-9)
         ops.team_carry[team] = total - free[team] if ops.staff[f"actuary_{team}"] >= 1 else 0.0
-    teams_for = {"reserving_basis": ("valuation",), "own_mortality_study": ("valuation",), "launch": ("product", "valuation")}
+    teams_for = {"reserving_basis": ("valuation",), "own_mortality_study": ("valuation",), "own_lapse_study": ("pricing",), "launch": ("product", "valuation")}
     done, keep_kinds, keep_payloads = [], [], []
     for kind, payload in zip(ops.project_queue, ops.queue_payloads):
         team = next((t for t in teams_for.get(kind, ("pricing", "valuation")) if free[t] > 0), None)
@@ -637,6 +640,7 @@ def step_ledger(ins: Insurer, k: int, dt: float, oa: OpsAssumptions, *, medical:
         "commission_renewal": commission_renewal,
         "research": research,
         "one_offs": one_offs,
+        "retention": oa.retention_cost * dt * idx if ops.retention else 0.0,
     }
 
 
@@ -649,7 +653,7 @@ def allocate(ledger: dict[str, float], ops, oa: OpsAssumptions) -> dict[str, flo
     operations_cost = ledger["salaries_operations"] + ledger["outsourcing"] + ops_rent
     return {
         "initial": ledger["salaries_underwriter"] + ledger["medical_evidence"] + ledger["marketing"] + uw_rent,
-        "renewal": oa.ops_renewal_share * operations_cost,
+        "renewal": oa.ops_renewal_share * operations_cost + ledger.get("retention", 0.0),
         "claim": (1 - oa.ops_renewal_share) * operations_cost,
         "overhead": (ledger["salaries_actuary"] + ledger["head_office"] + ledger["research"] + rest_rent
                      + ledger.get("building_upkeep", 0.0) + ledger.get("interest", 0.0)),

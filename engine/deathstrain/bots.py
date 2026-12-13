@@ -175,7 +175,8 @@ class Bot:
                 products={"level_term": ProductDecision(price_list=self._prices(pricer))},
                 pricing_basis=BasisChoice(sp.table, self.m), reserving_basis=BasisChoice(sp.table, self.m),
                 channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget, marketing_age=sp.marketing_age or None,
-                sign_broker=sp.broker, reviewable={"level_term": True} if sp.reviewable else {}, reinsure=self._treaty(None))
+                sign_broker=sp.broker, reviewable={"level_term": True} if sp.reviewable else {}, reinsure=self._treaty(None),
+                retention_programme=True if sp.entry == "incumbent" and sp.reinsure else None)
         staffing = self._staffing(report, oa, dt) if report is not None and oa is not None else {}
         if report is not None and (t := self._treaty(report)):
             staffing["reinsure"] = t

@@ -93,7 +93,10 @@ export async function loadDecisions(pyWorker, force = false) {
         <details class="grp" id="grp-profit"><summary>Profit-test rule <span class="note">the standard a price must meet</span></summary><div class="grid">
           <label data-tip="${tip(RULE_HELP)}"><span>Rule ${q(RULE_HELP)}</span> <select id="c-kind">${ch.profit_criteria.map((k) => `<option value="${k}" ${k === c.kind ? "selected" : ""}>${RULE[k].label}</option>`).join("")}</select></label>
           <label><span>Target <span id="c-target-q"></span></span> ${U(`<input id="c-target" type="number" step="0.01" value="${c.target}">`, "of premium")}</label>
-                    <label class="inline" data-tip="${tip(LAPSE_HELP)}"><input id="p-lapses" type="checkbox" ${line.lapses_in_pricing ? "checked" : ""}> Allow for lapses in pricing ${q(LAPSE_HELP)}</label></div><div class="note tbl-info" id="c-info"></div>${aidButton("profit", "📊 Where my policy stands against this rule")}</details>
+                    <label class="inline" data-tip="${tip(LAPSE_HELP)}"><input id="p-lapses" type="checkbox" ${line.lapses_in_pricing ? "checked" : ""}> Allow for lapses in pricing ${q(LAPSE_HELP)}</label></div>
+          <div id="tr-pins-lapses"></div><div class="grid" id="p-lw-box" data-tip="${tip("<b>Lapse rates in your profit test</b><p>The share of policies you assume lapse in policy year 1, year 2 and year 3 onwards. Used only when 'Allow for lapses in pricing' is ticked. Buy the lapse study to see what the market and your own book show.</p>")}">
+            ${[0, 1, 2].map((i) => `<label><span>Lapse rate, year ${i + 1}${i === 2 ? "+" : ""}</span> ${U(`<input id="p-lw${i}" type="number" step="0.01" min="0" max="0.95" value="${line.lapse_w[i]}">`, "a year")}</label>`).join("")}</div>
+          <div class="note tbl-info" id="c-info"></div>${aidButton("profit", "📊 Where my policy stands against this rule")}</details>
         <details class="grp" id="grp-review"><summary>Reviewable premiums <span class="note">start cheaper, raise later</span></summary><div style="display:flex;flex-direction:column;gap:.6rem;margin:.5rem 0">
           <label class="inline" data-tip="${tip(REVIEWABLE_HELP)}"><input id="p-reviewable" type="checkbox" ${line.reviewable ? "checked" : ""}> Sell new policies on reviewable terms ${q(REVIEWABLE_HELP)}</label>
           <label data-tip="${tip(REVIEW_HELP)}"><span>Raise in-force premiums ${q(REVIEW_HELP)}</span> ${U(`<input id="p-review" type="number" min="0" max="${v.ops_info.review_max * 100}" step="1" value="0" style="width:5rem" ${line.review_ok_now ? "" : "disabled"}>`, "% (once a year)")}</label></div>
@@ -218,6 +221,7 @@ function describe(d) {
   if (d.marketing_age) out.push(`marketing aim ${d.marketing_age.map((x) => Math.round(x * 100) + "%").join(" / ")}`);
   if (pd?.criterion) out.push("profit test rule");
   if (pd?.lapses_in_pricing !== undefined) out.push("lapses in pricing");
+  if (pd?.lapse_w !== undefined) out.push("lapse rates");
   if (d.pricing_basis) out.push(`pricing basis ${d.pricing_basis.table} ×${d.pricing_basis.multiplier} @ ${d.pricing_basis.interest}`);
   if (d.reserving_basis) out.push(`reserving basis ${d.reserving_basis.table} ×${d.reserving_basis.multiplier} @ ${d.reserving_basis.interest}`);
   if (d.marketing_budget !== undefined) out.push(`marketing ${R(view.marketing_budget)} → ${R(d.marketing_budget)}`);
@@ -306,6 +310,8 @@ export function collectDecisions() {
   const crit = { kind: $("c-kind").value, target: num("c-target"), rdr: line.criterion.rdr };
   if (!same(crit, line.criterion)) pd.criterion = crit;
   if ($("p-lapses").checked !== line.lapses_in_pricing) pd.lapses_in_pricing = $("p-lapses").checked;
+  const lw = [0, 1, 2].map((i) => num(`p-lw${i}`));
+  if (lw.some((x, i) => Math.abs(x - line.lapse_w[i]) > 1e-9)) pd.lapse_w = lw;
   if (num("p-scale") !== 1) pd.price_scale = num("p-scale");
   const byAge = priceAgeScale(v); if (byAge) pd.price_age_scale = byAge;
   const aim = marketingAim(v); if (aim) d.marketing_age = aim;
@@ -337,6 +343,7 @@ export function collectDecisions() {
   if (Object.keys(hire).length) d.hire = hire;
   if (Object.keys(fire).length) d.fire = fire;
   if ($("o-move").value) d.move_office_to = $("o-move").value;
+  if ($("pr-ret") && $("pr-ret").checked !== !!v.retention_programme.on) d.retention_programme = $("pr-ret").checked;
   if ($("o-buy").checked) d.buy_office = true;
   if ($("o-sell").checked) d.sell_office = true;
   if (num("l-mort") > 0) d.borrow_mortgage = num("l-mort");
@@ -344,7 +351,7 @@ export function collectDecisions() {
   if (num("l-standby") !== v.loans.standby_limit) d.standby_limit = num("l-standby");
   if (num("s-div") > 0) d.dividend = num("s-div");
   if (num("s-issue") > 0) d.issue_shares = num("s-issue");
-  const projects = [...(($("pr-model").checked) ? ["model_upgrade"] : []), ...(($("pr-mort").checked) ? ["own_mortality_study"] : [])];
+  const projects = [...(($("pr-model").checked) ? ["model_upgrade"] : []), ...(($("pr-mort").checked) ? ["own_mortality_study"] : []), ...(($("pr-lapse")?.checked) ? ["own_lapse_study"] : [])];
   if (projects.length) d.projects = projects;
   const research = [...document.querySelectorAll(".research:checked")].map((x) => x.value);
   if (research.length) d.buy_research = research;

@@ -102,7 +102,7 @@ def preview(state, name: str, d: Decisions, code: str = "level_term") -> dict:
         return {"refused": str(e)}
     if not setup:  # price and basis changes are projects: show the result they will have when done
         queued = {c: pd for c, pd in d.products.items()
-                  if any(getattr(pd, a) is not None for a in ("price_list", "assumptions", "criterion", "lapses_in_pricing"))}
+                  if any(getattr(pd, a) is not None for a in ("price_list", "assumptions", "criterion", "lapses_in_pricing", "lapse_w"))}
         if queued or d.pricing_basis is not None:
             _finish_project(state, ins, {"what": "reprice", "products": queued, "basis": d.pricing_basis})
         if d.reserving_basis is not None:
