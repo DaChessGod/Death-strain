@@ -147,6 +147,13 @@ def export_policies(policies: Policies, insurer: int) -> dict[str, np.ndarray]:
 # direct 30%), and the cut fades to nothing over a few tau. Someone with several policies
 # in force gets the strongest cut (smallest M_sel); someone with none gets 1. The result is
 # the `selection` argument of death_probabilities / MortalityModel.draw_deaths.
+#
+# Where the values come from (scripts/selection_evidence.py, our own published tables, the
+# mean of q_select / q_ultimate by entry age): direct 0.30 ~ SA85-90 heavy, duration-0 cut
+# 0.22-0.38 at ages 20-60, falling to about 0.1 by duration 2 (tau about 2 at ages 30-40;
+# AF92 gives tau 1.7-2.3). Broker 0.10 ~ SA85-90 light, cut 0 under 40, 0.08 at 40-50, 0.23 at
+# 50-60, so about 0.08 over buying ages; AM92 male (0.17-0.24, but tau only 0.5-0.9) is the
+# upper end. Only the order of magnitude is evidence-based; the round numbers are assumptions.
 # ---------------------------------------------------------------------------
 
 
