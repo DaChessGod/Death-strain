@@ -43,7 +43,7 @@ OFFICE_SIZES = ("small", "medium", "large", "head_office")
 ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "actuary_product")
 PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade")
 RESEARCH_REPORTS = (
-    "industry_stats", "mortality_study", "lapse_study", "expense_survey",
+    "industry_stats", "mortality_study", "lapse_study", "expense_survey", "rate_outlook",
     "lapse_survey",  # why people lapse (price rise, competitor, hardship); feeds lapse-supported pricing
 )
 # Reinsurance (Devon, 13 Dec): proportional, excess of loss, and aggregate versions.

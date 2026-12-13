@@ -109,3 +109,18 @@ def test_heatmap_comes_from_the_industry_statistics_edition_which_ages_until_bou
     game_api.step(json.dumps({"buy_research": ["industry_stats"]}))
     fresh = json.loads(game_api.market_view())
     assert fresh["stats"]["age_years"] == 0 and fresh["segments"] != first["segments"]  # a new edition is a new picture
+
+
+def test_rate_view_and_the_rate_outlook_report():
+    """The rate picture is free; the outlook (forecast fan) appears the quarter after it is bought."""
+    import pytest
+    game_api.new_game(json.dumps(CFG))
+    v = json.loads(game_api.rate_view())
+    assert v["asset_yield"] == pytest.approx(v["short_rate"] + v["asset_spread"]) and v["outlook"] is None
+    assert "rate_outlook" in json.loads(game_api.setup_view())["choices"]["research"]
+    game_api.step(json.dumps({"buy_research": ["rate_outlook"]}))
+    game_api.step("{}")
+    v = json.loads(game_api.rate_view())
+    fc = v["outlook"]
+    assert fc is not None and len(fc["mean"]) == 20 and all(lo <= m <= hi for lo, m, hi in zip(fc["p10"], fc["mean"], fc["p90"]))
+    assert v["history"] and json.loads(game_api.log())[-1]["asset_yield"] > 0

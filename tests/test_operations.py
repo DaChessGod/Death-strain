@@ -385,8 +385,10 @@ def test_a_mortgage_is_at_most_70_percent_pays_prime_plus_1_5_and_repays_equal_p
     go(s, Decisions(borrow_mortgage=3_000_000.0))
     ops = ins.operations
     assert ops.mortgage_steps_left == 39 and ops.mortgage == pytest.approx(3_000_000 * 39 / 40)
+    k = s.step  # the step about to run: prime is the live CIR rate (rates.py) plus its spread
     r = go(s)
-    assert r.ledger["interest"] == pytest.approx(3_000_000 * 39 / 40 * (0.1075 + 0.015) * 0.25)
+    from deathstrain import rates
+    assert r.ledger["interest"] == pytest.approx(3_000_000 * 39 / 40 * (rates.prime(s, k) + 0.015) * 0.25)
     assert ops.mortgage == pytest.approx(3_000_000 * 38 / 40)
 
 

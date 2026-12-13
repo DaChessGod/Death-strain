@@ -46,6 +46,7 @@ from deathstrain.game_state import (
 from deathstrain.mortality import build_mortality_model
 from deathstrain.lapses import best_market_rates, lapse_and_expire, lapse_survey
 from deathstrain.market import new_business, risk_index
+from deathstrain import rates
 from deathstrain.overview import expense_survey, market_overview
 from deathstrain.operations import (
     PRICING_KINDS, allocate, apply_finance, apply_levers, interest_this_step, settle_finance, cost_index, queue_project, run_projects, scale_factor, start_of_step,
@@ -358,7 +359,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         scale = scale_factor(n_mine, oa)
         led = step_ledger(ins, k, dt, oa, medical=nb["medical"], in_force=n_mine, scale=scale, commission_initial=comm_init,
                           commission_renewal=comm_ren, research=research, one_offs=one_offs[ins.id],
-                          interest=interest_this_step(ins, dt, oa))
+                          interest=interest_this_step(ins, dt, oa, rates.prime(state, k)))
         expenses = (led["salaries_underwriter"] + led["salaries_operations"] + led["medical_evidence"] + led["outsourcing"]
                     + led["rent"] + led["building_upkeep"] + led["marketing"] + led["one_offs"])
         overhead = led["salaries_actuary"] + led["head_office"] + led["research"] + led["interest"]
@@ -391,6 +392,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             ins.research_findings["lapse_survey"] = lapse_survey(pol, k, spy, risk)
         if bought.get("lapse_study") == k:  # the same industry-wide numbers, as the lapse study
             ins.research_findings["lapse_study"] = lapse_survey(pol, k, spy, risk)
+        if bought.get("rate_outlook") == k:
+            ins.research_findings["rate_outlook"] = rates.forecast(state)
         if bought.get("industry_stats") == k:
             ins.research_findings["industry_stats"] = market_overview(state, ins.name)
         if bought.get("expense_survey") == k:
@@ -437,7 +440,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         claims = float(S[died_m].sum())
         expenses = mn["expenses"]  # claims handling is inside the operations salaries
         pre_invest = ins.assets + mn["premiums"] - mn["commission"] - expenses - mn["overhead"] - mn["re_prem"] + mn["re_comm"]
-        invest = pre_invest * ((1 + w.sim.asset_yield) ** dt - 1)
+        invest = pre_invest * ((1 + rates.asset_yield(state, k)) ** dt - 1)  # the CIR path, not a fixed rate
         ins.assets = pre_invest + invest - claims + res_ins.recoveries
         ins.reserves = new_reserves
         ins.scr = scr

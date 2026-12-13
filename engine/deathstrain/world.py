@@ -19,6 +19,7 @@ from deathstrain.mortality import MortalityModel
 from deathstrain.operations import OpsAssumptions
 from deathstrain.policies import SelectionAssumptions, StubAssumptions
 from deathstrain.population import PopulationAssumptions
+from deathstrain.rates import RateAssumptions
 from deathstrain.progression import ProgressionAssumptions, ProgressionRates
 from deathstrain.state import assumption
 from deathstrain.tables import Basis
@@ -29,7 +30,8 @@ class SimAssumptions:
     """Placeholders for the parts that are not built yet (market.py, operations.py)."""
 
     start_capital: float = assumption(100_000_000.0, "A-SIM-CAPITAL", "Starting capital of a new insurer (rand)")
-    asset_yield: float = assumption(0.085, "A-SIM-YIELD", "Annual return on assets (not the pricing/reserving rate)")
+    asset_yield: float = assumption(0.085, "A-SIM-YIELD", "Long-run asset yield: used for valuation and as the default earned rate in the profit test. Assets actually earn the CIR path in rates.py, which starts and reverts here")
+    rates: RateAssumptions = field(default_factory=RateAssumptions)
     initial_expense: float = assumption(1_500.0, "A-SIM-INIT", "Actual cost of writing a policy (rand)")
     renewal_expense: float = assumption(350.0, "A-SIM-RENEW", "Actual cost of servicing a policy (rand a year)")
     claim_expense: float = assumption(500.0, "A-SIM-CLAIMEXP", "Actual cost of handling a claim (rand)")

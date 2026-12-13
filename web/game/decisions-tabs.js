@@ -2,6 +2,7 @@
 // engine's own assumptions (setup_view.ops_info) and "unlocks later" markers. Facts: docs/growth.md §4.3 to §4.6 and §7, operations.py, market.py.
 // Rule (Devon, 13 Dec): wherever a feature will come through an upgrade, show it as locked with how it might be reached.
 import { INCOME } from "./market.js";
+import { COLORS, lineChart } from "./charts.js";
 import { $, N, P, R } from "./ui.js";
 import { q, tip } from "./decisions-help.js";
 
@@ -130,4 +131,24 @@ export function staffingPanel(v) {
     ${locked([{ name: "Research analyst", what: "A person on your payroll who produces industry reports for you, instead of buying each one.", how: "later: planned as a hire (about R600k a year) that produces one report a quarter" },
       { name: "Experience team of actuaries", what: "Specialists who analyse your own deaths and costs, faster than a generalist.", how: "later extension to the actuarial teams, not built" },
       { name: "Salary level", what: "Pay above or below the market: faster hiring and less staff turnover, at a cost.", how: "later extension, not built" }])}`;
+}
+
+// ---------- interest rates (rates.py: CIR short rate) ----------
+/** Where interest rates stand, free: today's earned rate and prime, the history, and the forecast fan once the rate outlook is bought. */
+export function ratesCard(rv) {
+  if (!rv) return "";
+  const pc = (x) => P(x, 2), n = rv.history.length;
+  const fc = rv.outlook, labels = [...rv.history.map((_, i) => `Q${i + 1}`), ...(fc ? fc.mean.map((_, i) => `+${(i + 1) / 4}y`) : [])];
+  const hist = [...rv.history, ...(fc ? Array(fc.mean.length).fill(null) : [])];
+  const chart = labels.length < 2 ? `<p class="note">The history builds up as you play quarters.</p>` : lineChart({ labels, fmt: (v) => P(v, 1), height: 170, title: "Asset yield",
+    series: [{ name: "Asset yield so far", color: COLORS.you, values: hist },
+      ...(fc ? [{ name: "Expected (model)", color: COLORS.teal, values: [...Array(n - 1).fill(null), rv.history[n - 1], ...fc.mean], dashed: true },
+        { name: "10th percentile", color: COLORS.industry, values: [...Array(n - 1).fill(null), rv.history[n - 1], ...fc.p10], dashed: true },
+        { name: "90th percentile", color: COLORS.industry, values: [...Array(n - 1).fill(null), rv.history[n - 1], ...fc.p90], dashed: true }] : [])] });
+  return `<div class="rates card inner"><div class="hd"><h3>Interest rates now</h3><span class="note">they move: assets earn this, loans cost prime</span></div>
+    <div class="mkt-grid" style="margin:.4rem 0"><div><div class="note">Your assets earn</div><div class="big">${pc(rv.asset_yield)}</div></div><div><div class="note">Prime (loans)</div><div class="big">${pc(rv.prime)}</div></div></div>
+    <p class="note">Long-run level about ${pc(rv.long_run_yield)} for assets. The rate drifts back towards it but can stay away for years (model: CIR, see the Model page).</p>
+    ${chart}
+    ${fc ? `<p class="note">The outlook above is the model's own expectation and an 80% band, from the report you bought in quarter ${rv.outlook_step + 1}. The future is still random.</p>`
+      : `<div>${locked([{ name: "Rate outlook report", what: "The model's expected path for your asset yield over the next five years, with a band showing how uncertain it is.", how: `buy it in Advanced, Research and projects (${R(rv.outlook_fee)})` }], "Forecast")}</div>`}</div>`;
 }

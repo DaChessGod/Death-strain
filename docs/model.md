@@ -115,11 +115,13 @@ Four different rates are in play. Keeping them apart is the point.
 | Rate | Value | Used for | Status |
 |---|---|---|---|
 | Pricing and reserving *i* | 4% (`BasisChoice.interest`, editable per product) | the equivalence premium and the reserve | default of the basis; the player may change it |
-| Asset yield *i*<sub>A</sub> | 8.5% a year (A-SIM-YIELD) | investment income on assets, and the profit test's earned rate | Assumption |
+| Asset yield *i*<sub>A</sub> | the short rate + 1.25% (A-RATE-ASSETSPREAD); long-run 8.5% (A-SIM-YIELD) | investment income on assets each step (the live path); the long-run value is the profit test's default earned rate and is used in valuation | Assumption |
 | Risk discount rate (RDR) | 12% (`ProfitCriterion.rdr`; = the cost of equity in `shareholders`) | NPV and the embedded value | Assumption: asset yield + 3.5% |
-| Prime | 10.75% (A-OPS-PRIME) | loan rate of decreasing term; mortgage and sub-loan rates are prime plus a spread | Assumption: repo 7.25% + 3.5%, fixed |
+| Prime | the short rate + 3.50% (A-RATE-PRIMESPREAD); 10.75% at the long-run level | mortgage and sub-loan rates (live, plus their spreads); decreasing term uses a fixed loan rate | Assumption |
 
 Investment income each step is (assets after the step's premiums, commission, expenses and reinsurance) × ((1 + *i*<sub>A</sub>)<sup>*h*</sup> − 1) (`sim.py`). Reserves are discounted at 4% but assets earn 8.5%, so the spread (about 4.5%) is a source of profit that grows with the reserves held. That is intentional: the more advanced products hold more reserves and are meant to make more money. It is a demonstration assumption, not an estimate of South African bond yields.
+
+**The short rate follows a CIR model** (`rates.py`). d*r* = κ(θ − *r*) d*t* + σ√*r* d*W*, simulated exactly with the noncentral chi-square transition, so it stays positive and reverts to θ. κ = 30% a year, θ = 7.25%, σ = 0.07 (A-RATE-KAPPA, A-RATE-THETA, A-RATE-SIGMA: assumptions, not fitted). The path is fixed by the game seed. Assets earn *r* + 1.25%, prime is *r* + 3.50%. The player's own pricing and reserving rate stays a choice, so a long run of falling rates squeezes the investment spread and can turn a price loss-making: the forecasting problem. The **rate outlook** report (research, R150 000) gives the model's own expected path and a 10th to 90th percentile band for the next five years; free information is the current rate and the history.
 
 ## Taxation
 
@@ -227,6 +229,7 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-FEEEXP` | `operations.OpsAssumptions.fee_expense_survey` | 100000 | Placeholder | Industry expense survey (rand) | price of the industry expense survey |
 | `A-OPS-FEELAPSE` | `operations.OpsAssumptions.fee_lapse_study` | 150000 | Placeholder | Industry lapse study (rand) | price of the industry lapse study |
 | `A-OPS-FEEMORT` | `operations.OpsAssumptions.fee_mortality_study` | 300000 | Placeholder | Industry mortality study (rand) | price of the industry mortality study |
+| `A-OPS-FEERATE` | `operations.OpsAssumptions.fee_rate_outlook` | 150000 | Placeholder | Interest-rate outlook report (rand): the rate model's own forecast fan | price of the interest-rate outlook report |
 | `A-OPS-FEESTAT` | `operations.OpsAssumptions.fee_industry_stats` | 150000 | Placeholder | Industry statistics (rand a year) | price of industry statistics |
 | `A-OPS-HEADOFF` | `operations.OpsAssumptions.head_office` | 1.5e+06 | Placeholder | Head office cost (rand a year); it takes head_office_desks desks | head office cost |
 | `A-OPS-HODESKS` | `operations.OpsAssumptions.head_office_desks` | 2 | Placeholder | Desks used by head office | desks used by head office |
@@ -243,7 +246,7 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-OPSCAP` | `operations.OpsAssumptions.ops_capacity` | 1500 | Placeholder | In-force policies one operations clerk looks after | policies one operations clerk looks after |
 | `A-OPS-OUTSRC` | `operations.OpsAssumptions.outsource_fee` | 400 | Placeholder | Outsourcing cost per policy above capacity (rand a year, R100 a quarter) | outsourcing cost per policy above capacity |
 | `A-OPS-PRICES` | `operations.OpsAssumptions.purchase_prices` | ((medium, 5e+06), (large, 1.2e+07), (head_office, 2.8e+07)) | Placeholder | Purchase price of each office size that can be bought | office purchase prices |
-| `A-OPS-PRIME` | `operations.OpsAssumptions.prime` | 0.1075 | Assumption | Prime rate (repo 7.25% + 3.5%), fixed in the demo | prime = repo 7.25% + 3.5%, fixed in the demo (growth.md section 5) |
+| `A-OPS-PRIME` | `operations.OpsAssumptions.prime` | 0.1075 | Assumption | Prime rate (repo 7.25% + 3.5%), fixed in the demo | prime = repo 7.25% + 3.5% at the long-run level; the game's prime moves with the CIR short rate (rates.py), this is the fixed fallback |
 | `A-OPS-PROPG` | `operations.OpsAssumptions.property_growth` | 0.05 | Placeholder | Yearly growth of the building's value | building value growth |
 | `A-OPS-RECRUIT` | `operations.OpsAssumptions.recruit_share` | 0.15 | Placeholder | Recruitment fee as a share of annual salary | recruitment fee |
 | `A-OPS-SALACT` | `operations.OpsAssumptions.salary_actuary` | 1.4e+06 | Placeholder | Actuary cost to company (rand a year) | actuary cost to company |
@@ -281,6 +284,12 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-PT-FLOOR` | `profit_test (floor argument)` | True | Convention | Negative reserves set to 0 | floor reserves at 0 in the profit test |
 | `A-PT-STRESS` | `profit_test.A_PT_STRESS` | Mortality +10%; Mortality -10%; Lapses +25%; Lapses -25%; Expenses +10%; Earned rate -1 point | Placeholder | The Level 2 stress set | the Level 2 stress set |
 | `A-PT-SURR` | `profit_test.ProfitSetup.surrender_penalty` | 0.1 | Placeholder | Surrender value = (1 - penalty) x reserve | surrender penalty (products.md section 5) |
+| `A-RATE-ASSETSPREAD` | `rates.RateAssumptions.asset_spread` | 0.0125 | Assumption | Asset yield above the short rate (8.5% at the starting rate) | assets earn the short rate + 1.25% (gives 8.5% at the long-run level) |
+| `A-RATE-KAPPA` | `rates.RateAssumptions.kappa` | 0.3 | Assumption | CIR speed of reversion to the long-run level (a year); half-life about 2.3 years | CIR reversion speed 0.30 a year (half-life 2.3 years); chosen to give multi-year rate cycles, not fitted to data |
+| `A-RATE-PRIMESPREAD` | `rates.RateAssumptions.prime_spread` | 0.035 | Assumption | Prime above the short rate (10.75% at the starting rate) | prime = short rate + 3.5% (gives 10.75% at the long-run level) |
+| `A-RATE-SIGMA` | `rates.RateAssumptions.sigma` | 0.07 | Assumption | CIR volatility: the rate moves about sigma x sqrt(r) a year (about 1.9 points at 7%) | CIR volatility 0.07: the rate moves about 1.9 points a year at 7%; not fitted to data |
+| `A-RATE-START` | `rates.RateAssumptions.start` | 0.0725 | Assumption | Short rate at the first step; also the long-run level theta (repo rate 7.25%) | short rate at game start = repo 7.25% |
+| `A-RATE-THETA` | `rates.RateAssumptions.theta` | 0.0725 | Assumption | CIR long-run level of the short rate | CIR long-run short rate 7.25% |
 | `A-SEL-BROKER` | `policies.SelectionAssumptions.broker_discount` | 0.1 | Assumption | Cut to the death rate at entry, broker channel | order of magnitude from SA85-90 light select/ultimate ratios (scripts/selection_evidence.py); the round number is assumed |
 | `A-SEL-DIRECT` | `policies.SelectionAssumptions.direct_discount` | 0.3 | Assumption | Cut to the death rate at entry, direct channel | order of magnitude from SA85-90 heavy select/ultimate ratios; the round number is assumed |
 | `A-SEL-TAU` | `policies.SelectionAssumptions.tau_years` | 2 | Assumption | Time constant of the fade, years from policy entry | fade about 2 years in SA85-90 heavy and AF92; AM92 male fades faster (0.5-0.9) |
@@ -299,7 +308,7 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-SIM-SAP` | `world.SimAssumptions.sum_insured_probs` | (0.4, 0.35, 0.2, 0.05) | Assumption | Probability of each sum insured | probabilities of those sums |
 | `A-SIM-TERMP` | `world.SimAssumptions.term_probs` | (0.3, 0.3, 0.4) | Assumption | Probability of each term | probabilities of the terms |
 | `A-SIM-TERMS` | `world.SimAssumptions.term_choices` | (10, 15, 20) | Assumption | Terms (years) of new policies | terms on offer |
-| `A-SIM-YIELD` | `world.SimAssumptions.asset_yield` | 0.085 | Assumption | Annual return on assets (not the pricing/reserving rate) | asset return 8.5% a year, above the 4% pricing rate on purpose: gives the investment spread (see the interest section) |
+| `A-SIM-YIELD` | `world.SimAssumptions.asset_yield` | 0.085 | Assumption | Long-run asset yield: used for valuation and as the default earned rate in the profit test. Assets actually earn the CIR path in rates.py, which starts and reverts here | long-run asset yield 8.5%, above the 4% pricing rate on purpose (investment spread); valuation and the profit test default use it, actual earnings follow the CIR path |
 | `A-SIM-ZERO` | `world.SimAssumptions.zeroise` | True | Convention | Floor each policy's reserve at 0 | reserves floored at 0 policy by policy (zeroisation) |
 | `A-STUB-AGE` | `policies.StubAssumptions.max_buy_age` | 60 | Placeholder | Oldest exact age at which anyone buys | test harness: stub book, oldest buyer |
 | `A-STUB-BUY` | `policies.StubAssumptions.buy_share` | 0.01 | Placeholder | Share of eligible uninsured adults who buy each step | test harness: stub book, buying rate |

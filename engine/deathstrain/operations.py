@@ -74,6 +74,7 @@ class OpsAssumptions:
     fee_mortality_study: float = assumption(300_000.0, "A-OPS-FEEMORT", "Industry mortality study (rand)")
     fee_lapse_study: float = assumption(150_000.0, "A-OPS-FEELAPSE", "Industry lapse study (rand)")
     fee_expense_survey: float = assumption(100_000.0, "A-OPS-FEEEXP", "Industry expense survey (rand)")
+    fee_rate_outlook: float = assumption(150_000.0, "A-OPS-FEERATE", "Interest-rate outlook report (rand): the rate model's own forecast fan")
 
     def office(self, size: str) -> tuple[int, float, float]:
         for name, desks, move, rent in self.offices:
@@ -96,7 +97,7 @@ class OpsAssumptions:
     def research_fee(self, report: str, lapse_survey_fee: float) -> float:
         return {"industry_stats": self.fee_industry_stats, "mortality_study": self.fee_mortality_study,
                 "lapse_study": self.fee_lapse_study, "expense_survey": self.fee_expense_survey,
-                "lapse_survey": lapse_survey_fee}[report]
+                "lapse_survey": lapse_survey_fee, "rate_outlook": self.fee_rate_outlook}[report]
 
 
 def cost_index(k: int, dt: float, oa: OpsAssumptions) -> float:
@@ -242,11 +243,12 @@ def apply_finance(ins: Insurer, d: Decisions, k: int, spy: int, oa: OpsAssumptio
     return one_offs
 
 
-def interest_this_step(ins: Insurer, dt: float, oa: OpsAssumptions) -> float:
+def interest_this_step(ins: Insurer, dt: float, oa: OpsAssumptions, prime: float | None = None) -> float:
     """Interest on the mortgage and sub loan plus the standby commitment fee (ledger line "interest")."""
     ops = ins.operations
-    sub_rate = oa.prime + ops.sub_loan_spread + (oa.covenant_surcharge if 0 < ins.cover_ratio < oa.covenant_cover else 0.0)
-    return dt * (ops.mortgage * (oa.prime + oa.mortgage_margin) + ops.sub_loan * sub_rate + ops.standby_limit * oa.standby_fee)
+    prime = oa.prime if prime is None else prime  # the live prime rate (rates.py) when the simulation passes it
+    sub_rate = prime + ops.sub_loan_spread + (oa.covenant_surcharge if 0 < ins.cover_ratio < oa.covenant_cover else 0.0)
+    return dt * (ops.mortgage * (prime + oa.mortgage_margin) + ops.sub_loan * sub_rate + ops.standby_limit * oa.standby_fee)
 
 
 def settle_finance(ins: Insurer, spy: int, dt: float, oa: OpsAssumptions) -> dict[str, float]:
