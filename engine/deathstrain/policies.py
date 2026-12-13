@@ -1,0 +1,223 @@
+from dataclasses import dataclass
+
+import numpy as np
+
+from deathstrain.state import People, assumption, rng_for
+
+# ---------------------------------------------------------------------------
+# Policies: one row per policy (not per person)
+# Claude-assisted (13 Dec 2026): written to Devon's design in the "Build policy
+# records and exposure" thread. Logged in docs/AUTHORSHIP.md.
+#
+# A person can hold several policies at once and can lapse and buy again, so the
+# Policies table (not People) is the source of truth. Time is counted in steps
+# ("quarters" when dt = 1/4). Timing rules, used by exposure.py too:
+#   - a policy starts at the START of step entry_q;
+#   - a death in step k happens mid-step: exit_q = k, exit time (k + 1/2) dt;
+#   - a lapse or expiry happens at a step boundary: exit_q = the step that
+#     starts without the policy (a lapse drawn in step k has exit_q = k + 1).
+# ---------------------------------------------------------------------------
+
+CHANNELS = {"broker": 0, "direct": 1}
+EXIT_REASONS = {"in_force": 0, "death": 1, "lapse": 2, "expiry": 3}
+
+# Column name -> dtype. The single source of truth for Policies' columns.
+POLICY_DTYPES = {
+    "person": np.int32,  # row in People
+    "insurer": np.uint8,  # insurer id (0 = the player)
+    "channel": np.uint8,  # see CHANNELS
+    "entry_q": np.int16,  # step at whose start the policy begins
+    "entry_age": np.float32,  # exact age at entry, in years
+    "sex": np.uint8,  # copied from People (0 = M, 1 = F)
+    "term_q": np.int16,  # term in steps
+    "sum_insured": np.float32,  # rand
+    "exit_q": np.int16,  # -1 while in force
+    "exit_reason": np.uint8,  # see EXIT_REASONS
+}
+
+# The only columns an export may contain. Anything added to Policies later (a hidden
+# frailty copy, a true q) stays out unless someone puts it here on purpose.
+EXPORT_COLUMNS = ("policy", *POLICY_DTYPES)
+
+
+@dataclass
+class Policies:
+    """All policies ever written, one row each. Column arrays, like People."""
+
+    person: np.ndarray
+    insurer: np.ndarray
+    channel: np.ndarray
+    entry_q: np.ndarray
+    entry_age: np.ndarray
+    sex: np.ndarray
+    term_q: np.ndarray
+    sum_insured: np.ndarray
+    exit_q: np.ndarray
+    exit_reason: np.ndarray
+
+    def __post_init__(self) -> None:
+        self.check()
+
+    def check(self) -> None:
+        n = None
+        for name, dtype in POLICY_DTYPES.items():
+            col = getattr(self, name)
+            if not isinstance(col, np.ndarray) or col.ndim != 1:
+                raise TypeError(f"Policies.{name} must be a 1-D numpy array")
+            if col.dtype != dtype:
+                raise TypeError(f"Policies.{name} must be {np.dtype(dtype)}, got {col.dtype}")
+            if n is None:
+                n = col.size
+            elif col.size != n:
+                raise ValueError(f"Policies.{name} has {col.size} rows but the others have {n}")
+
+    @classmethod
+    def empty(cls) -> "Policies":
+        return cls(**{name: np.zeros(0, dtype=dt) for name, dt in POLICY_DTYPES.items()})
+
+    def __len__(self) -> int:
+        return self.person.size
+
+    def add(self, **columns) -> None:
+        """Append new in-force policies. Give every column except exit_q and exit_reason,
+        each as an array (or a single value, which is repeated)."""
+        given = {k: np.atleast_1d(v) for k, v in columns.items()}
+        expected = set(POLICY_DTYPES) - {"exit_q", "exit_reason"}
+        if set(given) != expected:
+            raise ValueError(f"add needs exactly these columns: {sorted(expected)}")
+        n = max(v.size for v in given.values())
+        new = {k: np.broadcast_to(v, (n,)).astype(POLICY_DTYPES[k]) for k, v in given.items()}
+        new["exit_q"] = np.full(n, -1, dtype=POLICY_DTYPES["exit_q"])
+        new["exit_reason"] = np.zeros(n, dtype=POLICY_DTYPES["exit_reason"])
+        for name in POLICY_DTYPES:
+            setattr(self, name, np.concatenate([getattr(self, name), new[name]]))
+        self.check()
+
+    @property
+    def in_force(self) -> np.ndarray:
+        return self.exit_reason == EXIT_REASONS["in_force"]
+
+    def count_by_person(self, n_people: int) -> np.ndarray:
+        """In-force policies per person. Derived on demand, never stored, so it can't drift."""
+        return np.bincount(self.person[self.in_force], minlength=n_people)
+
+    def close_deaths(self, died: np.ndarray, step: int) -> int:
+        """Mark every in-force policy of a person who died in this step. Returns how many."""
+        hit = self.in_force & died[self.person]
+        self.exit_q[hit] = step
+        self.exit_reason[hit] = EXIT_REASONS["death"]
+        return int(hit.sum())
+
+    def in_force_at_start(self, n_steps: int) -> np.ndarray:
+        """Policies in force at the start of each step 0 .. n_steps-1 (the census).
+
+        A policy counts at the start of step k if it entered at or before k and has not
+        left before k; a death in step k still counts at the start of k.
+        """
+        k = np.arange(n_steps)
+        entered = np.searchsorted(np.sort(self.entry_q), k, side="right")
+        gone_early = (self.exit_reason != EXIT_REASONS["in_force"]) & (
+            self.exit_reason != EXIT_REASONS["death"]
+        )
+        left_by = np.searchsorted(np.sort(self.exit_q[gone_early]), k, side="right")
+        died = self.exit_reason == EXIT_REASONS["death"]
+        died_before = np.searchsorted(np.sort(self.exit_q[died]), k, side="left")
+        return entered - left_by - died_before
+
+
+def export_policies(policies: Policies, insurer: int) -> dict[str, np.ndarray]:
+    """One insurer's policy records as plain columns, from the allow-list only.
+
+    No file I/O. "policy" is the row number, so rows can be referred to later.
+    """
+    mine = policies.insurer == insurer
+    out = {"policy": np.flatnonzero(mine)}
+    for name in POLICY_DTYPES:
+        out[name] = getattr(policies, name)[mine].copy()
+    assert tuple(out) == EXPORT_COLUMNS
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Stub book: a placeholder until market.py and lapses.py
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StubAssumptions:
+    buy_share: float = assumption(0.01, "A-STUB-BUY", "Share of eligible uninsured adults who buy each step")
+    lapse_w: float = assumption(0.08, "A-STUB-LAPSE", "Flat annual lapse rate; step lapse = 1-(1-w)^dt")
+    term_years: int = assumption(10, "A-STUB-TERM", "Policy term in years")
+    sum_insured: float = assumption(500_000.0, "A-STUB-SA", "Sum insured per policy (rand)")
+    broker_share: float = assumption(0.5, "A-STUB-CHAN", "Share of new policies sold through brokers")
+    max_buy_age: float = assumption(60.0, "A-STUB-AGE", "Oldest exact age at which anyone buys")
+
+    def __post_init__(self) -> None:
+        for name in ("buy_share", "lapse_w", "broker_share"):
+            if not 0 <= getattr(self, name) <= 1:
+                raise ValueError(f"{name} must be between 0 and 1")
+        if self.term_years < 1 or self.sum_insured <= 0 or self.max_buy_age <= 18:
+            raise ValueError("term_years >= 1, sum_insured > 0 and max_buy_age > 18 are required")
+
+
+def stub_buy(
+    people: People, policies: Policies, step: int, dt: float, rng: np.random.Generator,
+    sa: StubAssumptions, insurer: int = 0,
+) -> int:
+    """New policies starting at the start of this step. Returns how many.
+
+    Eligible: alive, age 18 to max_buy_age, no in-force policy with anyone. Two draws
+    per slot (buy, channel), so a person's draws don't move when people are appended.
+    """
+    t = step * dt
+    age = people.age(t)
+    covered = policies.count_by_person(len(people)) > 0
+    eligible = people.alive & ~covered & (age >= 18) & (age <= sa.max_buy_age)
+    u_buy, u_chan = rng.random(len(people)), rng.random(len(people))
+    who = np.flatnonzero(eligible & (u_buy < sa.buy_share))
+    if who.size:
+        policies.add(
+            person=who, insurer=insurer,
+            channel=np.where(u_chan[who] < sa.broker_share, CHANNELS["broker"], CHANNELS["direct"]),
+            entry_q=step, entry_age=age[who], sex=people.sex[who],
+            term_q=round(sa.term_years / dt), sum_insured=sa.sum_insured,
+        )
+    return int(who.size)
+
+
+def stub_lapse_and_expire(policies: Policies, step: int, dt: float, rng: np.random.Generator,
+                          sa: StubAssumptions) -> tuple[int, int]:
+    """End-of-step exits for policies still in force after this step's deaths.
+
+    Expiry first (entry + term reached), then a flat lapse 1-(1-w)^dt on the rest.
+    Exits are dated step + 1. One draw per policy slot. Returns (lapses, expiries).
+    """
+    u = rng.random(len(policies))
+    live = policies.in_force
+    expiring = live & (policies.entry_q + policies.term_q == step + 1)
+    lapsing = live & ~expiring & (u < 1 - (1 - sa.lapse_w) ** dt)
+    for mask, reason in ((expiring, "expiry"), (lapsing, "lapse")):
+        policies.exit_q[mask] = step + 1
+        policies.exit_reason[mask] = EXIT_REASONS[reason]
+    return int(lapsing.sum()), int(expiring.sum())
+
+
+def run_stub_book(
+    people: People, model, n_steps: int, seed: int, sa: StubAssumptions | None = None,
+    dt: float = 0.25, insurer: int = 0,
+) -> tuple[Policies, np.ndarray]:
+    """Run n_steps with the whole population dying (model.draw_deaths) and one stub insurer
+    selling. No new entrants. Marks people.alive in place, like draw_deaths.
+
+    Returns the Policies table and died_step (step of death per person, -1 if alive).
+    """
+    sa = StubAssumptions() if sa is None else sa
+    policies = Policies.empty()
+    died_step = np.full(len(people), -1, dtype=np.int16)
+    for k in range(n_steps):
+        stub_buy(people, policies, k, dt, rng_for(seed, k, "demand"), sa, insurer)
+        died, _ = model.draw_deaths(people, k * dt, dt, rng_for(seed, k, "deaths"))
+        died_step[died] = k
+        policies.close_deaths(died, k)
+        stub_lapse_and_expire(policies, k, dt, rng_for(seed, k, "lapses"), sa)
+    return policies, died_step

@@ -124,7 +124,6 @@ PEOPLE_DTYPES = {
     "frailty": np.float32,  # hidden: Z_i, fixed for life
     "propensity": np.float32,  # hidden: eta_i, appetite for insurance, fixed for life
     "alive": np.bool_,  # dead people stay in the arrays
-    "policy_id": np.int32,  # -1 = no cover, else a row in the Policies table
 }
 
 # Never exported or shown to the player
@@ -159,7 +158,6 @@ EMPTY_VALUES = {
     "frailty": 1.0,
     "propensity": 0.0,
     "alive": False,
-    "policy_id": -1,
 }
 
 
@@ -181,7 +179,6 @@ class People:
     frailty: np.ndarray
     propensity: np.ndarray
     alive: np.ndarray
-    policy_id: np.ndarray
 
     def __post_init__(self) -> None:
         self.check()
@@ -204,7 +201,7 @@ class People:
 
     @classmethod
     def empty(cls, n: int) -> "People":
-        """n blank slots: not alive, no cover, frailty 1, propensity 0, birth_time NaN.
+        """n blank slots: not alive, frailty 1, propensity 0, birth_time NaN.
 
         Coded columns (sex aside) use 0 for "not set yet"; population.py fills them.
         """
@@ -264,7 +261,6 @@ class People:
             "propensity must be finite": ~np.isfinite(self.propensity),
             "birth_time must be finite": ~np.isfinite(self.birth_time),
             "age must be at least 18": age < 18,
-            "policy_id must be -1 or more": self.policy_id < -1,
         }
         problems = []
         for rule, bad in broken.items():
@@ -321,7 +317,6 @@ class Person:
     frailty: float
     propensity: float
     alive: bool
-    policy_id: int
 
     def age(self, t: float) -> float:
         """Exact age at time t (years since game start)."""
