@@ -33,6 +33,7 @@ from deathstrain.operations import OpsAssumptions
 from deathstrain.policies import SelectionAssumptions, StubAssumptions
 from deathstrain.population import PopulationAssumptions
 from deathstrain.reinsurers import ReinsAssumptions
+from deathstrain.studies import StudyAssumptions
 from deathstrain.progression import ProgressionAssumptions
 from deathstrain.world import SimAssumptions
 
@@ -119,6 +120,12 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-FEEEXP": ("Placeholder", "price of the industry expense survey"),
     "A-OPS-FEELAPSE": ("Placeholder", "price of the industry lapse study"),
     "A-OPS-FEEMORT": ("Placeholder", "price of the industry mortality study"),
+    "A-OPS-FEEMREINS": ("Rule", "reinsurers give their cedants pooled data, so it is free with a treaty"),
+    "A-OPS-FEEMRIVAL": ("Placeholder", "price of a rival's anonymised block through a consultant"),
+    "A-STUDY-LAG": ("Assumption", "industry studies are published with a lag of about two years"),
+    "A-STUDY-RELHI": ("Placeholder", "relevance grade threshold"),
+    "A-STUDY-RELLO": ("Placeholder", "relevance grade threshold"),
+    "A-STUDY-MINE": ("Convention", "smallest expected deaths in a cell before its A/E is shown"),
     "A-OPS-FEESTAT": ("Placeholder", "price of industry statistics"),
     "A-OPS-HEADOFF": ("Placeholder", "head office cost"),
     "A-OPS-HODESKS": ("Placeholder", "desks used by head office"),
@@ -252,6 +259,7 @@ _CLASSES = (
     ("policies", "StubAssumptions", StubAssumptions),
     ("operations", "OpsAssumptions", OpsAssumptions),
     ("reinsurers", "ReinsAssumptions", ReinsAssumptions),
+    ("studies", "StudyAssumptions", StudyAssumptions),
     ("progression", "ProgressionAssumptions", ProgressionAssumptions),
     ("population", "PopulationAssumptions", PopulationAssumptions),
 )
@@ -369,6 +377,8 @@ so *M* = 1 gives the base table back, and a multiplier acts on the force of mort
 **What is *not* in the true mortality.** There is no improvement over calendar time: the base table is static for the whole game. A mortality improvement of {_PCT(0.01)} a year (A-CHK-IMPR) appears only in the A/E check below.
 
 **Check against SA85-90.** `scripts/broker_ae_check.py` runs a broker-style book (income bands 4-5, HIV-negative, full engine mortality) and compares actual with expected deaths on the SA85-90 select tables. With SA85-90 improved by 1% a year from 1987.5 (A-CHK-IMPR, an assumption: no sourced South African rate was found) the recorded result (13 Dec 2026, `docs/AUTHORSHIP.md`) is A/E 1.16 for men, 0.84 for women and 1.01 overall against light; male A/E would be 1 at about 0.7% a year. Base mortality was kept and SA85-90 is treated as a rough guide, not a target. Re-run the script to refresh these numbers.
+
+**Studying your own mortality (`studies.py`).** An *own mortality investigation* is a valuation-team project (one actuary-quarter). From the policies that really exist it works out actual and expected deaths on your pricing basis, with a 95% range (Wilson-Hilferty, deaths treated as Poisson), by entry-age band, sex, channel, underwriting level and policy year. The credibility is Z = min(1, √(expected deaths ÷ {_v('A-EXP-FULL')})) and the suggested multiplier is *m* × [Z × own A/E + (1 − Z) × complement], where the complement is the pooled external data (A/E 1 if none is bought). **External data** you can buy: the *industry pooled study* (every other insurer's policies, {_v('A-STUDY-LAG')} years old), the *reinsurer's pool* (the other insurers ceding to your reinsurer; free with a treaty) and a *rival block* through a consultant. These are real policies from other books, so their mix of underwriting levels and ages differs from yours and their A/E is a biased guide to yours. The card shows how alike the mixes are (relevance: 1 minus a quarter of the summed distance between the two mixes; High from {_v('A-STUDY-RELHI')}, Low under {_v('A-STUDY-RELLO')}; A-STUDY-RELHI, A-STUDY-RELLO) and widens the pooled range by 1 ÷ relevance, and each source is weighted by its expected deaths × relevance. A cell with under {_v('A-STUDY-MINE')} expected deaths is shown as too thin (A-STUDY-MINE).
 """
 
 

@@ -45,9 +45,9 @@ ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "a
 TEAMS = ("valuation", "pricing", "product")
 STUDY_TEAMS = TEAMS + ("underwriter", "operations")  # whose graduates or trainees can be supported through study or training
 STUDY_LEVELS = ("off", "standard", "full")
-PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade")
+PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study")
 RESEARCH_REPORTS = (
-    "industry_stats", "mortality_study", "lapse_study", "expense_survey", "rate_outlook",
+    "industry_stats", "mortality_study", "mortality_data_reinsurer", "mortality_data_rival", "lapse_study", "expense_survey", "rate_outlook",
     "lapse_survey",  # why people lapse (price rise, competitor, hardship); feeds lapse-supported pricing
 )
 # Reinsurance (Devon, 13 Dec): proportional, excess of loss, and aggregate versions.
@@ -419,7 +419,7 @@ class Insurer:
         self.exp_last.check()
         self.exp_cum.check()
         self.operations.check()
-        _need(set(self.research_findings) <= set(RESEARCH_REPORTS), "unknown research finding")
+        _need(set(self.research_findings) <= set(RESEARCH_REPORTS) | {"own_mortality_study"}, "unknown research finding")
         self.shareholding.check()
 
 

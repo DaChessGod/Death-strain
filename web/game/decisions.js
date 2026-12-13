@@ -86,7 +86,7 @@ export async function loadDecisions(pyWorker, force = false) {
           <label data-tip="${tip(costTip("f"))}"><span>Claim expense ${q(costTip("f"))}</span> ${U(`<input id="p-f" type="number" value="${a.claim_expense}">`, "R per claim")}</label>
           <label data-tip="${tip(costTip("c0"))}"><span>Initial commission ${q(costTip("c0"))}</span> ${U(`<input id="p-c0" type="number" step="0.01" value="${a.commission_initial}">`, "× premium")}</label>
           <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label></div>${aidButton("costs", "📊 What do costs and commission really look like?")}</details>
-        <details class="grp" id="grp-basis"><summary>Pricing basis <span class="note">mortality table, multiplier, interest</span></summary><div class="grid">
+        <details class="grp" id="grp-basis"><summary>Pricing basis <span class="note">mortality table, multiplier, interest</span></summary><div id="tr-pins-pricing"></div><div class="grid">
           <label><span>Pricing table ${q(tableHelp(pb.table))}</span> <select id="b-table">${opt(v.bases, pb.table)}</select></label>
           <label data-tip="${tip(MULT_HELP)}"><span><button type="button" class="ghost linkbtn" data-aid="mult" aria-expanded="false">Multiplier m (scales mortality rates) ▾</button></span> ${U(`<input id="b-m" type="number" step="0.01" value="${pb.multiplier}">`, "× table")}</label>
           <label data-tip="${tip(INTEREST_HELP)}"><span>Interest i ${q(INTEREST_HELP)} <button type="button" class="ghost linkbtn" data-aid="interest" aria-expanded="false">📈 rates and model ▾</button></span> ${U(`<input id="b-i" type="number" step="0.005" value="${pb.interest}">`, "a year")}</label></div><div class="aid card inner" id="aid-mult" hidden></div><div class="aid card inner" id="aid-interest" hidden></div><div class="note tbl-info" id="b-table-info"></div>${aidButton("basis", "📊 Compare tables and see my own experience")}</details>
@@ -122,7 +122,7 @@ export async function loadDecisions(pyWorker, force = false) {
     <button class="ghost" data-act="reset">Reset to current</button>
     <button data-act="run" id="run-btn">Run quarter →</button></div>`;
   const f = $("decisions-form");
-  setTreatyApi(py, view.step); wireTreatyFindings(f, () => { syncHelp(); touched(); });
+  setTreatyApi(py, view.step, view.findings); wireTreatyFindings(f, () => { syncHelp(); touched(); });
   f.oninput = f.onchange = (e) => { syncScale(e); if (e.target.id === "p-scale" || e.target.id === "p-scale-r") rescaleLive(num("p-scale")); if (e.target.id === "preset") { if (e.target.value) { applyPreset(e.target.value); $("preset-info").innerHTML = presetCard(e.target.value); e.target.value = ""; } } syncHelp(); touched(); };
   f.onclick = (e) => {
     if (e.target.closest("[data-act=reset]")) { loadDecisions(py, true); return; }
@@ -344,7 +344,8 @@ export function collectDecisions() {
   if (num("l-standby") !== v.loans.standby_limit) d.standby_limit = num("l-standby");
   if (num("s-div") > 0) d.dividend = num("s-div");
   if (num("s-issue") > 0) d.issue_shares = num("s-issue");
-  if ($("pr-model").checked) d.projects = ["model_upgrade"];
+  const projects = [...(($("pr-model").checked) ? ["model_upgrade"] : []), ...(($("pr-mort").checked) ? ["own_mortality_study"] : [])];
+  if (projects.length) d.projects = projects;
   const research = [...document.querySelectorAll(".research:checked")].map((x) => x.value);
   if (research.length) d.buy_research = research;
   if ($("t-kind").value) d.reinsure = treatyDecision();

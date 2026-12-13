@@ -265,6 +265,9 @@ def setup_view() -> str:
         "broker_agreement_step": ops.broker_agreement_step,
         "research_bought": ops.research_bought, "project_queue": ops.project_queue,
         "treaties": ins.treaties,
+        "findings": [v["card"] for v in ins.research_findings.values() if isinstance(v, dict) and "card" in v],
+        "finding_steps": {v["card"]["key"]: v["card"]["as_at"] for v in ins.research_findings.values() if isinstance(v, dict) and "card" in v},
+        "has_treaty": any(t.reinsurer and t.active_at(st.step) for t in ins.treaties),
         "reins": {"retention_limit": retention_limit(ins), "scr_floor": w.sim.scr_floor, "scr": ins.scr,
                   "panel": [{"name": n, "about": reinsurers.DESCRIPTIONS[n], "pd": pd} for n, _, _, pd in reinsurers.RA.panel],
                   "financing": {"advance": reinsurers.RA.fin_advance, "term": reinsurers.RA.fin_term, "spread": reinsurers.RA.fin_spread},
@@ -280,7 +283,8 @@ def setup_view() -> str:
         # facts the Decisions tabs explain (marketing reach, channels, underwriting, staff capacity), straight from the assumptions
         "adv_info": {
             "fees": {"industry_stats": oa.fee_industry_stats, "mortality_study": oa.fee_mortality_study, "lapse_study": oa.fee_lapse_study,
-                     "expense_survey": oa.fee_expense_survey, "rate_outlook": oa.fee_rate_outlook, "lapse_survey": w.lapse.survey_fee},
+                     "expense_survey": oa.fee_expense_survey, "rate_outlook": oa.fee_rate_outlook,
+                     "mortality_data_reinsurer": oa.fee_mortality_reinsurer, "mortality_data_rival": oa.fee_mortality_rival, "lapse_survey": w.lapse.survey_fee},
             "offices": [{"size": o[0], "leaders": o[1], "juniors_per_leader": o[2], "juniors": o[1] * o[2], "desks": oa.office(o[0])[0], "move": o[3],
                         "rent_desk_month": o[4], "price": dict(oa.purchase_prices).get(o[0])} for o in oa.offices],
             "team_now": {t: {"leaders": ops.staff[f"actuary_{t}" if t in TEAMS else t] + ops.hires_arriving[f"actuary_{t}" if t in TEAMS else t],
