@@ -263,7 +263,7 @@ def staffing_view(st, ins) -> dict:
     from deathstrain.operations import cost_index, team_capacity
     from deathstrain.game_state import TEAMS
     oa, ops = st.world.ops, ins.operations
-    idx = cost_index(st.step, st.config.dt, oa)
+    idx = _rates.price_index(st)
     ratios = (0.8, 0.9, 1.0, 1.1, 1.2, 1.4)
     return {"founders": ops.founders, "pay": ops.pay, "study": ops.study, "events": ops.staff_events,
             "market_pay": {r: oa.salary(r) * idx for r in ROLES},
@@ -309,7 +309,8 @@ def rate_view() -> str:
     return _dumps({
         "step": k, "dt": st.config.dt, "short_rate": _rates.short_rate(st), "asset_yield": _rates.asset_yield(st), "prime": _rates.prime(st),
         "long_run_yield": ra.theta + ra.asset_spread, "asset_spread": ra.asset_spread, "kappa": ra.kappa, "sigma": ra.sigma,
-        "history": _rates.history(st), "outlook": fc, "outlook_step": bought, "outlook_fee": st.world.ops.fee_rate_outlook,
+        "history": _rates.history(st), "inflation": _rates.inflation(st), "inflation_history": _rates.inflation_history(st),
+        "price_index": _rates.price_index(st), "inflation_long_run": ra.infl_a + ra.infl_b * ra.theta, "outlook": fc, "outlook_step": bought, "outlook_fee": st.world.ops.fee_rate_outlook,
     })
 
 

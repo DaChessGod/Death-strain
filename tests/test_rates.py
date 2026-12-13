@@ -41,3 +41,13 @@ def test_rate_parameters_are_validated():
         RateAssumptions(kappa=0)
     with pytest.raises(ValueError):
         RateAssumptions(sigma=-1)
+
+
+def test_inflation_path_is_seeded_centred_near_five_percent_and_the_price_level_starts_at_one():
+    a = rates.inflation_path(5, 400, 0.25, RA)
+    assert np.array_equal(a, rates.inflation_path(5, 400, 0.25, RA))
+    assert not np.array_equal(a, rates.inflation_path(6, 400, 0.25, RA))
+    assert 0.03 < a.mean() < 0.07 and a.std() > 0.005
+    idx = rates.price_index_path(5, 400, 0.25, RA)
+    assert idx[0] == 1.0 and idx.size == a.size
+    assert np.allclose(idx[1] / idx[0], np.exp(a[0] * 0.25))

@@ -216,7 +216,7 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
             basis_tables(w, basis, dt)  # fails early on an unknown table
     snapshot = (copy.deepcopy(ins.operations), ins.assets)
     try:  # staff, offices, loans: a refused lever changes none of them
-        one_offs = apply_levers(ins, d, k, dt, w.ops) + apply_finance(ins, d, k, state.config.steps_per_year, w.ops)
+        one_offs = apply_levers(ins, d, k, dt, w.ops, rates.price_index(state, k)) + apply_finance(ins, d, k, state.config.steps_per_year, w.ops)
     except ValueError:
         ins.operations, ins.assets = snapshot
         raise
@@ -363,7 +363,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         comm_ren = commission - comm_init
         research = sum(oa.research_fee(r, w.lapse.survey_fee) for r, bought in ops.research_bought.items() if bought == k)
         scale = scale_factor(n_mine, oa)
-        led = step_ledger(ins, k, dt, oa, medical=nb["medical"], in_force=n_mine, scale=scale, commission_initial=comm_init,
+        led = step_ledger(ins, k, dt, oa, index=rates.price_index(state, k), medical=nb["medical"] * rates.price_index(state, k), in_force=n_mine, scale=scale, commission_initial=comm_init,
                           commission_renewal=comm_ren, research=research, one_offs=one_offs[ins.id],
                           interest=interest_this_step(ins, dt, oa, rates.prime(state, k)))
         expenses = (led["salaries_underwriter"] + led["salaries_operations"] + led["medical_evidence"] + led["outsourcing"]

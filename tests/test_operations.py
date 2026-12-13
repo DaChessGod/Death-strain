@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from deathstrain.game_state import BasisChoice, Decisions, ProductDecision
+from deathstrain import rates
 from deathstrain.operations import (
     OpsAssumptions, allocate, cost_index, headcount, marketing_factor, scale_factor, underwrite, unit_costs,
     visible_multiplier,
@@ -57,7 +58,7 @@ def test_a_hire_costs_a_fee_now_and_a_salary_from_next_step():
     assert r0.ledger["salaries_underwriter"] == pytest.approx(550_000 * 0.25)
     r1 = go(s)
     assert s.insurers["You"].operations.staff["underwriter"] == 2
-    assert r1.ledger["salaries_underwriter"] == pytest.approx(2 * 550_000 * 0.25 * cost_index(1, 0.25, OA))
+    assert r1.ledger["salaries_underwriter"] == pytest.approx(2 * 550_000 * 0.25 * rates.price_index(s, 1))
 
 
 def test_letting_go_is_immediate_and_costs_a_month():
@@ -66,7 +67,7 @@ def test_letting_go_is_immediate_and_costs_a_month():
     go(s)
     r = go(s, Decisions(fire={"operations": 1}))
     assert s.insurers["You"].operations.staff["operations"] == 1
-    assert r.ledger["one_offs"] == pytest.approx(320_000 / 12 * cost_index(2, 0.25, OA))
+    assert r.ledger["one_offs"] == pytest.approx(320_000 / 12 * rates.price_index(s, 2))
 
 
 def test_you_cannot_let_go_the_last_valuation_actuary_or_hire_without_desks():
@@ -85,18 +86,18 @@ def test_an_office_move_takes_a_quarter_and_lifts_the_desk_cap():
     assert r.ledger["one_offs"] == pytest.approx(600_000) and ops.office_size == "small" and ops.office_move_to == "medium"
     assert r.ledger["rent"] == pytest.approx(6 * 3_000 * 12 * 0.25)
     r1 = go(s)
-    assert ops.office_size == "medium" and r1.ledger["rent"] == pytest.approx(15 * 2_800 * 12 * 0.25 * cost_index(1, 0.25, OA))
+    assert ops.office_size == "medium" and r1.ledger["rent"] == pytest.approx(15 * 2_800 * 12 * 0.25 * rates.price_index(s, 1))
     go(s, Decisions(hire={"underwriter": 3}))  # now fits
 
 
-def test_wages_rent_and_head_office_escalate_a_little():
+def test_wages_rent_and_head_office_follow_the_simulated_price_level():
     s = game()
     r0 = go(s)
     for _ in range(3):
         go(s)
     r4 = go(s)
-    assert r4.ledger["head_office"] / r0.ledger["head_office"] == pytest.approx(1.045)
-    assert r4.ledger["salaries_actuary"] / r0.ledger["salaries_actuary"] == pytest.approx(1.045)
+    assert r4.ledger["head_office"] / r0.ledger["head_office"] == pytest.approx(rates.price_index(s, 4))
+    assert r4.ledger["salaries_actuary"] / r0.ledger["salaries_actuary"] == pytest.approx(rates.price_index(s, 4))
 
 
 def test_scale_economy_lifts_capacity_per_head_up_to_30_percent():
