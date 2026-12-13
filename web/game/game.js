@@ -3,7 +3,7 @@ import { PyWorker } from "../lib/py-worker.js";
 import { showHistory } from "./postmortem.js";
 import { openProfit, runProfit, staleProfit } from "./profit.js";
 import { replayMarketTour, showMarket } from "./market.js";
-import { resetTours, stopTour } from "./tour.js";
+import { stopTour } from "./tour.js";
 import { initTips } from "./tip.js";
 import { showModel } from "./model.js";
 import { closeMaths, showReport } from "./report.js";
@@ -186,7 +186,7 @@ async function main() {
     if (g.dataset.guide === "goto") show("decisions");
     if (g.dataset.guide === "tour") replayMarketTour();
   });
-  $("help").onclick = () => { setGuide(false); resetTours(); if (summary) show(summary.played_steps === 0 ? "market" : "play"); toast("Guide switched back on. It covers your first year."); };
+  $("help").onclick = () => { setGuide(false); if (summary) show(summary.played_steps === 0 ? "market" : "play"); toast("Guide switched back on. It covers your first year."); };
   // every [data-explain] element opens its explainer in the drawer; [data-goto-screen] links jump to a screen
   setExplainLoader(async () => {
     if (!summary) return {};
