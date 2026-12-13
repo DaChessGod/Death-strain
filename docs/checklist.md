@@ -110,22 +110,22 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 ## Week 3 · Fri 2 – Thu 8 Jan · *One insurer, 20 years*
 
 **`tables.py` part 2** (moved from week 1; needed before pricing)
-- [ ] D · Select version: 2D array (entry age × duration) for $q_{[x]}, q_{[x]+1}, \dots$ then ultimate
-- [ ] D · $A^1_{x:\overline{n}|}$ and $\ddot a_{x:\overline{n}|}$ for all entry ages at once
-- [ ] D · $^2A^1_{x:\overline{n}|}$ (same function at rate $(1+i)^2-1$), for the variance of the loss
-- [ ] D · Net premium $P = S A^1 / \ddot a$
-- [ ] D · Basis multiplier: $q^b = \min(1, m\, q^{\text{tab}})$
-- [ ] D · A basis can come from any (age, $q_x$) array, so an uploaded table plugs in exactly like SA85-90
-- [ ] D · Upload validation: $0 \le q_x \le 1$, the game's age range covered, warning if far from the data; tests for each rejection; if an uploaded table is open, close it with `close_table`, chart the join, and warn if $q_x$ falls after it
-- [ ] D · $\ddot a^{(4)}_{x:\overline{n}|}$ and the quarterly-premium net premium
-- [ ] D · Tests: AM92 at 4% matches *Formulae and Tables* ($\ddot a_{[x]}$, $A_{[x]}$ at a few ages); edge cases ($n = 1$, $m = 0$); $\ddot a^{(4)} \approx \ddot a - \tfrac{3}{8}(1 - v^n\,{}_np_x)$
+- [x] D · Select version: 2D array (entry age × duration) for $q_{[x]}, q_{[x]+1}, \dots$ then ultimate
+- [x] D · $A^1_{x:\overline{n}|}$ and $\ddot a_{x:\overline{n}|}$ for all entry ages at once
+- [x] D · $^2A^1_{x:\overline{n}|}$ (same function at rate $(1+i)^2-1$), for the variance of the loss
+- [x] D · Net premium $P = S A^1 / \ddot a$
+- [x] D · Basis multiplier: $q^b = \min(1, m\, q^{\text{tab}})$
+- [x] D · A basis can come from any (age, $q_x$) array, so an uploaded table plugs in exactly like SA85-90
+- [x] D · Upload validation: $0 \le q_x \le 1$, the game's age range covered, warning if far from the data; tests for each rejection; if an uploaded table is open, close it with `close_table`, chart the join, and warn if $q_x$ falls after it
+- [x] D · $\ddot a^{(4)}_{x:\overline{n}|}$ and the quarterly-premium net premium
+- [ ] D · Tests (built, F&T A and ä at 4 select ages + ultimate typed by Devon 13 Dec): AM92 at 4% matches *Formulae and Tables* ($\ddot a_{[x]}$, $A_{[x]}$ at a few ages); edge cases ($n = 1$, $m = 0$); $\ddot a^{(4)} \approx \ddot a - \tfrac{3}{8}(1 - v^n\,{}_np_x)$
 - [ ] D · Plot AM92 vs SA85-90 light/heavy vs UN SA on one log chart
 - [ ] D+C · Review of `tables.py`; merge to main
 
 **Ratio borrowing** (`spec.md` §4.2.1, general $p_x$ case since SA85-90 is unisex)
 - [ ] D · Decide $p_x$ (female share in 1985–90 SA data) and log it as an assumption
-- [ ] D · Female and male SA85-90 light/heavy from the AF92/AM92 ratio
-- [ ] D · Test: weighted average reproduces SA85-90 at every age
+- [x] D · Female and male SA85-90 light/heavy from the AF92/AM92 ratio (`ratio_borrow_table`; p_x = 0.25 default, A-TAB-PFEM, awaiting Devon)
+- [x] D · Test: weighted average reproduces SA85-90 at every age
 
 **`state.py` part 2**
 - [ ] D · `Insurer`, `Decisions`, `Report`, `DebugReport`, `State` dataclasses
