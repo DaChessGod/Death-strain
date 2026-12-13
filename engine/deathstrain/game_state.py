@@ -498,7 +498,7 @@ class Report:
     status: str = "active"
     notable_claims: list[NotableClaim] = field(default_factory=list)
     market_share: float = 0.0
-    rival_premiums: dict[str, dict[str, float]] = field(default_factory=dict)
+    rival_premiums: dict[str, dict[str, np.ndarray]] = field(default_factory=dict)  # rival -> product code -> published price list
     year_end: YearEnd | None = None
 
 
@@ -549,6 +549,7 @@ class State:
     mortality_shock: float = 1.0
     event_log: list[str] = field(default_factory=list)
     world: "World | None" = None  # models and inputs fixed at the start (world.py), set by new_game
+    start_step: int = 0  # step at which the player's game begins (after any bot warm-up)
 
     @property
     def year(self) -> int:

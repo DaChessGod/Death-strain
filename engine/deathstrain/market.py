@@ -179,3 +179,16 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
         out[ins.id]["channel"], out[ins.id]["age"] = chan, a[idx]
     pol.add(entry_q=k, **{c: np.concatenate(v) for c, v in cols.items()})
     return out
+
+
+def market_premium(rival_premiums: dict, product: str = "level_term") -> dict | None:
+    """Spec §4.3.1 market premium: mean and median of the rivals' published rates per R1,000 for each
+    [sex, age 18..65, term], from a Report's `rival_premiums`. A rival that doesn't sell the product, or has
+    no rate for a cell, is left out of that cell. Returns None ("no market yet") when no rival sells it.
+    The Report already leaves out the reader and ruined insurers."""
+    lists = [lists[product] for lists in rival_premiums.values() if product in lists]
+    if not lists:
+        return None
+    stack = np.stack(lists)
+    with np.errstate(all="ignore"):
+        return {"mean": np.nanmean(stack, axis=0), "median": np.nanmedian(stack, axis=0), "n_rivals": len(lists)}

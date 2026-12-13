@@ -239,13 +239,13 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [x] D · Tests: lapse counts ≈ rates across seeds
 
 **`bots.py`**
-- [ ] D · Naive bot ($m = 1$, SA85-90 light, 10% margin)
-- [ ] D · Credibility bot (limited-fluctuation update)
-- [ ] D · Test: bots read only their own `Report`
-- [ ] D · Market premium (spec §4.3.1): mean and median of rivals' published rates by sex, entry age and term, from the last `Report`; tests: equals a hand average for 3 rivals, excludes the player and ruined insurers, "no market yet" when there are none
-- [ ] D · Configurable number of rivals, **default 10** (Devon, 11 Dec): config lists each insurer, its strategy and its product mix; every one uses the same `Insurer` state and `step`
-- [ ] D · Ten distinct rivals from a few strategies with different parameters (margin, channel mix, target segment, product mix), so the market has gaps to find
-- [ ] D · Test: a game with 10 bots runs, and a bot's decisions are identical whether it's the only rival or one of ten (given the same reports)
+- [x] D · Naive bot ($m = 1$, SA85-90 light, 10% margin)
+- [x] D · Credibility bot (limited-fluctuation update)
+- [x] D · Test: bots read only their own `Report`
+- [x] D · Market premium (spec §4.3.1): mean and median of rivals' published rates by sex, entry age and term, from the last `Report`; tests: equals a hand average for 3 rivals, excludes the player and ruined insurers, "no market yet" when there are none
+- [x] D · Configurable number of rivals, **default 10** (Devon, 11 Dec): config lists each insurer, its strategy and its product mix; every one uses the same `Insurer` state and `step`
+- [x] D · Ten distinct rivals from a few strategies with different parameters (margin, channel mix, target segment, product mix), so the market has gaps to find
+- [x] D · Test: a game with 10 bots runs, and a bot's decisions are identical whether it's the only rival or one of ten (given the same reports)
 - [ ] D · Check: with 11 insurers sharing $N$, is the player's book big enough for A/E to mean anything within 20 years? If not, raise insurance take-up or $N$ (log the choice)
 - [ ] C · Re-run the Pyodide benchmark with 11 insurers × 3 products (expect a small cost: logit choice is only over shoppers, and valuation is vectorised over all policies whoever holds them)
 

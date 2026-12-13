@@ -71,6 +71,29 @@ def starter_price_list(world: World, basis: BasisChoice, pa: PricingAssumptions,
         pa.claim_expense, pa.commission_initial, pa.commission_renewal, pa.margin)
 
 
+def _new_insurer(world: World, dt: float, ident: int, name: str, kind: str, default_basis: str | None = None) -> Insurer:
+    """A from-scratch insurer: starting capital, one live product with the starter price list."""
+    table = default_basis or ("SA85-90 light" if "SA85-90 light" in world.bases else next(iter(world.bases)))
+    basis = BasisChoice(table)
+    s = world.sim
+    pa = PricingAssumptions(initial_expense=s.initial_expense, renewal_expense=s.renewal_expense,
+                            claim_expense=s.claim_expense, commission_initial=0.5, commission_renewal=0.05,
+                            margin=s.starter_margin)
+    line = ProductLine("level_term", marketing_share=1.0, assumptions=pa)
+    line.price_list = starter_price_list(world, basis, pa, dt)
+    return Insurer(ident, name, kind, pricing_basis=basis, reserving_basis=basis,
+                   products={"level_term": line}, assets=s.start_capital)
+
+
+def add_insurer(state: State, name: str, kind: str = "naive_bot") -> Insurer:
+    """Open a new from-scratch insurer in a running game (start-up rivals and the player after a warm-up)."""
+    if name in state.insurers:
+        raise ValueError(f"duplicate insurer name {name!r}")
+    ins = _new_insurer(state.world, state.config.dt, 1 + max((i.id for i in state.insurers.values()), default=-1), name, kind)
+    state.insurers[name] = ins
+    return ins
+
+
 def new_game(config: GameConfig, seed: int, inputs: WorldInputs, names: tuple[str, ...] = ("You",),
              default_basis: str | None = None) -> State:
     """Step 0: draw the population, calibrate mortality, create insurers from scratch.
@@ -82,22 +105,11 @@ def new_game(config: GameConfig, seed: int, inputs: WorldInputs, names: tuple[st
     model = build_mortality_model(people, inputs.wpp_tables, inputs.e0_targets)
     world = World(model, inputs.population, inputs.progression_rates, inputs.progression, dict(inputs.bases),
                   inputs.selection, inputs.stub, inputs.sim, market=inputs.market, lapse=inputs.lapse)
-    table = default_basis or ("SA85-90 light" if "SA85-90 light" in world.bases else next(iter(world.bases)))
-    basis = BasisChoice(table)
-    pa = PricingAssumptions(
-        initial_expense=inputs.sim.initial_expense, renewal_expense=inputs.sim.renewal_expense,
-        claim_expense=inputs.sim.claim_expense, commission_initial=0.5, commission_renewal=0.05,
-        margin=inputs.sim.starter_margin)
-    price_list = np.full((2, PRICE_AGES.size, len(PRICE_TERMS)), np.nan)
     insurers = {}
     for i, name in enumerate(names):
         if name in insurers:
             raise ValueError(f"duplicate insurer name {name!r}")
-        line = ProductLine("level_term", marketing_share=1.0, assumptions=pa)
-        line.price_list = starter_price_list(world, basis, pa, config.dt)
-        insurers[name] = Insurer(i, name, "human" if i == 0 else "naive_bot", pricing_basis=basis,
-                                 reserving_basis=basis, products={"level_term": line},
-                                 assets=inputs.sim.start_capital)
+        insurers[name] = _new_insurer(world, config.dt, i, name, "human" if i == 0 else "naive_bot", default_basis)
     dot_rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(0, 99)))
     dots = np.sort(dot_rng.choice(len(people), size=len(people) // DOT_RATIO, replace=False)).astype(np.int32)
     state = State(config, seed, people, Policies.empty(), insurers, 0, [], dots, False, world=world)
@@ -355,6 +367,12 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         ins.status = status_for(ins.assets, ins.reserves, ins.free_assets, ins.status)
         rep.assets, rep.scr, rep.reserves_end = ins.assets, ins.scr, ins.reserves
         rep.free_assets_end, rep.cover_ratio, rep.status = ins.free_assets, ins.cover_ratio, ins.status
+
+    # published price lists: what every rival can see (observable, nothing hidden)
+    published = {i.name: {c: ln.price_list.copy() for c, ln in i.products.items() if ln.status == "live"}
+                 for i in insurers if i.status != "ruined"}
+    for name, rep in reports.items():
+        rep.rival_premiums = {n: lists for n, lists in published.items() if n != name}
 
     # --- F: clock --------------------------------------------------------
     debug = {}

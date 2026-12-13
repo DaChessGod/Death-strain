@@ -1,0 +1,193 @@
+"""bots.py: rival insurers (spec §10) and the game set-up with incumbents and start-ups (growth.md §2).
+
+Claude-assisted (13 Dec 2026): written in the "Build market, lapses and rival bots" thread to Devon's
+answers (incumbents warmed up by running k years; naive and credibility strategies with varied
+parameters; default 4 incumbents + 8 start-ups). Logged in docs/AUTHORSHIP.md.
+
+A bot is a pure function of its own spec and the Reports it has been given: `decide(report, pricer)`
+reads only that insurer's own Report (its own numbers, its A/E and credibility at year end, and the
+rivals' published prices that every Report carries), never the State. `pricer(basis, margin)` is the
+engine's starter pricing function, the same one a player's suggestion button uses.
+
+  naive        m = 1 on its table forever, cost-plus with its margin (spec §10)
+  credibility  after each year end moves m to the engine's limited-fluctuation m' = m (Z A/E + 1 - Z)
+               when that differs from the current m by more than `reprice_band`, and reprices
+
+Every bot can also tilt its rates by age band (a niche: cheap for the young, dear for the old) and switch
+channels, so the market has gaps to find. Not here yet: staffing and offices (operations.py) and
+incumbents' unit-cost advantage; every bot pays the engine's flat costs for now.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from dataclasses import dataclass, field
+from typing import Callable
+
+import numpy as np
+
+from deathstrain.game_state import BasisChoice, Decisions, ProductDecision, Report, State
+from deathstrain.sim import add_insurer, new_game, reference_rates, starter_price_list, step
+from deathstrain.state import GameConfig
+
+Pricer = Callable[[BasisChoice, float], np.ndarray]
+
+
+@dataclass(frozen=True)
+class BotSpec:
+    name: str
+    kind: str = "naive"  # naive | credibility
+    entry: str = "startup"  # incumbent (warmed up) | startup (opens with the player)
+    table: str = "SA85-90 light"
+    multiplier: float = 1.0
+    margin: float = 0.10
+    broker: bool = True
+    direct: bool = True
+    age_tilt: tuple = ()  # ((lo, hi, factor), ...) on rates at entry ages lo <= age < hi
+    reprice_band: float = 0.03  # credibility bots reprice when m moves by more than this
+    marketing_budget: float = 0.0  # rand per step
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("naive", "credibility") or self.entry not in ("incumbent", "startup"):
+            raise ValueError("kind is naive or credibility; entry is incumbent or startup")
+        if not (self.broker or self.direct):
+            raise ValueError("a bot needs at least one channel")
+        if not -0.5 < self.margin < 5 or self.multiplier <= 0 or self.marketing_budget < 0:
+            raise ValueError("bad margin, multiplier or marketing budget")
+
+
+@dataclass
+class Bot:
+    """A bot's own memory is its current multiplier and whether it has opened. Nothing else."""
+
+    spec: BotSpec
+    m: float | None = None
+    history: list = field(default_factory=list)  # its own Reports, newest last
+
+    def _prices(self, pricer: Pricer) -> np.ndarray:
+        rates = pricer(BasisChoice(self.spec.table, self.m), self.spec.margin).copy()
+        for lo, hi, factor in self.spec.age_tilt:
+            rates[:, (PRICE_AGES >= lo) & (PRICE_AGES < hi), :] *= factor
+        return rates
+
+    def decide(self, report: Report | None, pricer: Pricer) -> Decisions:
+        """The bot's decisions for the coming step, from its own last Report (None at the start)."""
+        if report is not None:
+            self.history.append(report)
+            if report.status == "ruined":
+                return Decisions()
+        sp = self.spec
+        if self.m is None:  # open for business
+            self.m = sp.multiplier
+            return Decisions(
+                products={"level_term": ProductDecision(price_list=self._prices(pricer))},
+                pricing_basis=BasisChoice(sp.table, self.m), reserving_basis=BasisChoice(sp.table, self.m),
+                channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget)
+        if sp.kind == "credibility" and report is not None and report.year_end is not None:
+            new_m = report.year_end.suggested_m
+            if abs(new_m / self.m - 1) > sp.reprice_band:
+                self.m = new_m
+                return Decisions(products={"level_term": ProductDecision(price_list=self._prices(pricer))},
+                                 pricing_basis=BasisChoice(sp.table, self.m))
+        return Decisions()
+
+
+from deathstrain.game_state import PRICE_AGES  # noqa: E402  (kept next to its only use)
+
+
+def default_rivals(n_incumbents: int = 4, n_startups: int = 8) -> list[BotSpec]:
+    """Default market: 4 incumbents + 8 start-ups, all different (growth.md §2, spec §10). Counts are
+    configurable; more than the 12 named here get numbered names with cycled parameters."""
+    inc = [
+        BotSpec("Karoo Life", "naive", "incumbent", margin=0.10),
+        BotSpec("Highveld Mutual", "credibility", "incumbent", margin=0.12),
+        BotSpec("Jacaranda Assurance", "naive", "incumbent", margin=0.08, direct=False),
+        BotSpec("Protea Life", "credibility", "incumbent", margin=0.15, age_tilt=((18, 35, 0.9), (50, 66, 1.1))),
+    ]
+    start = [
+        BotSpec("Aloe Cover", "naive", margin=0.05, broker=False, age_tilt=((18, 40, 0.85),)),
+        BotSpec("Baobab Life", "credibility", margin=0.10),
+        BotSpec("Fynbos Assure", "naive", margin=0.20, multiplier=1.1),
+        BotSpec("Marula Cover", "credibility", margin=0.07, broker=False),
+        BotSpec("Sabie Life", "naive", margin=0.12, direct=False, age_tilt=((40, 66, 0.9),)),
+        BotSpec("Tsitsikamma Life", "credibility", margin=0.15, multiplier=0.9),
+        BotSpec("Umgeni Assurance", "naive", margin=0.03, multiplier=0.95),
+        BotSpec("Vaal Cover", "credibility", margin=0.10, age_tilt=((18, 30, 1.1), (30, 50, 0.92))),
+    ]
+    def pick(base: list[BotSpec], n: int, entry: str) -> list[BotSpec]:
+        out = []
+        for i in range(n):
+            b = base[i % len(base)]
+            out.append(b if i < len(base) else _renamed(b, f"{b.name} {i // len(base) + 1}"))
+        return out
+    return pick(inc, n_incumbents, "incumbent") + pick(start, n_startups, "startup")
+
+
+def _renamed(b: BotSpec, name: str) -> BotSpec:
+    from dataclasses import replace
+    return replace(b, name=name)
+
+
+def make_pricer(state: State) -> Pricer:
+    """The engine's starter pricing function on this game's world: what a suggestion button would fill in."""
+    from dataclasses import replace
+    from deathstrain.game_state import PricingAssumptions
+    w, dt = state.world, state.config.dt
+
+    def pricer(basis: BasisChoice, margin: float) -> np.ndarray:
+        s = w.sim
+        pa = PricingAssumptions(initial_expense=s.initial_expense, renewal_expense=s.renewal_expense,
+                                claim_expense=s.claim_expense, commission_initial=0.5, commission_renewal=0.05,
+                                margin=margin)
+        return starter_price_list(w, basis, pa, dt)
+    return pricer
+
+
+@dataclass
+class Market:
+    """A game plus the bots that play in it. `play` advances one step with the bots' own decisions
+    and any decisions given for human players; reports of the last step are kept for the next call."""
+
+    state: State
+    bots: dict[str, Bot]
+    last_reports: dict[str, Report] = field(default_factory=dict)
+
+    def play(self, human: dict[str, Decisions] | None = None) -> dict[str, Report]:
+        pricer = make_pricer(self.state)
+        decisions = {n: b.decide(self.last_reports.get(n), pricer) for n, b in self.bots.items()
+                     if n in self.state.insurers}
+        decisions.update(human or {})
+        _, self.last_reports = step(self.state, decisions)
+        return self.last_reports
+
+
+def new_market_game(config: GameConfig, seed: int, inputs, players: tuple[str, ...] = ("You",),
+                    rivals: list[BotSpec] | None = None, warmup_years: int = 3) -> Market:
+    """Incumbents run for `warmup_years` alone so they have books; then the start-ups and the players open.
+
+    The game clock includes the warm-up (config.horizon_years is extended by it); State.start_step says where
+    the players' game begins. With no incumbents there is no warm-up. Players have no bot."""
+    rivals = default_rivals() if rivals is None else list(rivals)
+    names = [r.name for r in rivals]
+    if len(set(names)) != len(names) or set(names) & set(players):
+        raise ValueError("insurer names must be unique")
+    inc = [r for r in rivals if r.entry == "incumbent"]
+    warm = warmup_years if inc else 0
+    cfg = dataclasses.replace(config, horizon_years=config.horizon_years + warm)
+    first = tuple(r.name for r in inc) or tuple(players) or (rivals[0].name,)
+    state = new_game(cfg, seed, inputs, first)
+    for ins in state.insurers.values():
+        ins.kind = "naive_bot" if ins.name in names else "human"
+    # an insurer that is not open yet must not sell: only incumbents exist during the warm-up
+    market = Market(state, {r.name: Bot(r) for r in rivals if r.name in state.insurers})
+    for _ in range(warm * cfg.steps_per_year):
+        market.play()
+    state.start_step = state.step
+    for r in rivals:
+        if r.name not in state.insurers:
+            add_insurer(state, r.name, "naive_bot")
+            market.bots[r.name] = Bot(r)
+    for p in players:
+        if p not in state.insurers:
+            add_insurer(state, p, "human")
+    return market
