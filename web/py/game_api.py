@@ -18,7 +18,7 @@ from deathstrain.market import MarketAssumptions
 from deathstrain.model_doc import as_json as _model_doc_json
 from deathstrain.bots import default_rivals, new_market_game
 from deathstrain.game_state import (
-    OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, TREATY_KINDS, UNDERWRITING_LEVELS,
+    OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, STUDY_TEAMS, TEAMS, TREATY_KINDS, UNDERWRITING_LEVELS,
     BasisChoice, Decisions, PricingAssumptions, ProductDecision, ProfitCriterion, Treaty,
 )
 from deathstrain.operations import UW_UNITS
@@ -241,7 +241,10 @@ def setup_view() -> str:
         "adv_info": {
             "fees": {"industry_stats": oa.fee_industry_stats, "mortality_study": oa.fee_mortality_study, "lapse_study": oa.fee_lapse_study,
                      "expense_survey": oa.fee_expense_survey, "rate_outlook": oa.fee_rate_outlook, "lapse_survey": w.lapse.survey_fee},
-            "offices": [{"size": n, "desks": d, "move": m, "rent_desk_month": r, "price": dict(oa.purchase_prices).get(n)} for n, d, m, r in oa.offices],
+            "offices": [{"size": o[0], "leaders": o[1], "juniors_per_leader": o[2], "juniors": o[1] * o[2], "desks": oa.office(o[0])[0], "move": o[3],
+                        "rent_desk_month": o[4], "price": dict(oa.purchase_prices).get(o[0])} for o in oa.offices],
+            "team_now": {t: {"leaders": ops.staff[f"actuary_{t}" if t in TEAMS else t] + ops.hires_arriving[f"actuary_{t}" if t in TEAMS else t],
+                             "juniors": ops.staff[f"grad_{t}"] + ops.hires_arriving[f"grad_{t}"]} for t in STUDY_TEAMS},
             "desks_used": oa.head_office_desks + sum(ops.staff.values()) + sum(ops.hires_arriving.values()), "head_office_desks": oa.head_office_desks,
             "prime": _rates.prime(st), "mortgage_margin": oa.mortgage_margin, "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years,
             "sub_spreads": list(oa.sub_spreads), "sub_cap": oa.sub_cap, "sub_years": oa.sub_years, "standby_fee": oa.standby_fee, "standby_min_cover": oa.standby_min_cover,
@@ -297,7 +300,7 @@ def staffing_view(st, ins) -> dict:
                             "operations": [oa.quit_chance("operations", x, "off") for x in ratios],
                             "graduate": [oa.quit_chance("grad_pricing", x, "standard") for x in ratios]},
             "study_levels": [{"level": n, "cost": c, "work": w, "chance": ch} for n, c, w, ch in oa.study_levels],
-            "grad_output": oa.grad_output, "grad_per_actuary": oa.grad_per_actuary}
+            "grad_output": oa.grad_output, "grad_per_actuary": oa.ratio(ops.office_size)}
 
 
 def research_view() -> str:

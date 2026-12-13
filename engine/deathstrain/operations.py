@@ -56,7 +56,7 @@ def effective_staff(ops, oa, role: str) -> float:
     limit, less their time in training)."""
     g = ops.staff[f"grad_{role}"]
     q = ops.staff[role]
-    gr = oa.grad_output * min(g, oa.grad_per_actuary * q) * oa.study(ops.study[role])[1] * experience_boost(ops, oa, f"grad_{role}") if q >= 1 else 0.0
+    gr = oa.grad_output * min(g, oa.ratio(ops.office_size) * q) * oa.study(ops.study[role])[1] * experience_boost(ops, oa, f"grad_{role}") if q >= 1 else 0.0
     return q * experience_boost(ops, oa, role) + gr
 PRICING_KINDS = ("reprice", "pricing_basis", "model_upgrade")
 UW_UNITS = {"full": 1.0, "simplified": 0.25, "none": 0.0}  # underwriter time per application
@@ -72,9 +72,8 @@ class OpsAssumptions:
     salary_graduate: float = assumption(450_000.0, "A-OPS-SALGRAD", "Graduate actuary cost to company at the market rate (rand a year)")
     salary_trainee: tuple = assumption((("grad_underwriter", 250_000.0), ("grad_operations", 150_000.0)), "A-OPS-SALTRAIN", "Trainee underwriter and clerk cost to company at the market rate (rand a year)")
     grad_output: float = assumption(0.4, "A-OPS-GRADOUT", "Projects a quarter one graduate adds, as a share of a qualified actuary's one")
-    grad_per_actuary: float = assumption(3.0, "A-OPS-GRADSUP", "Graduates one qualified actuary can supervise usefully")
     # study level: (study cost a graduate a year, share of time left for work, chance of qualifying in a year)
-    study_levels: tuple = assumption((("off", 0.0, 1.0, 0.0), ("standard", 60_000.0, 0.9, 0.25), ("full", 120_000.0, 0.8, 0.40)),
+    study_levels: tuple = assumption((("off", 0.0, 1.0, 0.0), ("standard", 60_000.0, 0.9, 0.25), ("full", 120_000.0, 0.8, 0.30)),
                                      "A-OPS-STUDY", "Exam support: (level, cost a graduate a year, share of time at work, yearly chance of qualifying)")
     quit_base: tuple = assumption((("underwriter", 0.12), ("operations", 0.15), ("actuary", 0.12), ("grad", 0.20), ("grad_study", 0.10)),
                                   "A-OPS-QUIT", "Yearly chance a person leaves at market pay (graduates: without and with exam support)")
@@ -99,11 +98,11 @@ class OpsAssumptions:
     severance_months: float = assumption(1.0, "A-OPS-SEVER", "Severance in months of salary")
     head_office: float = assumption(1_500_000.0, "A-OPS-HEADOFF", "Head office cost (rand a year); it takes head_office_desks desks")
     head_office_desks: int = assumption(2, "A-OPS-HODESKS", "Desks used by head office")
-    # size: (desks, moving cost, rent per desk per month)
+    # size: (leaders a team may have, juniors per leader, moving cost, rent per desk per month)
     offices: tuple = assumption(
-        (("small", 10, 0.0, 3_000.0), ("medium", 25, 600_000.0, 2_800.0),
-         ("large", 60, 1_500_000.0, 2_500.0), ("head_office", 150, 4_000_000.0, 2_200.0)),
-        "A-OPS-OFFICES", "Office sizes: (name, desks, moving cost, rent per desk per month)")
+        (("small", 2, 3, 0.0, 800.0), ("medium", 4, 4, 600_000.0, 900.0),
+         ("large", 7, 5, 1_500_000.0, 800.0), ("head_office", 12, 6, 4_000_000.0, 700.0)),
+        "A-OPS-OFFICES", "Office sizes (Devon, 13 Dec): (name, qualified leaders a team may have, juniors per leader, moving cost, rent per desk per month); a desk for every person the office allows, plus head office")
     broker_fee: float = assumption(500_000.0, "A-OPS-BROKERFEE", "One-off broker agreement signing fee")
     marketing_m0: float = assumption(250_000.0, "A-OPS-M0", "Marketing scale M0 (rand a quarter): reach is 1 - exp(-M/M0)")
     brand_b0: float = assumption(1_000_000.0, "A-BRAND-B0", "Brand-building scale (rand a quarter): effort is 1 - exp(-B/B0)")
@@ -116,7 +115,7 @@ class OpsAssumptions:
     scale_book_lo: float = assumption(500.0, "A-OPS-SCALELO", "In-force policies at which the scale gain starts")
     scale_book_hi: float = assumption(10_000.0, "A-OPS-SCALEHI", "In-force policies at which the scale gain is at its maximum")
     ops_renewal_share: float = assumption(0.95, "A-OPS-ALLOC", "Share of operations cost that is renewal (rest is claims)")
-    purchase_prices: tuple = assumption((("medium", 8_000_000.0), ("large", 18_000_000.0), ("head_office", 42_000_000.0)),
+    purchase_prices: tuple = assumption((("medium", 12_000_000.0), ("large", 25_000_000.0), ("head_office", 50_000_000.0)),
                                         "A-OPS-PRICES", "Purchase price of each office size that can be bought")
     maintenance: float = assumption(0.015, "A-OPS-MAINT", "Upkeep of an owned building (share of value a year)")
     property_growth: float = assumption(0.05, "A-OPS-PROPG", "Yearly growth of the building's value")
@@ -140,10 +139,23 @@ class OpsAssumptions:
     fee_rate_outlook: float = assumption(150_000.0, "A-OPS-FEERATE", "Interest-rate outlook report (rand): the rate model's own forecast fan")
 
     def office(self, size: str) -> tuple[int, float, float]:
-        for name, desks, move, rent in self.offices:
+        """(desks, moving cost, rent per desk per month): a desk for every leader and junior the office allows in the
+        five teams, plus head office."""
+        for name, leaders, ratio, move, rent in self.offices:
             if name == size:
-                return desks, move, rent
+                return self.head_office_desks + len(STUDY_TEAMS) * leaders * (1 + ratio), move, rent
         raise ValueError(f"unknown office size {size!r}")
+
+    def limits(self, size: str) -> tuple[int, int]:
+        """(leaders a team may have, juniors a team may have) in this office size."""
+        for name, leaders, ratio, _m, _r in self.offices:
+            if name == size:
+                return leaders, leaders * ratio
+        raise ValueError(f"unknown office size {size!r}")
+
+    def ratio(self, size: str) -> int:
+        """Juniors one leader can supervise usefully in this office size."""
+        return self.limits(size)[1] // self.limits(size)[0]
 
     def purchase_price(self, size: str) -> float:
         for name, price in self.purchase_prices:
@@ -266,13 +278,33 @@ def staff_turnover(ins: Insurer, rng, dt: float, oa: OpsAssumptions) -> dict:
     return {"left": left, "qualified": qualified}
 
 
+def team_of(role: str) -> str:
+    """The team a role belongs to: actuary_pricing and grad_pricing -> pricing; underwriter and grad_underwriter -> underwriter."""
+    return role.split("_", 1)[1] if role.startswith(("actuary_", "grad_")) else role
+
+
+def _check_limits(ins, oa: OpsAssumptions, d, size: str) -> None:
+    """Each team may have at most the office's leaders and juniors (Devon, 13 Dec): counting staff, hires on the way and
+    this quarter's hires and dismissals."""
+    ops = ins.operations
+    max_lead, max_jr = oa.limits(size)
+    for team in STUDY_TEAMS:
+        lead_role = f"actuary_{team}" if team in TEAMS else team
+        jr_role = f"grad_{team}"
+        lead = ops.staff[lead_role] + ops.hires_arriving[lead_role] + d.hire.get(lead_role, 0) - d.fire.get(lead_role, 0)
+        jr = ops.staff[jr_role] + ops.hires_arriving[jr_role] + d.hire.get(jr_role, 0) - d.fire.get(jr_role, 0)
+        if lead > max_lead or jr > max_jr:
+            raise ValueError(f"{ins.name}: the {size} office allows {max_lead} leaders and {max_jr} juniors in the {team} team "
+                             f"(this would be {lead} and {jr})")
+
+
 def team_capacity(ops, oa: OpsAssumptions, team: str) -> float:
     """Projects a quarter a team can finish: one per qualified actuary, plus graduates (up to the supervision limit,
     less the time they spend on study). A team with no qualified actuary finishes nothing."""
     q = ops.staff[f"actuary_{team}"]
     if q < 1:
         return 0.0
-    g = min(ops.staff[f"grad_{team}"], oa.grad_per_actuary * q)
+    g = min(ops.staff[f"grad_{team}"], oa.ratio(ops.office_size) * q)
     return q * experience_boost(ops, oa, f"actuary_{team}") + oa.grad_output * g * oa.study(ops.study[team])[1] * experience_boost(ops, oa, f"grad_{team}")
 
 # ---------------------------------------------------------------------------
@@ -297,11 +329,9 @@ def apply_levers(ins: Insurer, d: Decisions, k: int, dt: float, oa: OpsAssumptio
             raise ValueError(f"{ins.name}: an office move is already under way")
         if d.move_office_to == ops.office_size:
             raise ValueError(f"{ins.name}: already in the {ops.office_size} office")
-        if headcount(ops, oa) - fired + sum(d.hire.values()) > oa.office(d.move_office_to)[0]:
-            raise ValueError(f"{ins.name}: the {d.move_office_to} office has only {oa.office(d.move_office_to)[0]} desks")
-    if d.hire and headcount(ops, oa) - fired + sum(d.hire.values()) > desks(ops, oa):
-        raise ValueError(f"{ins.name}: {headcount(ops, oa) - fired + sum(d.hire.values())} people need desks "
-                         f"but the {ops.office_size} office has {desks(ops, oa)}")
+        _check_limits(ins, oa, d, d.move_office_to)
+    if d.hire:
+        _check_limits(ins, oa, d, ops.office_size)
     for role, v in d.pay.items():
         ops.pay[role] = float(v)
     for team, level in d.study.items():

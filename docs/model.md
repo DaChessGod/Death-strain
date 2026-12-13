@@ -245,7 +245,6 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-FEERATE` | `operations.OpsAssumptions.fee_rate_outlook` | 150000 | Placeholder | Interest-rate outlook report (rand): the rate model's own forecast fan | price of the interest-rate outlook report |
 | `A-OPS-FEESTAT` | `operations.OpsAssumptions.fee_industry_stats` | 150000 | Placeholder | Industry statistics (rand a year) | price of industry statistics |
 | `A-OPS-GRADOUT` | `operations.OpsAssumptions.grad_output` | 0.4 | Placeholder | Projects a quarter one graduate adds, as a share of a qualified actuary's one | graduate output (Devon: 0.4) |
-| `A-OPS-GRADSUP` | `operations.OpsAssumptions.grad_per_actuary` | 3 | Placeholder | Graduates one qualified actuary can supervise usefully | graduates per qualified actuary |
 | `A-OPS-HEADOFF` | `operations.OpsAssumptions.head_office` | 1.5e+06 | Placeholder | Head office cost (rand a year); it takes head_office_desks desks | head office cost |
 | `A-OPS-HODESKS` | `operations.OpsAssumptions.head_office_desks` | 2 | Placeholder | Desks used by head office | desks used by head office |
 | `A-OPS-INFL` | `operations.OpsAssumptions.inflation` | 0.045 | Assumption | Yearly escalation of salaries, rent, head office and outsourcing | fallback yearly escalation (4.5%) used only when no game is running; in a game costs follow the simulated price level (A-RATE-INFL*) |
@@ -257,11 +256,11 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-MEDSIMP` | `operations.OpsAssumptions.medical_simplified` | 100 | Placeholder | Evidence per simplified application (rand) | medical evidence, simplified |
 | `A-OPS-MORTMARGIN` | `operations.OpsAssumptions.mortgage_margin` | 0.015 | Placeholder | Mortgage rate over prime | mortgage margin over prime |
 | `A-OPS-MORTYEARS` | `operations.OpsAssumptions.mortgage_years` | 10 | Placeholder | Mortgage term (equal principal each step) | mortgage term |
-| `A-OPS-OFFICES` | `operations.OpsAssumptions.offices` | ((small, 10, 0, 3000), (medium, 25, 600000, 2800), (large, 60, 1.5e+06, 2500), (head_office, 150, 4e+06, 2200)) | Placeholder | Office sizes: (name, desks, moving cost, rent per desk per month) | office sizes, desks, moving cost and rent |
+| `A-OPS-OFFICES` | `operations.OpsAssumptions.offices` | ((small, 2, 3, 0, 800), (medium, 4, 4, 600000, 900), (large, 7, 5, 1.5e+06, 800), (head_office, 12, 6, 4e+06, 700)) | Placeholder | Office sizes (Devon, 13 Dec): (name, qualified leaders a team may have, juniors per leader, moving cost, rent per desk per month); a desk for every person the office allows, plus head office | office sizes, desks, moving cost and rent |
 | `A-OPS-OPSCAP` | `operations.OpsAssumptions.ops_capacity` | 1500 | Placeholder | In-force policies one operations clerk looks after | policies one operations clerk looks after |
 | `A-OPS-OUTSRC` | `operations.OpsAssumptions.outsource_fee` | 400 | Placeholder | Outsourcing cost per policy above capacity (rand a year, R100 a quarter) | outsourcing cost per policy above capacity |
 | `A-OPS-PAYSENS` | `operations.OpsAssumptions.pay_sensitivity` | 6 | Placeholder | Leaving chance is multiplied by exp(-this x (pay / market - 1)), never below 1% a year | how much pay above market reduces leaving |
-| `A-OPS-PRICES` | `operations.OpsAssumptions.purchase_prices` | ((medium, 8e+06), (large, 1.8e+07), (head_office, 4.2e+07)) | Placeholder | Purchase price of each office size that can be bought | office purchase prices |
+| `A-OPS-PRICES` | `operations.OpsAssumptions.purchase_prices` | ((medium, 1.2e+07), (large, 2.5e+07), (head_office, 5e+07)) | Placeholder | Purchase price of each office size that can be bought | office purchase prices |
 | `A-OPS-PRIME` | `operations.OpsAssumptions.prime` | 0.1075 | Assumption | Prime rate (repo 7.25% + 3.5%), fixed in the demo | prime = repo + 3.5%; the game's prime moves with the CIR short rate (rates.py), this is the fixed fallback |
 | `A-OPS-PROPG` | `operations.OpsAssumptions.property_growth` | 0.05 | Placeholder | Yearly growth of the building's value | building value growth |
 | `A-OPS-QUIT` | `operations.OpsAssumptions.quit_base` | ((underwriter, 0.12), (operations, 0.15), (actuary, 0.12), (grad, 0.2), (grad_study, 0.1)) | Placeholder | Yearly chance a person leaves at market pay (graduates: without and with exam support) | yearly leaving chance at market pay |
@@ -282,7 +281,7 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-SEVER` | `operations.OpsAssumptions.severance_months` | 1 | Placeholder | Severance in months of salary | severance |
 | `A-OPS-STANDBYCOVER` | `operations.OpsAssumptions.standby_min_cover` | 1.5 | Placeholder | Cover ratio needed to arrange a standby facility | cover needed for a standby facility |
 | `A-OPS-STANDBYFEE` | `operations.OpsAssumptions.standby_fee` | 0.005 | Placeholder | Commitment fee on the standby limit (a year) | standby commitment fee |
-| `A-OPS-STUDY` | `operations.OpsAssumptions.study_levels` | ((off, 0, 1, 0), (standard, 60000, 0.9, 0.25), (full, 120000, 0.8, 0.4)) | Placeholder | Exam support: (level, cost a graduate a year, share of time at work, yearly chance of qualifying) | exam support costs, study time and pass chance |
+| `A-OPS-STUDY` | `operations.OpsAssumptions.study_levels` | ((off, 0, 1, 0), (standard, 60000, 0.9, 0.25), (full, 120000, 0.8, 0.3)) | Placeholder | Exam support: (level, cost a graduate a year, share of time at work, yearly chance of qualifying) | exam support costs, study time and pass chance |
 | `A-OPS-SUBCAP` | `operations.OpsAssumptions.sub_cap` | 0.5 | Placeholder | Largest subordinated loan as a share of SCR | largest sub loan as a share of SCR |
 | `A-OPS-SUBSPREAD` | `operations.OpsAssumptions.sub_spreads` | (0.03, 0.05, 0.07) | Placeholder | Spread over prime when cover ratio is >=2, 1.5 to 2, below 1.5 | sub loan spread over prime by cover ratio |
 | `A-OPS-SUBYEARS` | `operations.OpsAssumptions.sub_years` | 5 | Placeholder | Subordinated loan term (repaid in one go) | sub loan term |

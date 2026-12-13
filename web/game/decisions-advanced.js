@@ -110,15 +110,15 @@ export function officePanel(v) {
   const a = v.adv_info, o = v.office, cur = o.size, used = a.desks_used;
   const label = { small: "Small", medium: "Medium", large: "Large", head_office: "Head office" };
   const cards = a.offices.map((x) => {
-    const isCur = x.size === cur, fits = used <= x.desks, rent = x.desks * x.rent_desk_month * 12;
+    const need = Object.values(a.team_now), isCur = x.size === cur, fits = need.every((t) => t.leaders <= x.leaders && t.juniors <= x.juniors), rent = x.desks * x.rent_desk_month * 12;
     const rentTxt = isCur && o.owned ? `owned (upkeep ${P(a.maintenance, 1)} of value a year)` : `${Rm(rent)} a year rent (${R(x.rent_desk_month)} a desk a month)`;
-    const html = `<b>${label[x.size]} office</b><p>${x.desks} desks. ${x.move ? `Moving in costs ${R(x.move)} once.` : "No moving cost."} ${x.price ? `Can be bought for ${R(x.price)}.` : "Cannot be bought."}</p>`;
+    const html = `<b>${label[x.size]} office</b><p>Each team can have ${x.leaders} leader${x.leaders > 1 ? "s" : ""} and ${x.juniors} juniors (${x.juniors_per_leader} per leader); ${x.desks} desks in all. ${x.move ? `Moving in costs ${R(x.move)} once.` : "No moving cost."} ${x.price ? `Can be bought for ${R(x.price)}.` : "Cannot be bought."}</p>`;
     return `<div class="off-card${isCur ? " cur" : ""}${fits ? "" : " nofit"}" data-tip="${tip(html)}" tabindex="0"><div class="off-hd"><b>${label[x.size]}</b>${isCur ? `<span class="pill">you are here</span>` : ""}${o.moving_to === x.size ? `<span class="pill">arriving next quarter</span>` : ""}</div>
-      <div class="big">${x.desks} <span class="note">desks</span></div><div class="note">${rentTxt}</div>
+      <div class="big">${x.leaders} <span class="note">leader${x.leaders > 1 ? "s" : ""} + ${x.juniors} juniors a team</span></div><div class="note">${x.desks} desks: more people, more rent</div><div class="note">${rentTxt}</div>
       <div class="note">${x.move ? `Move cost ${R(x.move)}` : "No move cost"} · ${x.price ? `buy for ${R(x.price)}` : "cannot buy"}</div>
-      ${isCur ? "" : `<button type="button" class="ghost" data-move="${x.size}" ${fits ? "" : "disabled"}>${fits ? "Move here" : `Too small for ${used} people`}</button>`}</div>`;
+      ${isCur ? "" : `<button type="button" class="ghost" data-move="${x.size}" ${fits ? "" : "disabled"}>${fits ? "Move here" : "Too small for your teams"}</button>`}</div>`;
   }).join("");
-  return `<div class="info" style="margin-bottom:.8rem"><b>Your office</b> holds your people: each person, and head office (${a.head_office_desks} desks), needs a desk. You use <b>${used}</b> of <b>${a.offices.find((x) => x.size === cur).desks}</b> desks now. Hiring is refused when you run out, so move up a size before you grow your team. Renting is flexible; buying ties up capital in a building (which counts partly towards your assets, and can carry a mortgage) but stops the rent.</div>
+  return `<div class="info" style="margin-bottom:.8rem"><b>Your office</b> decides how big each team can grow. Every team (valuation, pricing, product, underwriters, operations) may have a set number of <b>leaders</b> (qualified people) and <b>juniors</b> working under them. Yours allows <b>${a.offices.find((x) => x.size === cur).leaders}</b> leader${a.offices.find((x) => x.size === cur).leaders > 1 ? "s" : ""} and <b>${a.offices.find((x) => x.size === cur).juniors}</b> juniors a team. A bigger office raises both limits, and costs more rent. Hiring above the limit is refused, so move up a size before you grow a team. Renting is flexible; buying ties up capital in a building (which counts partly towards your assets, and can carry a mortgage) but stops the rent.</div>
     <div class="off-grid">${cards}</div>
     <div class="grid" style="margin-top:.8rem">
       <label data-tip="${tip("The size to move to. Clicking Move here on a card sets this. A move takes effect next quarter and costs the moving fee once.")}">Move to <select id="o-move"><option value="">stay in the ${label[cur].toLowerCase()} office</option>${v.choices.office_sizes.filter((s) => s !== cur).map((s) => `<option value="${s}">${label[s]}</option>`).join("")}</select></label>
