@@ -204,7 +204,18 @@ details.grp[open] summary { margin-bottom: .6rem; }
 .collapsed #collapse svg { transform: rotate(180deg); }
 .nav { font-size: .95rem; } .nav svg { width: 20px; height: 20px; }
 @media (max-width: 768px) { .strip { gap: .3rem .9rem; padding: .4rem .7rem; } #collapse { display: none; } .collapsed { --side: 208px; } .collapsed .nav span { display: inline; } }
-.spark { position: absolute; right: .6rem; bottom: .55rem; opacity: .85; }
+.spark { position: absolute; right: .6rem; top: 1.9rem; opacity: .85; }
 .heat td[data-age] { cursor: pointer; } .heat td[data-age]:hover, .heat td[data-age]:focus { outline: 2px solid var(--fg); outline-offset: -2px; }
 .seg-read { min-height: 2.6rem; margin-top: .5rem; padding: .5rem .8rem; background: var(--panel2); border-radius: 8px; }
 @media (max-width: 768px) { .kpi.hero > div[style*="absolute"] { display: none; } }
+
+/* click-to-explain */
+[data-explain] { cursor: help; }
+[data-explain]:not(.kpi):not(.si):not(.card):hover, .si[data-explain]:hover { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+[data-explain]:not(.kpi):not(.si):not(.card)::after, .kpi[data-explain] .k::after, .si[data-explain] span::after, .card[data-explain] h3::after { content: " ⓘ"; color: var(--faint); font-size: .8em; }
+.kpi[data-explain]:hover, .card[data-explain]:hover { border-color: var(--line2); }
+#drawer h4 { color: var(--teal); font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; margin: 1rem 0 .2rem; }
+
+.badges { display: flex; flex-wrap: wrap; gap: .5rem; }
+.badge { border: 1px dashed var(--line2); border-radius: 999px; padding: .2rem .8rem; color: var(--faint); font-size: .82rem; }
+.badge.on { border: 1px solid var(--teal); color: var(--fg); background: rgba(34,184,196,.1); } .badge.on b { color: var(--teal); } .badge em { font-style: normal; color: var(--muted); margin-left: .3rem; font-size: .75rem; }

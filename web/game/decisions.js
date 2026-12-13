@@ -46,9 +46,9 @@ export async function loadDecisions(pyWorker, force = false) {
   <div class="card levers"><div class="hd"><h3>Key levers</h3><span class="note">the three that move results most</span>
     <label class="note" style="margin-left:auto">Starter presets <select id="preset"><option value="">Choose…</option><option value="starter">Recommended starter</option><option value="cautious">Cautious</option><option value="growth">Aggressive growth</option></select></label></div>
     <div class="lev-grid">
-      <div class="lev"><label for="p-margin-r">Margin (loading)</label><div class="lev-row"><input id="p-margin-r" type="range" min="0" max="0.5" step="0.01" value="${a.margin}">
+      <div class="lev"><label for="p-margin-r" data-explain="margin">Margin (loading)</label><div class="lev-row"><input id="p-margin-r" type="range" min="0" max="0.5" step="0.01" value="${a.margin}">
         ${U(`<input id="p-margin" type="number" step="0.01" value="${a.margin}" style="width:5rem">`, "× premium")}</div><div class="note" id="margin-pct"></div></div>
-      <div class="lev"><label for="m-budget">Marketing budget</label><div class="lev-row">${U(`<input id="m-budget" type="number" step="100000" value="${v.marketing_budget}" style="width:9rem">`, "R a quarter")}</div></div>
+      <div class="lev"><label for="m-budget" data-explain="marketing">Marketing budget</label><div class="lev-row">${U(`<input id="m-budget" type="number" step="100000" value="${v.marketing_budget}" style="width:9rem">`, "R a quarter")}</div></div>
       <div class="lev"><label>Distribution channels</label><div class="lev-row">
         <label class="inline"><input id="ch-broker" type="checkbox" ${v.channels_on.broker ? "checked" : ""}> Broker ${v.broker_agreement_step < 0 ? "(needs agreement)" : ""}</label>
         <label class="inline"><input id="ch-direct" type="checkbox" ${v.channels_on.direct ? "checked" : ""}> Direct</label></div></div>
@@ -238,17 +238,17 @@ async function refreshImpact(d, err) {
   if (my !== seq || !body.isConnected) return;
   if (r.refused) { body.innerHTML = `<div class="error"><b>The engine would refuse this.</b><br>${r.refused.replace(/</g, "&lt;")}</div>`; return; }
   const pp = r.profit_point, b = pp?.before, a = pp?.after, s = r.share, c = r.cover;
-  const row = (k, v, hint = "") => `<tr><td>${k}${hint ? `<div class="note" style="font-size:.72rem">${hint}</div>` : ""}</td><td>${v}</td></tr>`;
+  const row = (k, v, hint = "", x = "") => `<tr><td${x ? ` data-explain="${x}"` : ""}>${k}${hint ? `<div class="note" style="font-size:.72rem">${hint}</div>` : ""}</td><td>${v}</td></tr>`;
   const lvl = b?.level ?? 0;
   body.className = "";
   body.innerHTML = `<table class="impact"><tbody>
     ${r.rates ? `<tr><td colspan="2" style="text-align:left">Rate per R1,000, 20-year term, ages ${r.rates.ages.join(" / ")}<br><span class="flat">${rate(r.rates.before)}</span> → <b>${rate(r.rates.after)}</b></td></tr>` : ""}
-    ${s?.before != null ? row("Share of new sales", chg(s.before, s.after, (x) => P(x)), "if rivals keep their rates") : ""}
+    ${s?.before != null ? row("Share of new sales", chg(s.before, s.after, (x) => P(x)), "if rivals keep their rates", "share_of_sales") : ""}
     ${a?.available ? row("Profit per policy (NPV)", lvl >= 1 ? chg(b.npv, a.npv, R) : `<span class="note">Needs a model upgrade (level 1)</span>`, `model policy: male 40, 20 years, R500k`) : ""}
     ${a?.available && lvl >= 1 ? row("IRR", chg(b.irr, a.irr, (x) => P(x))) + row("Profit margin", chg(b.margin, a.margin, (x) => P(x))) : ""}
     ${a?.available ? row("Profit after tax, undiscounted", chg(b.profit_after_tax, a.profit_after_tax, R)) : ""}
-    ${row("SCR cover", chg(c.before.cover_ratio, c.after.cover_ratio, (x) => (x == null ? "–" : F2(x))))}
-    ${row("Free assets", chg(c.before.free_assets, c.after.free_assets, Rm))}
+    ${row("SCR cover", chg(c.before.cover_ratio, c.after.cover_ratio, (x) => (x == null ? "–" : F2(x))), "", "scr_cover")}
+    ${row("Free assets", chg(c.before.free_assets, c.after.free_assets, Rm), "", "free_assets")}
     ${r.one_offs ? row("One-off costs now", `<b>${R(r.one_offs)}</b>`) : ""}
     ${r.extra_running_cost ? row("Running cost each quarter", `<b class="${r.extra_running_cost > 0 ? "dn" : "up"}">${r.extra_running_cost > 0 ? "+" : ""}${R(r.extra_running_cost)}</b>`) : ""}
     </tbody></table>

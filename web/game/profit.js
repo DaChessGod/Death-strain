@@ -43,11 +43,11 @@ function draw() {
 
 function metricsCard(r) {
   const m = r.metrics, s = r.summary;
-  const row = (k, v) => `<tr><td>${k}</td><td><b>${v}</b></td></tr>`;
+  const row = (k, v, x) => `<tr><td${x ? ` data-explain="${x}"` : ""}>${k}</td><td><b>${v}</b></td></tr>`;
   return `<div class="card"><div class="hd"><h3>Key metrics</h3><span class="note">one policy, level ${r.level}</span></div><table><tbody>
-    ${m ? row("NPV", R(m.npv)) + row("IRR", m.irr == null ? "none" : P(m.irr)) + row("Profit margin (NPV ÷ EPV premiums)", P(m.margin)) + row("Discounted payback", m.payback == null ? "never" : m.payback + " years") + row("Premium that meets your rule (G*)", R(r.g_star))
+    ${m ? row("NPV", R(m.npv), "npv") + row("IRR", m.irr == null ? "none" : P(m.irr), "irr") + row("Profit margin (NPV ÷ EPV premiums)", P(m.margin), "margin_pct") + row("Discounted payback", m.payback == null ? "never" : m.payback + " years", "payback") + row("Premium that meets your rule (G*)", R(r.g_star), "g_star")
       : `<tr><td colspan="2" class="note">NPV, IRR and margin unlock at model level 1.</td></tr>`}
-    ${row("Claims ratio", P(s.claims_ratio))}${row("Premium a year", R(r.premium))}${row("Rate per R1,000", F2(r.rate_per_1000))}</tbody></table></div>`;
+    ${row("Claims ratio", P(s.claims_ratio), "claims_ratio")}${row("Premium a year", R(r.premium))}${row("Rate per R1,000", F2(r.rate_per_1000))}</tbody></table></div>`;
 }
 
 function overview() {

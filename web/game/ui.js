@@ -32,6 +32,7 @@ export const ICON = {
   market: I('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
   history: I('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   save: I('<path d="M5 3h12l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>'),
+  model: I('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>'),
   collapse: I('<path d="M15 6l-6 6 6 6"/><path d="M4 4v16"/>'),
   help: I('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/>'),
 };

@@ -1,6 +1,7 @@
 // Claude-written. Play dashboard: company value and rank, KPI tiles with change since last quarter, solvency light, profit trend.
 import { F2, N, P, Rm, delta } from "./ui.js";
 import { COLORS, lineChart, sparkline } from "./charts.js";
+import { milestonesCard } from "./milestones.js";
 
 /** Solvency colour rules (docs/ui-plan.md): green cover >= 1.5, amber 1 to 1.5, red below 1, supervision or ruin. */
 export function solvency(s) {
@@ -31,20 +32,21 @@ export function renderPlay(summary, rows) {
         ${next(3, "Price a policy", "The profit test shows what one policy earns over its life before you sell any.", mini.pt, "profit", "Open Profit test →")}
       </div><p class="note">Previews above are illustrations. Your own numbers appear here after the first quarter.</p><div id="report"></div>`;
   }
-  const sv = solvency(summary), spark = (f) => (rows.length > 1 ? `<div class="spark">${sparkline(rows.map((r) => r[f]), COLORS.teal, 90, 26)}</div>` : "");
-  const tile = (k, v, d, f) => `<div class="card kpi"><span class="k">${k}</span><b>${v}</b><span class="d">${d}</span>${f ? spark(f) : ""}</div>`;
+  const sv = solvency(summary), spark = (f) => (rows.length > 1 ? `<div class="spark">${sparkline(rows.map((r) => r[f]), COLORS.teal, 56, 22)}</div>` : "");
+  const KEY = { in_force: "policies", premiums: "premium", profit: "profit", ae_count: "ae", cover_ratio: "scr_cover", free_assets: "free_assets", market_share: "market_share" };
+  const tile = (k, v, d, f) => `<div class="card kpi" data-explain="${KEY[f]}"><span class="k">${k}</span><b>${v}</b><span class="d">${d}</span>${f ? spark(f) : ""}</div>`;
   const d = (f, kind = "pct", up = true) => (b ? delta(a[f], b[f], kind, up) : `<span class="flat">first quarter</span>`);
   const caps = rows.map((r) => r.market_cap), labels = rows.map((r) => `Y${r.year}Q${r.q}`);
   return `
   <div class="row cols-main">
-    <div class="card kpi hero">
+    <div class="card kpi hero" data-explain="market_cap">
       <span class="k">Market cap · your rank by value created</span>
       <b>${Rm(a.market_cap)} <span class="pill ${a.rank === 1 ? "up" : "flat"}" style="font-size:.8rem;vertical-align:middle">#${a.rank} of ${a.n_ranked}</span></b>
       <span class="d">${d("market_cap")} · share price ${F2(a.share_price)} · value created ${Rm(a.value_created)}${a.top_rival_cap == null ? "" : ` · top rival ${Rm(a.top_rival_cap)}`}</span>
       <div style="position:absolute;right:1rem;top:1rem">${sparkline(caps)}</div>
       <p class="note" style="margin-top:.5rem">Share price times shares. Embedded value ${Rm(a.ev)} is free assets plus the value of the in-force book. The winner is whoever has created the most value: market cap plus dividends paid, less capital raised and starting capital.</p>
     </div>
-    <div class="card"><div class="hd"><h3>Solvency</h3></div>
+    <div class="card" data-explain="scr_cover"><div class="hd"><h3>Solvency</h3></div>
       <div class="kpi"><b class="${TONE[sv.tone]}" style="font-size:1.3rem">${sv.word}</b></div>
       <p class="note">${sv.text}</p>
       <div class="progress" style="height:8px"><i style="width:${Math.max(4, sv.frac * 100)}%;margin:0;animation:none;background:${BAR[sv.tone]}"></i></div></div>
@@ -70,6 +72,7 @@ export function renderPlay(summary, rows) {
         { name: "Industry average", color: COLORS.industry, values: rows.map((r) => r.industry_cap), dashed: true },
         { name: "Top rival", color: COLORS.blue, values: rows.map((r) => r.top_rival_cap), dashed: true }] })}</div>
   </div>
+  ${milestonesCard(rows)}
   ${a.lost_sales > 0 ? `<p class="warn"><b>You turned away ${N(a.lost_sales)} applicants</b> for lack of underwriter time. Hire underwriters (and desks) or move to simplified underwriting.</p>` : ""}
   <div class="card"><div class="hd"><h3>Last quarter's report</h3><span class="note">Quarters are run from the Decisions screen</span></div>
     <div id="report"><p class="note">Run a quarter to see the report.</p></div></div>`;
