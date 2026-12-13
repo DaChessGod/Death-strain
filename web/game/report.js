@@ -21,26 +21,28 @@ const MATHS = {
   strain: (r) => ({
     title: "Death strain",
     lines: [
-      "Death strain = actual death claims minus the reserve released by the lives that died (DSAR × deaths, less the reserve already held).",
-      `Expected death strain (EDS, on your reserving basis) ${rand(r.eds)}; actual (ADS) ${rand(r.ads)}.`,
-      `Mortality profit = EDS − ADS = ${rand(r.eds - r.ads)}. Positive means fewer deaths cost less than your basis assumed.`,
+      "Death strain at risk (DSAR) for a policy = sum insured − its reserve (never below 0). It is what a death costs you beyond the reserve you already hold.",
+      "Expected death strain (EDS) = Σ q × DSAR over the policies in force, where q is the reserving-basis death probability for the quarter. Actual death strain (ADS) = Σ DSAR of the lives that actually died.",
+      `This quarter EDS ${rand(r.eds)}, ADS ${rand(r.ads)}.`,
+      `Mortality profit = EDS − ADS = ${rand(r.eds - r.ads)}. Positive means deaths cost less than your basis expected.`,
     ],
   }),
   cover: (r) => ({
-    title: "Cover ratio and free assets",
+    title: "Cover ratio, free assets and status",
     lines: [
-      "Cover ratio = (assets − reserves) ÷ SCR. Below 1 is supervision; launching products needs 1.5.",
+      "SCR = 2.576 × √( Σ q(1−q) × DSAR² ) over the policies in force: a one-year, 99.5% claims-risk proxy.",
+      "Cover ratio = (assets − reserves) ÷ SCR. Launching a new product needs at least 1.5 and no supervision.",
       `Assets ${rand(r.assets)}, reserves ${rand(r.reserves_end)}, SCR ${rand(r.scr)}, so cover ratio = ${r.cover_ratio == null ? "no SCR yet" : f2(r.cover_ratio)}.`,
-      "Free assets = assets − 50% of an owned building − reserves − mortgage − the part of the sub loan above half of SCR − SCR.",
-      `Free assets now: ${rand(r.free_assets_end)}.`,
+      "Free assets = assets − half an owned building's value − reserves − mortgage − the part of the sub loan above half of SCR − SCR.",
+      `Free assets now ${rand(r.free_assets_end)}. Below 0 means supervision; assets below reserves means ruin, which is final.`,
     ],
   }),
   reserves: (r) => ({
     title: "Reserves",
     lines: [
-      "Reserve = expected present value of future claims and expenses less future premiums, on your reserving basis (net premium method).",
+      "By default the reserve is a gross premium reserve on your reserving basis: expected present value of future claims, expenses (renewal and claim) and renewal commission, less future premiums actually charged. A net-premium method (no expenses) is the alternative setting.",
       `Start of quarter ${rand(r.reserves_start)}; end ${rand(r.reserves_end)}.`,
-      "A heavier table or lower interest rate raises the reserve now and lowers future profit.",
+      "A heavier table, higher multiplier or lower interest rate raises the reserve now and lowers future profit.",
     ],
   }),
   income: (r) => ({

@@ -19,3 +19,7 @@ button.maths { padding: 0 .4rem; font-size: .75rem; margin-left: .4rem; }
 #drawer[hidden] { display: none; }
 .heat td { text-align: center; color: #fff; text-shadow: 0 0 2px rgba(0,0,0,.6); min-width: 5rem; }
 .heat td.niche { outline: 3px solid #e0a020; outline-offset: -3px; }
+.bar { display: flex; height: 1.6rem; margin: .5rem 0 1rem; border-radius: 4px; overflow: hidden; font-size: .7rem; }
+.seg { padding: 0 .3rem; color: #fff; overflow: hidden; white-space: nowrap; background: #6b7a8f; }
+.seg-claims { background: #7a4a4a; } .seg-commission { background: #8a6d2e; } .seg-expenses { background: #6b6a64; }
+.seg-interest { background: #3b6e8f; } .seg-tax { background: #5a4a7a; } .seg-profit { background: #2f7a4f; }

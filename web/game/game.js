@@ -1,5 +1,7 @@
 // Claude-written. Game shell: talks to web/py/game_api.py through PyWorker.game().
 import { PyWorker } from "../lib/py-worker.js";
+import { showHistory } from "./postmortem.js";
+import { runProfit } from "./profit.js";
 import { showMarket } from "./market.js";
 import { closeMaths, showReport } from "./report.js";
 import { collectDecisions, loadDecisions } from "./decisions.js";
@@ -15,6 +17,7 @@ function show(screen) {
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== screen;
   for (const t of document.querySelectorAll(".tab")) t.setAttribute("aria-current", String(t.dataset.screen === screen));
   if (screen === "market") refreshMarket();
+  if (screen === "history") showHistory(py, summary);
   if (screen === "decisions") loadDecisions(py).catch((e) => ($("decisions-form").textContent = "Failed: " + e.message));
 }
 
@@ -80,7 +83,7 @@ async function stepOnce(withDecisions) {
     showReport(out.report);
     await autosave();
     $("run-err").textContent = "";
-    busy(null); render(); show("play"); return;
+    busy(null); render(); show(summary.status === "ruined" || summary.game_over ? "history" : "play"); return;
   } catch (e) { $("run-err").textContent = "Refused: " + e.message; if (withDecisions) alert("Refused: " + e.message); }
   busy(null); render();
 }
@@ -101,6 +104,7 @@ async function main() {
   $("go").onclick = newGame;
   $("step").onclick = () => stepOnce(false);
   $("drawer-close").onclick = closeMaths;
+  $("pt-run").onclick = () => runProfit(py);
   $("run").onclick = () => stepOnce(true);
   $("n_lives").oninput = updateSizeNote; updateSizeNote();
   $("import").onclick = () => $("file").click();

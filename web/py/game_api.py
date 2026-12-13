@@ -18,6 +18,8 @@ from deathstrain.game_state import (
     OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, TREATY_KINDS, UNDERWRITING_LEVELS,
     BasisChoice, Decisions, PricingAssumptions, ProductDecision, ProfitCriterion, Treaty,
 )
+from deathstrain.products import PRODUCTS
+from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
 from deathstrain.sim import starter_price_list
 from deathstrain.overview import market_overview
 from deathstrain.state import GameConfig
@@ -25,7 +27,7 @@ from loaders.world import load_world_inputs
 
 PLAYER = "You"
 _inputs = None
-G = {"market": None, "cfg": None, "history": []}
+G = {"market": None, "cfg": None, "history": [], "log": []}
 
 
 def jsonable(o):
@@ -80,7 +82,7 @@ def _build(cfg: dict):
 
 def new_game(cfg_json: str) -> str:
     cfg = json.loads(cfg_json)
-    G["market"], G["cfg"], G["history"] = _build(cfg), cfg, []
+    G["market"], G["cfg"], G["history"], G["log"] = _build(cfg), cfg, [], []
     return summary()
 
 
@@ -188,6 +190,22 @@ def setup_view() -> str:
     })
 
 
+def _log(r, state) -> None:
+    """One compact row per quarter, kept for the post-mortem and trend charts."""
+    spy = state.config.steps_per_year
+    n = state.step - state.start_step
+    G["log"].append({
+        "n": n, "year": (n - 1) // spy + 1, "q": (n - 1) % spy + 1, "assets": r.assets, "reserves": r.reserves_end,
+        "scr": r.scr, "free_assets": r.free_assets_end, "cover_ratio": r.cover_ratio, "premiums": r.premiums,
+        "claims": r.claims_paid, "expenses": r.expenses + r.overhead, "ae_count": r.ae_count, "status": r.status,
+        "in_force": float(sum(r.in_force_end)), "market_share": r.market_share,
+    })
+
+
+def log() -> str:
+    return _dumps(G["log"])
+
+
 def step(decisions_json: str = "{}") -> str:
     m = G["market"]
     if m is None:
@@ -198,6 +216,7 @@ def step(decisions_json: str = "{}") -> str:
         raw = {"marketing_budget": m.state.world.ops.marketing_m0, "note": "starter defaults"}
     dec = decisions_from(raw)
     reports = m.play({PLAYER: dec})
+    _log(reports[PLAYER], m.state)
     G["history"].append(raw)
     return _dumps({"summary": json.loads(summary()), "report": reports[PLAYER]})
 
@@ -220,6 +239,31 @@ def summary() -> str:
     })
 
 
+def profit_test(code: str, sex: int, age: int, term: int, sum_insured: float, level: int | None = None) -> str:
+    """Profit test of one model point at your current price list. `level` defaults to the product's model level
+    (0 totals only, 1 by-year grid and measures, 2 adds stresses and capital)."""
+    st = G["market"].state
+    ins = st.insurers[PLAYER]
+    line = ins.products[code]
+    if term not in (10, 15, 20):
+        raise ValueError("term must be 10, 15 or 20")
+    if not 18 <= age <= 65:
+        raise ValueError("entry age must be 18 to 65")
+    rate = float(line.price_list[int(sex), int(age) - 18, (10, 15, 20).index(int(term))])
+    if rate != rate:
+        raise ValueError("no rate for that age and term")
+    mp = ModelPoint(PRODUCTS[code], int(sex), int(age), int(term), float(sum_insured), rate * float(sum_insured) / 1000.0)
+    setup = setup_from_insurer(st.world, ins, code)
+    a = setup.assumptions(int(sex), int(age), int(term))
+    lvl = line.model_level if level is None else int(level)
+    res = run_profit_test(mp, a, line.criterion, lvl, n_policies=max(1, int(ins.operations.staff.get("operations", 1)) * 100))
+    out = jsonable(res)
+    out["premium"] = mp.premium
+    out["rate_per_1000"] = rate
+    out["model_level"] = line.model_level
+    return json.dumps(out, separators=(",", ":"))
+
+
 def market_view(top: int = 5) -> str:
     """Niche finder and market overview for the screen: rate cards cut to sample ages (term 20)."""
     ov = market_overview(G["market"].state, PLAYER, None, int(top))
@@ -240,8 +284,8 @@ def load_save(save_json: str) -> str:
     sv = json.loads(save_json)
     if sv.get("version") != 1:
         raise ValueError("unknown save version")
-    G["market"], G["cfg"], G["history"] = _build(sv["config"]), sv["config"], []
+    G["market"], G["cfg"], G["history"], G["log"] = _build(sv["config"]), sv["config"], [], []
     for raw in sv["history"]:
-        G["market"].play({PLAYER: decisions_from(raw)})
+        _log(G["market"].play({PLAYER: decisions_from(raw)})[PLAYER], G["market"].state)
         G["history"].append(raw)
     return summary()

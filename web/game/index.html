@@ -16,7 +16,9 @@
     <button class="tab ghost" data-screen="start">Start</button>
     <button class="tab ghost" data-screen="play" disabled>Play</button>
     <button class="tab ghost" data-screen="decisions" disabled>Decisions</button>
+    <button class="tab ghost" data-screen="profit" disabled>Profit test</button>
     <button class="tab ghost" data-screen="market" disabled>Market</button>
+    <button class="tab ghost" data-screen="history" disabled>History</button>
   </nav>
   <span id="clock" class="note"></span>
 </header>
@@ -55,6 +57,23 @@
   <div id="decisions-form"></div>
   <p><button id="run">Run the quarter with these decisions</button>
      <span class="note" id="run-err"></span></p>
+</section>
+
+<section id="profit" class="screen" hidden>
+  <h2>Profit test</h2>
+  <div class="grid">
+    <label>Sex <select id="pt-sex"><option value="0">Male</option><option value="1">Female</option></select></label>
+    <label>Entry age <input id="pt-age" type="number" min="18" max="65" value="40"></label>
+    <label>Term <select id="pt-term"><option>10</option><option>15</option><option selected>20</option></select></label>
+    <label>Sum insured (R) <input id="pt-sum" type="number" step="50000" value="500000"></label>
+  </div>
+  <p><button id="pt-run">Run profit test</button></p>
+  <div id="pt-out"></div>
+</section>
+
+<section id="history" class="screen" hidden>
+  <h2>History</h2>
+  <div id="history-body"></div>
 </section>
 
 <section id="market" class="screen" hidden>
