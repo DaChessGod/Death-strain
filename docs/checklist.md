@@ -193,8 +193,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [x] D · Profit criterion chosen by the player (target margin / NPV / IRR / payback); solve for $G^*$: closed form for margin and NPV, bisection for IRR and payback
 - [x] D · Level 0 summary: breakdown bar, claims ÷ premiums, undiscounted expected profit per policy
 - [ ] D · Tests: at the equivalence premium with all bases equal, $i_A$ = RDR = $i$, no lapses and $\lambda = 0$, NPV = 0; $G^*$ hits its target; R cross-check of one profit signature
-- [ ] D · `export_xlsx.py` (openpyxl): Read me, Assumptions, Reserves, Profit test, Check sheets, all live formulas, observable data only (`products.md` §6)
-- [ ] D · Test: recalculate the .xlsx with LibreOffice headless in CI; every formula cell equals the engine to 1e-9
+- [x] D · `export_xlsx.py` (openpyxl): Read me, Assumptions, Reserves, Profit test, Check sheets, all live formulas, observable data only (`products.md` §6)
+- [x] D · Test: recalculate the .xlsx with LibreOffice headless in CI; every formula cell equals the engine to 1e-9 (IRR cell to 1e-6: the spreadsheet IRR iterates; everything else 1e-9)
 - [x] D · Interest column at the earned rate $i_A$ (8.5% fixed in the demo, assumption) with reserves on $i$; show investment profit separately (`products.md` §5.2)
 - [ ] D · Play-test balance check: at default settings an endowment at the market premium beats level term on NPV per policy and return on capital; tune $i_A$ and the bots' product mix
 - [x] D · Level 2: stress tests (mortality, lapses, expenses, interest), margin strip by entry age and sex, capital strain and return on capital (done in `profit_test.py`: stresses, margin strip, SCR capital view, zeroisation; extra reserve method in products.md §5; after-tax signature added 13 Dec)
