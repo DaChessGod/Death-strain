@@ -55,3 +55,43 @@ def test_market_profit_test_and_log():
     game_api.step("{}")
     rows = json.loads(game_api.log())
     assert [r["n"] for r in rows] == [1, 2] and rows[0]["premiums"] > 0  # starter plan sells
+
+
+def test_impact_preview_changes_nothing_and_reacts_to_price():
+    game_api.new_game(json.dumps(CFG))
+    game_api.step("{}")
+    game_api.step("{}")
+    before = game_api.summary()
+    base = json.loads(game_api.impact_preview("{}"))
+    assert base["refused"] is None and base["cover"]["before"] == base["cover"]["after"]
+    assert base["profit_point"]["before"]["premium"] == base["profit_point"]["after"]["premium"]
+    a = json.loads(game_api.setup_view())["products"]["level_term"]["assumptions"]
+    dear = json.loads(game_api.impact_preview(json.dumps({"products": {"level_term": {"assumptions": {**a, "margin": a["margin"] + 0.2}}}})))
+    assert dear["rates"]["after"][0] > dear["rates"]["before"][0]
+    assert dear["share"]["after"] < dear["share"]["before"]  # dearer rates, smaller share of sales
+    loan = json.loads(game_api.impact_preview(json.dumps({"hire": {"underwriter": 2}})))
+    assert loan["one_offs"] > 0 and loan["cover"]["after"]["free_assets"] < loan["cover"]["before"]["free_assets"]
+    bad = json.loads(game_api.impact_preview(json.dumps({"fire": {"underwriter": 999}})))
+    assert bad["refused"]
+    assert game_api.summary() == before
+
+
+def test_new_business_value_matches_policies_sold():
+    game_api.new_game(json.dumps(CFG))
+    assert json.loads(game_api.new_business())["n"] == 0
+    for _ in range(3):
+        game_api.step("{}")
+    nb = json.loads(game_api.new_business())
+    rows = json.loads(game_api.log())
+    assert nb["n"] == rows[-1]["new_business"] > 0
+    assert abs(nb["annual_premium"]) > 0 and nb["totals"]["premiums"] > 0
+
+
+def test_new_business_npv_needs_level_1():
+    game_api.new_game(json.dumps(CFG))
+    for _ in range(3):
+        game_api.step("{}")
+    assert "npv" not in json.loads(game_api.new_business())
+    game_api.G["market"].state.insurers["You"].products["level_term"].model_level = 1
+    nb = json.loads(game_api.new_business())
+    assert "npv" in nb and nb["margin"] is not None

@@ -24,6 +24,7 @@ from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insu
 from deathstrain.sim import starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
 from deathstrain.overview import market_overview
+from deathstrain.preview import new_business_value, preview
 from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
 
@@ -196,37 +197,89 @@ def setup_view() -> str:
                   "offices": oa.offices, "broker_fee": oa.broker_fee, "launch_cover": oa.launch_cover,
                   "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years},
         "cover_ratio": ins.cover_ratio, "free_assets": ins.free_assets, "assets": ins.assets,
+        "shares": {"price": ins.shareholding.price, "shares": ins.shareholding.shares, "max_dividend": max_dividend(ins),
+                   "issue_price": issue_price(ins), "dividend_allowed_now": st.step % st.config.steps_per_year == 0 and len(ins.shareholding.ev_history) >= 2},
     })
 
 
-def _log(r, state) -> None:
-    """One compact row per quarter, kept for the post-mortem and trend charts."""
+def profit_of(r) -> float:
+    """Operating profit of one quarter before tax: cash result less the change in reserves (as at year end)."""
+    return (r.premiums + r.investment_income - r.claims_paid - r.commission - r.expenses - r.overhead
+            - r.reinsurance_premium + r.reinsurance_recoveries + r.reinsurance_commission - (r.reserves_end - r.reserves_start))
+
+
+def _log(reports, state) -> None:
+    """One compact row per quarter, kept for the post-mortem, trend charts and the dashboard."""
+    r = reports[PLAYER]
     spy = state.config.steps_per_year
     n = state.step - state.start_step
+    sh = {k: reports[k].shares for k in state.insurers}
+    live = [k for k, i in state.insurers.items() if i.status != "ruined"]
+    rivals = [k for k in live if k != PLAYER]
+    mine = sh[PLAYER]
+    rank = 1 + sum(1 for k in live if k != PLAYER and sh[k].value_created > mine.value_created)  # ranked by value created
+    avg = lambda f: float(np.mean([f(k) for k in rivals])) if rivals else None  # noqa: E731
     G["log"].append({
         "n": n, "year": (n - 1) // spy + 1, "q": (n - 1) % spy + 1, "assets": r.assets, "reserves": r.reserves_end,
         "scr": r.scr, "free_assets": r.free_assets_end, "cover_ratio": r.cover_ratio, "premiums": r.premiums,
         "claims": r.claims_paid, "expenses": r.expenses + r.overhead, "ae_count": r.ae_count, "status": r.status,
         "in_force": float(sum(r.in_force_end)), "market_share": r.market_share,
+        "profit": profit_of(r), "ev": mine.ev, "market_cap": mine.market_cap, "share_price": mine.price,
+        "value_created": mine.value_created, "rank": rank, "n_ranked": len(live),
+        "industry_profit": avg(lambda k: profit_of(reports[k])), "industry_cap": avg(lambda k: sh[k].market_cap),
+        "top_rival_cap": max((sh[k].market_cap for k in rivals), default=None),
+        "top_rival_created": max((sh[k].value_created for k in rivals), default=None),
+        "industry_share": float(np.mean([reports[k].market_share for k in rivals])) if rivals else None,
+        "top_rival_share": max((reports[k].market_share for k in rivals), default=None),
+        "new_business": float(sum(r.new_business)), "lost_sales": r.lost_sales,
     })
+
+
+def last_report() -> str:
+    r = G["market"].last_reports.get(PLAYER)
+    return _dumps(r)
+
+
+def decision_history() -> str:
+    """The raw decisions given at each played step, for the History screen's event markers."""
+    return _dumps(G["history"])
 
 
 def log() -> str:
     return _dumps(G["log"])
 
 
+def _with_starter_plan(raw: dict) -> dict:
+    """Stepping with no decisions at set-up: modest marketing so you sell."""
+    if not raw and G["market"].state.insurers[PLAYER].decisions is None:
+        return {"marketing_budget": 1_000_000, "sign_broker": True, "channels_on": {"broker": True, "direct": True},
+                "move_office_to": "large", "note": "starter defaults"}
+    return raw
+
+
+def impact_preview(decisions_json: str = "{}") -> str:
+    """Expected effect of the draft decisions, from engine calculations on a copy (preview.py). Changes nothing."""
+    raw = _with_starter_plan(json.loads(decisions_json or "{}"))
+    try:
+        dec = decisions_from(raw)
+    except (ValueError, TypeError, KeyError) as e:
+        return _dumps({"refused": str(e)})
+    return _dumps(preview(G["market"].state, PLAYER, dec))
+
+
+def new_business(code: str = "level_term") -> str:
+    """Value of new business over the last quarter's sales (preview.new_business_value)."""
+    return _dumps(new_business_value(G["market"].state, PLAYER, code))
+
+
 def step(decisions_json: str = "{}") -> str:
     m = G["market"]
     if m is None:
         raise RuntimeError("no game running")
-    raw = json.loads(decisions_json or "{}")
-    ins = m.state.insurers[PLAYER]
-    if not raw and ins.decisions is None:  # stepping with no decisions at set-up: modest marketing so you sell
-        raw = {"marketing_budget": 1_000_000, "sign_broker": True, "channels_on": {"broker": True, "direct": True},
-               "move_office_to": "large", "note": "starter defaults"}
+    raw = _with_starter_plan(json.loads(decisions_json or "{}"))
     dec = decisions_from(raw)
     reports = m.play({PLAYER: dec})
-    _log(reports[PLAYER], m.state)
+    _log(reports, m.state)
     G["history"].append(raw)
     return _dumps({"summary": json.loads(summary()), "report": reports[PLAYER]})
 
@@ -302,6 +355,6 @@ def load_save(save_json: str) -> str:
         raise ValueError("unknown save version")
     G["market"], G["cfg"], G["history"], G["log"] = _build(sv["config"]), sv["config"], [], []
     for raw in sv["history"]:
-        _log(G["market"].play({PLAYER: decisions_from(raw)})[PLAYER], G["market"].state)
+        _log(G["market"].play({PLAYER: decisions_from(raw)}), G["market"].state)
         G["history"].append(raw)
     return summary()

@@ -1,56 +1,92 @@
 // Claude-written. Game shell: talks to web/py/game_api.py through PyWorker.game().
 import { PyWorker } from "../lib/py-worker.js";
 import { showHistory } from "./postmortem.js";
-import { runProfit } from "./profit.js";
+import { openProfit, runProfit, staleProfit } from "./profit.js";
 import { showMarket } from "./market.js";
 import { closeMaths, showReport } from "./report.js";
-import { collectDecisions, loadDecisions } from "./decisions.js";
+import { renderPlay } from "./play.js";
+import { debrief, guideCard, guideOff, setGuide } from "./guide.js";
+import { collectDecisions, loadDecisions, openSection, resetDraft } from "./decisions.js";
+import { $, F2, HEART, ICON, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
-const $ = (id) => document.getElementById(id);
 const AUTOSAVE = "deathstrain.autosave.v1";
-const rand = (x) => "R" + (x == null ? "–" : Math.round(x).toLocaleString("en-ZA").replace(/\s/g, " "));
-const pct = (x) => (x == null ? "–" : (x * 100).toFixed(1) + "%");
+const SCREENS = {
+  start: ["New game", "Set up the world and your rivals", "Start"],
+  play: ["Your insurer at a glance", "How the company stands after the last quarter", "Play"],
+  decisions: ["Decisions", "Set your strategy for the coming quarter", "Decisions"],
+  profit: ["Profit test", "See how a policy performs, and what it is worth", "Profit test"],
+  market: ["Market", "Find your niche and grow your share", "Market"],
+  history: ["History", "How the company got here", "History"],
+};
 
-let py, summary = null;
+let py, summary = null, savedAt = null, current = "start";
 
 function show(screen) {
+  current = screen;
+  showError(null);
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== screen;
-  for (const t of document.querySelectorAll(".tab")) t.setAttribute("aria-current", String(t.dataset.screen === screen));
-  if (screen === "market") refreshMarket();
-  if (screen === "history") showHistory(py, summary);
-  if (screen === "decisions") loadDecisions(py).catch((e) => ($("decisions-form").textContent = "Failed: " + e.message));
+  for (const t of document.querySelectorAll(".nav[data-screen]")) t.setAttribute("aria-current", String(t.dataset.screen === screen));
+  refreshGuide();
+  $("title").textContent = SCREENS[screen][0];
+  $("subtitle").textContent = SCREENS[screen][1];
+  if (screen === "play") refreshPlay();
+  if (screen === "profit") openProfit(py).catch((e) => showError(e.message));
+  if (screen === "market") refreshMarket().catch((e) => { console.error(e.stack); showError(e.message); });
+  if (screen === "history") showHistory(py, summary).catch((e) => showError(e.message));
+  // The draft is kept: the form is only rebuilt when a quarter has run (or "Reset to current").
+  if (screen === "decisions") loadDecisions(py).catch((e) => showError(e.message, "Could not load the Decisions screen"));
 }
 
 function busy(msg) {
   $("loading").hidden = !msg;
-  $("loading").textContent = msg ?? "";
+  $("loading-msg").textContent = msg ?? "";
   for (const b of document.querySelectorAll("button")) b.disabled = !!msg || b.dataset.locked === "1";
 }
 
 function updateTabs() {
-  for (const t of document.querySelectorAll(".tab")) {
+  for (const t of document.querySelectorAll(".nav[data-screen]")) {
     const need = t.dataset.screen !== "start";
     t.dataset.locked = need && !summary ? "1" : "0";
     t.disabled = need && !summary;
   }
+  $("exportsave").dataset.locked = summary ? "0" : "1";
+  $("exportsave").disabled = !summary;
+}
+
+function autosavedText() {
+  if (!savedAt) return "";
+  const m = Math.floor((Date.now() - savedAt) / 60000);
+  return `<span class="dot"></span>Autosaved ${m < 1 ? "just now" : m + "m ago"}`;
+}
+
+async function refreshGuide() {
+  const el = $("guide");
+  if (!summary) { el.innerHTML = ""; return; }
+  try {
+    const rows = summary.played_steps ? await py.game("log") : [];
+    const report = summary.played_steps ? await py.game("last_report") : null;
+    el.innerHTML = (current === "play" ? debrief(summary, rows, report) : "") || guideCard(current, summary, rows, report);
+  } catch { el.innerHTML = ""; }
+}
+
+async function refreshPlay() {
+  if (!summary) return;
+  const rows = await py.game("log");
+  $("play-body").innerHTML = renderPlay(summary, rows);
+  if (rows.length) showReport(await py.game("last_report"));
 }
 
 function render() {
   updateTabs();
   if (!summary) return;
   const s = summary;
-  $("clock").textContent = `Year ${s.year}, Q${s.quarter} · seed ${s.seed}`;
-  $("when").textContent = s.game_over ? "Game over" : `Year ${s.year}, quarter ${s.quarter} (step ${s.played_steps} of ${s.total_steps})`;
-  $("kpis").innerHTML = [
-    ["Assets", rand(s.cash)], ["Free assets", rand(s.free_assets)],
-    ["Cover ratio", s.cover_ratio == null ? "–" : s.cover_ratio.toFixed(2)], ["Market share", pct(s.market_share)],
-  ].map(([k, v]) => `<div class="kpi"><b>${v}</b><span>${k}</span></div>`).join("");
-  $("step").disabled = s.game_over;
-  $("step").dataset.locked = s.game_over ? "1" : "0";
+  $("clock").hidden = false;
+  $("clock").textContent = s.game_over ? "Game over" : `Year ${s.year} · Q${s.quarter}`;
+  $("autosaved").innerHTML = autosavedText();
 }
 
 async function autosave() {
-  try { localStorage.setItem(AUTOSAVE, await py.call("game", { fn: "save", args: [] })); } catch {}
+  try { localStorage.setItem(AUTOSAVE, await py.call("game", { fn: "save", args: [] })); savedAt = Date.now(); $("autosaved").innerHTML = autosavedText(); } catch {}
 }
 
 async function newGame() {
@@ -61,31 +97,31 @@ async function newGame() {
   busy("Building the world and running the incumbents' warm-up years. About 20 seconds at 500,000 lives…");
   try {
     summary = await py.game("new_game", JSON.stringify(cfg));
+    resetDraft(); staleProfit();
     await autosave();
-    render(); show("market");
-  } catch (e) { alert("Could not start: " + e.message); }
-  busy(null); render();
+    busy(null); render(); show("market"); return;
+  } catch (e) { busy(null); render(); showError(e.message, "Could not start the game"); return; }
 }
 
 async function loadSave(text) {
   busy("Replaying the saved game…");
-  try { summary = await py.game("load_save", text); render(); show("play"); }
-  catch (e) { alert("Could not load: " + e.message); }
-  busy(null); render();
+  try { summary = await py.game("load_save", text); resetDraft(); staleProfit(); busy(null); render(); show("play"); return; }
+  catch (e) { busy(null); render(); showError(e.message, "Could not load that save"); return; }
 }
 
-async function stepOnce(withDecisions) {
-  const dec = withDecisions ? collectDecisions() : {};
+async function runQuarter() {
+  let dec;
+  try { dec = collectDecisions(); } catch (e) { showError(e.message, "Check your decisions"); return; }
   busy("Running the quarter…");
   try {
+    const before = summary;
     const out = await py.game("step", JSON.stringify(dec));
-    summary = out.summary;
-    showReport(out.report);
+    summary = out.summary; resetDraft(); staleProfit();
     await autosave();
-    $("run-err").textContent = "";
-    busy(null); render(); show(summary.status === "ruined" || summary.game_over ? "history" : "play"); return;
-  } catch (e) { $("run-err").textContent = "Refused: " + e.message; if (withDecisions) alert("Refused: " + e.message); }
-  busy(null); render();
+    busy(null); render();
+    toast(`<b>Year ${before.year}, Q${before.quarter} done.</b><br>Premiums ${Rm(out.report.premiums)}, cover ${F2(out.report.cover_ratio)}, free assets ${Rm(out.report.free_assets_end)}.`);
+    show(summary.status === "ruined" || summary.game_over ? "history" : "play"); return;
+  } catch (e) { busy(null); render(); showError(e.message, "The engine refused those decisions"); }
 }
 
 async function refreshMarket() {
@@ -100,12 +136,24 @@ function updateSizeNote() {
 }
 
 async function main() {
-  document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => show(t.dataset.screen)));
+  document.querySelectorAll(".nav[data-screen]").forEach((t) => {
+    const [, , label] = SCREENS[t.dataset.screen];
+    t.innerHTML = ICON[t.dataset.screen] + `<span>${label}</span>`;
+    t.addEventListener("click", () => show(t.dataset.screen));
+  });
+  $("logo-ico").innerHTML = HEART; $("exportsave").innerHTML = ICON.save + "<span>Download save</span>"; $("help").innerHTML = ICON.help + "<span>Guide</span>";
+  setInterval(() => { if (savedAt) $("autosaved").innerHTML = autosavedText(); }, 20000);
+  $("decisions").addEventListener("click", (e) => { if (e.target.closest("[data-act=run]")) runQuarter(); });
+  document.addEventListener("goto", async (e) => { show(e.detail.screen); await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); });
+  $("guide").addEventListener("click", (e) => {
+    const g = e.target.closest("[data-guide]"); if (!g) return;
+    if (g.dataset.guide === "skip" || g.dataset.guide === "done") { setGuide(true); refreshGuide(); if (current === "play") refreshPlay(); }
+    if (g.dataset.guide === "goto") show("decisions");
+  });
+  $("help").onclick = () => { setGuide(false); if (summary) show(summary.played_steps === 0 ? "market" : "play"); toast("Guide switched back on. It covers your first year."); };
   $("go").onclick = newGame;
-  $("step").onclick = () => stepOnce(false);
   $("drawer-close").onclick = closeMaths;
   $("pt-run").onclick = () => runProfit(py);
-  $("run").onclick = () => stepOnce(true);
   $("n_lives").oninput = updateSizeNote; updateSizeNote();
   $("import").onclick = () => $("file").click();
   $("file").onchange = async (e) => { const f = e.target.files[0]; if (f) await loadSave(await f.text()); };
@@ -127,4 +175,4 @@ async function main() {
     `<tr><td>${r.name}</td><td>${r.entry}</td><td>${r.kind}</td><td>${pct(r.margin)}</td></tr>`).join("");
   busy(null); updateTabs(); show("start");
 }
-main().catch((e) => { $("loading").hidden = false; $("loading").classList.add("err"); $("loading").textContent = "Failed: " + e.message; });
+main().catch((e) => { $("loading").hidden = false; $("loading").classList.add("err"); $("loading-msg").textContent = "Failed to start: " + e.message; });

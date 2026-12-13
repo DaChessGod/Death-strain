@@ -1,87 +1,91 @@
 <!DOCTYPE html>
-<!-- Claude-written. The playable game shell: Start screen, quarter stepper, saves. Desktop first. -->
+<!-- Claude-written. The playable game shell: sidebar, screens, toasts. Desktop first (docs/ui-plan.md). -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Death Strain: play</title>
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="../style.css">
   <link rel="stylesheet" href="game.css">
 </head>
 <body>
-<header class="bar">
-  <strong>Death <span>Strain</span></strong>
-  <nav id="tabs">
-    <button class="tab ghost" data-screen="start">Start</button>
-    <button class="tab ghost" data-screen="play" disabled>Play</button>
-    <button class="tab ghost" data-screen="decisions" disabled>Decisions</button>
-    <button class="tab ghost" data-screen="profit" disabled>Profit test</button>
-    <button class="tab ghost" data-screen="market" disabled>Market</button>
-    <button class="tab ghost" data-screen="history" disabled>History</button>
-  </nav>
-  <span id="clock" class="note"></span>
-</header>
+<div id="app">
+  <aside id="side">
+    <div class="logo"><span id="logo-ico"></span><div>DEATH<br><span>STRAIN</span></div></div>
+    <nav id="tabs" style="display:contents">
+      <button class="nav" data-screen="start"></button>
+      <button class="nav" data-screen="play" disabled></button>
+      <button class="nav" data-screen="decisions" disabled></button>
+      <button class="nav" data-screen="profit" disabled></button>
+      <button class="nav" data-screen="market" disabled></button>
+      <button class="nav" data-screen="history" disabled></button>
+    </nav>
+    <div class="side-gap"></div>
+    <button class="nav minor" id="help"></button>
+    <button class="nav minor" id="exportsave" disabled></button>
+  </aside>
 
-<div id="loading" class="status">Starting the engine…</div>
+  <main id="main">
+    <div id="top">
+      <div><h1 id="title">New game</h1><div class="sub" id="subtitle"></div></div>
+      <div class="right"><span id="clock" class="chip" hidden></span><span id="autosaved"></span></div>
+    </div>
+    <div id="banner"></div>
+    <div id="guide" style="margin-bottom:1rem"></div>
 
-<section id="start" class="screen" hidden>
-  <h2>New game</h2>
-  <div class="grid">
-    <label>Lives in the population <input id="n_lives" type="number" min="10000" max="1000000" step="10000" value="500000"></label>
-    <label>Years to play <input id="horizon" type="number" min="20" max="40" value="20"></label>
-    <label>Time step <select id="dt"><option value="0.25">Quarterly</option><option value="1">Yearly</option></select></label>
-    <label>Seed <input id="seed" type="number" value="1"></label>
-    <label>Market activity (share of uninsured adults shopping each year) <input id="activity" type="number" min="0.04" max="1" step="0.02" value="0.4"></label>
-    <label>Incumbent rivals <input id="n_inc" type="number" min="0" max="12" value="4"></label>
-    <label>Start-up rivals <input id="n_start" type="number" min="0" max="12" value="8"></label>
-  </div>
-  <p class="note" id="size-note"></p>
-  <p><button id="go">Start game</button>
-     <button id="import" class="ghost">Load save file…</button><input id="file" type="file" accept=".json" hidden>
-     <button id="resume" class="ghost" hidden>Resume autosave</button></p>
-  <h2>Rivals</h2>
-  <table id="rivals"><thead><tr><th>Insurer</th><th>Entry</th><th>Pricing</th><th>Margin</th></tr></thead><tbody></tbody></table>
-</section>
+    <section id="start" class="screen" hidden>
+      <p class="hero"><b>Run a life insurer.</b> Price term cover, hire staff, hold enough capital, and out-grow the rivals. You are judged on the value of your company, so every number you see comes from the actuarial engine.</p>
+      <div class="start-grid">
+        <div class="card">
+          <h3>New game</h3>
+          <div class="grid">
+            <label>Lives in the population <input id="n_lives" type="number" min="10000" max="1000000" step="10000" value="500000"></label>
+            <label>Years to play <input id="horizon" type="number" min="20" max="40" value="20"></label>
+            <label>Time step <select id="dt"><option value="0.25">Quarterly</option><option value="1">Yearly</option></select></label>
+            <label>Seed <input id="seed" type="number" value="1"></label>
+            <label>Market activity <input id="activity" type="number" min="0.04" max="1" step="0.02" value="0.4"></label>
+            <label>Incumbent rivals <input id="n_inc" type="number" min="0" max="12" value="4"></label>
+            <label>Start-up rivals <input id="n_start" type="number" min="0" max="12" value="8"></label>
+          </div>
+          <p class="note">Market activity is the share of uninsured adults shopping each year.</p>
+          <p class="note" id="size-note"></p>
+          <p><button id="go">Start game</button>
+             <button id="import" class="ghost">Load save file…</button><input id="file" type="file" accept=".json" hidden>
+             <button id="resume" class="ghost" hidden>Resume autosave</button></p>
+        </div>
+        <div class="card"><h3>Rivals</h3>
+          <table id="rivals"><thead><tr><th>Insurer</th><th>Entry</th><th>Pricing</th><th>Margin</th></tr></thead><tbody></tbody></table></div>
+      </div>
+    </section>
 
-<section id="play" class="screen" hidden>
-  <h2 id="when"></h2>
-  <div id="kpis" class="kpis"></div>
-  <p class="note">Stepping with no decisions on your first quarter applies a starter plan: R1m a quarter marketing, a broker agreement, both channels on and a larger office. Hire underwriters and operations staff the quarter after, or you will turn buyers away. Use the Decisions tab for real choices.</p>
-  <p><button id="step">Step one quarter</button> <button id="exportsave" class="ghost">Download save</button></p>
-  <h2>Last quarter</h2>
-  <div id="report"><p class="note">Run a quarter to see the report.</p></div>
-</section>
+    <section id="play" class="screen" hidden>
+      <div id="play-body"></div>
+    </section>
 
-<section id="decisions" class="screen" hidden>
-  <h2>Decisions for the coming quarter</h2>
-  <div id="decisions-form"></div>
-  <p><button id="run">Run the quarter with these decisions</button>
-     <span class="note" id="run-err"></span></p>
-</section>
+    <section id="decisions" class="screen" hidden>
+      <div id="decisions-form"></div>
+    </section>
 
-<section id="profit" class="screen" hidden>
-  <h2>Profit test</h2>
-  <div class="grid">
-    <label>Sex <select id="pt-sex"><option value="0">Male</option><option value="1">Female</option></select></label>
-    <label>Entry age <input id="pt-age" type="number" min="18" max="65" value="40"></label>
-    <label>Term <select id="pt-term"><option>10</option><option>15</option><option selected>20</option></select></label>
-    <label>Sum insured (R) <input id="pt-sum" type="number" step="50000" value="500000"></label>
-  </div>
-  <p><button id="pt-run">Run profit test</button></p>
-  <div id="pt-out"></div>
-</section>
+    <section id="profit" class="screen" hidden>
+      <div class="card">
+        <div class="grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+          <label>Sex <select id="pt-sex"><option value="0">Male</option><option value="1">Female</option></select></label>
+          <label>Entry age <input id="pt-age" type="number" min="18" max="65" value="40"></label>
+          <label>Term <select id="pt-term"><option>10</option><option>15</option><option selected>20</option></select></label>
+          <label>Sum insured (R) <input id="pt-sum" type="number" step="50000" value="500000"></label>
+        </div>
+        <p><button id="pt-run">Run profit test</button></p>
+      </div>
+      <div id="pt-out"></div>
+    </section>
 
-<section id="history" class="screen" hidden>
-  <h2>History</h2>
-  <div id="history-body"></div>
-</section>
+    <section id="history" class="screen" hidden><div id="history-body"></div></section>
+    <section id="market" class="screen" hidden><div id="mkt"></div></section>
+  </main>
+</div>
 
-<section id="market" class="screen" hidden>
-  <h2>Market overview and niche finder</h2>
-  <div id="mkt"></div>
-</section>
-
+<div id="loading" hidden><div class="box"><div id="loading-msg"></div><div class="progress"><i></i></div></div></div>
+<div id="toasts" aria-live="polite"></div>
 <aside id="drawer" hidden><button id="drawer-close" class="ghost">Close</button><div id="drawer-body"></div></aside>
 <script type="module" src="game.js"></script>
 </body>
