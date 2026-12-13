@@ -78,18 +78,18 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [x] D · Tests: $e_0$ calibration within 0.1 years; mean deaths ≈ $\sum q$ across seeds; dead stay dead; changing another stream's seed doesn't change who dies
 
 **Policy records** (new, for the export; observable only)
-- [ ] D · A person can hold **several policies at once** (e.g. level term plus funeral; Devon, 12 Dec), so `Policies.person` is the source of truth. Drop `People.policy_id` from `state.py` (or keep only a derived count of in-force policies); tests: two policies on one life both pay out when that life dies, and each gets its own exposure record
-- [ ] D · `Policies` table, one row per policy (not per person, because a person can lapse and buy again): person id, insurer, channel, entry quarter, exact age at entry, sex, term, sum insured, exit quarter, exit reason (death / lapse / expiry / in force)
-- [ ] D · Stub book: each quarter a fixed share of eligible uninsured people buy (no pricing yet), a flat lapse rate $1-(1-w)^{dt}$, expiry at term. Replaced by `market.py` and `lapses.py` in week 4
-- [ ] D · Export function: returns the insurer's policy records as plain columns (no file I/O in the engine), from an allow-list of observable fields only
-- [ ] D · Tests: exported columns equal the allow-list (no frailty, no true $q$); in force at end = entries − deaths − lapses − expiries; exported deaths match the simulated deaths of policyholders; entry ≤ exit for every row
+- [x] D · A person can hold **several policies at once** (e.g. level term plus funeral; Devon, 12 Dec), so `Policies.person` is the source of truth. Drop `People.policy_id` from `state.py` (or keep only a derived count of in-force policies); tests: two policies on one life both pay out when that life dies, and each gets its own exposure record
+- [x] D · `Policies` table, one row per policy (not per person, because a person can lapse and buy again): person id, insurer, channel, entry quarter, exact age at entry, sex, term, sum insured, exit quarter, exit reason (death / lapse / expiry / in force)
+- [x] D · Stub book: each quarter a fixed share of eligible uninsured people buy (no pricing yet), a flat lapse rate $1-(1-w)^{dt}$, expiry at term. Replaced by `market.py` and `lapses.py` in week 4
+- [x] D · Export function: returns the insurer's policy records as plain columns (no file I/O in the engine), from an allow-list of observable fields only
+- [x] D · Tests: exported columns equal the allow-list (no frailty, no true $q$); in force at end = entries − deaths − lapses − expiries; exported deaths match the simulated deaths of policyholders; entry ≤ exit for every row
 
 **`exposure.py`** (what the player does with the export; the engine needs it too, to run the in-app graduation tests)
-- [ ] D · Pick an age definition and rate interval (e.g. age last birthday, life year) and write it down
-- [ ] D · Central exposure $E^c_x$ from entry and exit quarters (left-truncated entries, right-censored lapses, expiries and the valuation date)
-- [ ] D · Initial exposure $E_x$; decide where a death sits inside its quarter, and why the discrete-quarter engine makes that choice matter
-- [ ] D · Crude $\hat q_x = A_x / E_x$ and $\hat\mu_{x+½} = A_x / E^c_x$
-- [ ] D · Tests: $\sum E^c$ equals the census sum (in-force count × ¼ over all quarters); a big book with frailty and all multipliers switched off recovers the UN $q_x$ within its confidence band
+- [x] D · Pick an age definition and rate interval (e.g. age last birthday, life year) and write it down
+- [x] D · Central exposure $E^c_x$ from entry and exit quarters (left-truncated entries, right-censored lapses, expiries and the valuation date)
+- [x] D · Initial exposure $E_x$; decide where a death sits inside its quarter, and why the discrete-quarter engine makes that choice matter
+- [x] D · Crude $\hat q_x = A_x / E_x$ and $\hat\mu_{x+½} = A_x / E^c_x$
+- [x] D · Tests: $\sum E^c$ equals the census sum (in-force count × ¼ over all quarters); a big book with frailty and all multipliers switched off recovers the UN $q_x$ within its confidence band
 - [ ] D · R cross-check of exposures for a 5-policy toy book worked by hand
 - [ ] D · Play the player: export a stub book, graduate it yourself in R (your write-up becomes the example on the methodology page)
 

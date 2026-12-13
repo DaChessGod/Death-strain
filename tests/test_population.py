@@ -149,7 +149,6 @@ def test_dtypes_size_and_values(people):
         assert getattr(people, name).dtype == dtype
     people.validate_values(0.0)
     assert people.alive.all()
-    assert (people.policy_id == -1).all()
 
 
 def test_ages_stay_inside_their_group(pa, people):
@@ -366,7 +365,7 @@ def test_entrant_ages_uniform_just_over_18_at_t_plus_dt(pa, dt):
     age = e.age(t + dt)
     assert age.min() >= 18 and age.max() < 18 + dt + 1e-5
     assert abs(age.mean() - (18 + dt / 2)) < Z * dt / np.sqrt(12) / np.sqrt(len(e))
-    assert e.alive.all() and (e.policy_id == -1).all()
+    assert e.alive.all()
 
 
 def test_entrants_are_not_adults_yet_at_the_start_of_the_step(pa):

@@ -166,7 +166,7 @@ def test_memory_per_life():
     n = 500_000
     p = People.empty(n)
     assert p.nbytes / n < 100
-    assert p.nbytes / n == 27  # current column list; update if columns change
+    assert p.nbytes / n == 23  # current column list; update if columns change
 
 
 def test_wrong_dtype_refused():
@@ -192,8 +192,8 @@ def test_2d_column_refused():
 
 def test_unequal_lengths_refused():
     cols = columns_of_length(2)
-    cols["policy_id"] = np.zeros(3, dtype=np.int32)
-    with pytest.raises(ValueError, match="policy_id"):
+    cols["alive"] = np.zeros(3, dtype=np.bool_)
+    with pytest.raises(ValueError, match="alive"):
         People(**cols)
 
 
@@ -289,7 +289,6 @@ def test_blank_rows_are_skipped():
         ("frailty", 0.0, "frailty"),
         ("frailty", np.inf, "frailty"),
         ("propensity", np.nan, "propensity"),
-        ("policy_id", -2, "policy_id"),
     ],
 )
 def test_each_bad_value_is_caught(column, value, rule):
@@ -341,12 +340,11 @@ def test_person_matches_the_arrays():
     p.birth_time[1] = -35.0
     p.sex[1] = 1
     p.alive[1] = True
-    p.policy_id[1] = 7
     p.conditions[1] = CONDITION_FLAGS["diabetes"] | CONDITION_FLAGS["heart_disease"]
     me = p.person(1)
     assert isinstance(me, Person)
     assert me.index == 1
-    assert me.sex == 1 and me.alive is True and me.policy_id == 7
+    assert me.sex == 1 and me.alive is True
     assert type(me.sex) is int and type(me.alive) is bool  # plain Python, not numpy
     assert me.age(5.0) == pytest.approx(40.0)
     assert me.has_condition("diabetes") and me.has_condition("heart_disease")
