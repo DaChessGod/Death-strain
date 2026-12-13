@@ -192,6 +192,25 @@ def price_preview(assumptions_json: str, basis_json: str) -> str:
     return _dumps({"ages": ages, "male": [pl[0, age - 18, 2] for age in ages], "female": [pl[1, age - 18, 2] for age in ages]})
 
 
+def interest_sensitivity(assumptions_json: str, pricing_json: str, reserving_json: str) -> str:
+    """What a change in interest does to a model policy (male 40, 20 years, R500,000): the premium on the pricing basis and
+    the net premium reserve at the end of year 10 on the reserving basis, at i - 1 point, i and i + 1 point."""
+    from deathstrain.sim import basis_tables
+    from deathstrain.valuation import reserves
+    st = G["market"].state
+    a = PricingAssumptions(**json.loads(assumptions_json))
+    pb, rb = BasisChoice(**json.loads(pricing_json)), BasisChoice(**json.loads(reserving_json))
+    spy, dt, S = st.config.steps_per_year, st.config.dt, 500_000.0
+    out = {"premium": [], "reserve": [], "steps": [-0.01, 0.0, 0.01]}
+    for d in out["steps"]:
+        out["premium"].append(float(_price_list(a, dataclasses.replace(pb, interest=pb.interest + d))[0, 40 - 18, 2]) * S / 1000.0)
+        tabs = basis_tables(st.world, dataclasses.replace(rb, interest=rb.interest + d), dt)
+        v = reserves(tabs, "net", False, sex=0, entry_age=40.0, term_steps=20 * spy, elapsed=10 * spy, sum_insured=S,
+                     premium=0.0, claim_expense=0.0, renewal_expense=0.0, commission_renewal=0.0)
+        out["reserve"].append(float(np.asarray(v).reshape(-1)[0]))
+    return _dumps(out)
+
+
 def setup_view() -> str:
     """Everything the Decisions screen shows: the player's current set-up and the choices open to them."""
     st = G["market"].state

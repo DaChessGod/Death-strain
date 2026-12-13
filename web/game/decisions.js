@@ -44,7 +44,7 @@ export async function loadDecisions(pyWorker, force = false) {
   let mk = null, tbl = null; try { rs = await py.game("research_view"); } catch {}
   try { mk = await py.game("market_view", 5); } catch {}
   try { tbl = await py.game("table_stats"); } catch {}
-  ctx = { v: view, rep, rv, rs, mk, tbl, preview: null };
+  ctx = { v: view, rep, rv, rs, mk, tbl, preview: null, py };
   const v = view, ch = v.choices, line = v.products.level_term;
   const a = line.assumptions, c = line.criterion, pb = v.pricing_basis, rb = v.reserving_basis, sh = v.shares;
   const panel = (id, body) => `<div class="panel" data-sec="${id}" hidden><div class="hd"><h3>${SEC_TITLE[id]}</h3></div>${body}</div>`;
@@ -103,7 +103,7 @@ export async function loadDecisions(pyWorker, force = false) {
       ${panel("reserving", `${reservingIntro(v)}<div class="grid">
         <label data-tip="${tip(RES_HELP.table)}"><span>Table ${q(RES_HELP.table)}</span> <select id="r-table">${opt(v.bases, rb.table)}</select></label>
         <label data-tip="${tip(RES_HELP.m)}"><span>Multiplier m (scales mortality rates) ${q(RES_HELP.m)}</span> ${U(`<input id="r-m" type="number" step="0.01" value="${rb.multiplier}">`, "× table")}</label>
-        <label data-tip="${tip(RES_HELP.i)}"><span>Interest i ${q(RES_HELP.i)}</span> ${U(`<input id="r-i" type="number" step="0.005" value="${rb.interest}">`, "a year")}</label></div><div class="note tbl-info" id="r-table-info"></div>`)}
+        <label data-tip="${tip(RES_HELP.i)}"><span>Interest i ${q(RES_HELP.i)} <button type="button" class="ghost linkbtn" data-aid="rinterest" aria-expanded="false">📈 what to choose ▾</button></span> ${U(`<input id="r-i" type="number" step="0.005" value="${rb.interest}">`, "a year")}</label></div><div class="aid card inner" id="aid-rinterest" hidden></div><div class="note tbl-info" id="r-table-info"></div>`)}
       ${panel("reinsurance", reinsurancePanel(v))}
       ${panel("projects", projectsPanel(v))}
       ${panel("financing", financingPanel(v))}
