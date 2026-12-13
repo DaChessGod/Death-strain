@@ -43,7 +43,7 @@ OFFICE_SIZES = ("small", "medium", "large", "head_office")
 ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "actuary_product")
 PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade")
 RESEARCH_REPORTS = (
-    "industry_stats", "mortality_study", "lapse_study", "expense_survey",
+    "industry_stats", "mortality_study", "lapse_study", "expense_survey", "rate_outlook",
     "lapse_survey",  # why people lapse (price rise, competitor, hardship); feeds lapse-supported pricing
 )
 # Reinsurance (Devon, 13 Dec): proportional, excess of loss, and aggregate versions.
@@ -256,6 +256,7 @@ class Operations:
     underwriting: dict[str, str] = field(
         default_factory=lambda: {"broker": "full", "direct": "full"}
     )
+    rating: dict[str, bool] = field(default_factory=lambda: {"broker": False, "direct": False})  # accept risky applicants at a higher premium
     office_size: str = "small"
     office_owned: bool = False
     office_move_to: str | None = None  # size being moved to, arrives next step
@@ -340,6 +341,8 @@ class Insurer:
     suggested_m: float = 1.0
     channels_on: dict[str, bool] = field(default_factory=lambda: {"broker": False, "direct": True})
     marketing_budget: float = 0.0  # rand per step
+    brand_budget: float = 0.0  # rand per step spent on brand building (operations.next_awareness)
+    awareness: float = 0.0  # brand awareness 0..1: builds slowly from brand spend, decays; lifts reach
     operations: Operations = field(default_factory=Operations)
     treaties: list[Treaty] = field(default_factory=list)
     treaty_ytd: dict[int, float] = field(default_factory=dict)  # year-to-date totals per treaty index
@@ -413,11 +416,13 @@ class Decisions:
     channels_on: dict[str, bool] | None = None
     marketing_budget: float | None = None
     marketing_split: dict[str, float] | None = None  # product code -> share
+    brand_budget: float | None = None  # rand per step for brand building
     consumer_research: tuple[str, ...] = ()  # product codes to research
     # operations levers (growth.md §3)
     hire: dict[str, int] = field(default_factory=dict)
     fire: dict[str, int] = field(default_factory=dict)
     underwriting: dict[str, str] = field(default_factory=dict)
+    rating: dict[str, bool] = field(default_factory=dict)  # channel -> accept higher-risk applicants at a higher premium instead of declining
     move_office_to: str | None = None
     buy_office: bool = False  # buy the office you are moving to (or the one you are in)
     sell_office: bool = False
@@ -440,6 +445,7 @@ class Decisions:
         _need(all(v >= 0 for v in (*self.hire.values(), *self.fire.values())), "negative hire/fire")
         _need(all(c in CHANNELS and lvl in UNDERWRITING_LEVELS
                   for c, lvl in self.underwriting.items()), "bad underwriting setting")
+        _need(all(c in CHANNELS for c in self.rating), "bad rating setting")
         _need(self.move_office_to in (None, *OFFICE_SIZES), "unknown office size")
         _need(self.borrow_mortgage >= 0 and self.borrow_sub_loan >= 0, "negative borrowing")
         _need(np.isfinite(self.dividend) and self.dividend >= 0, "dividend must be >= 0")
@@ -448,6 +454,8 @@ class Decisions:
         _need(set(self.projects) <= set(PROJECT_KINDS), "unknown project kind")
         if self.marketing_budget is not None:
             _need(self.marketing_budget >= 0, "marketing budget must be >= 0")
+        if self.brand_budget is not None:
+            _need(np.isfinite(self.brand_budget) and self.brand_budget >= 0, "brand budget must be >= 0")
         if self.marketing_split is not None:
             _need(all(v >= 0 for v in self.marketing_split.values())
                   and abs(sum(self.marketing_split.values()) - 1) < 1e-9,
@@ -565,6 +573,8 @@ class Report:
     marketing_per_direct_policy: float = float("nan")
     lost_sales: int = 0  # turned away for lack of underwriter time
     declined: int = 0  # assessed and declined by underwriting
+    rated: int = 0  # accepted at a higher premium (rating)
+    awareness: float = 0.0  # brand awareness after this step
     capacity_use: dict[str, float] = field(default_factory=dict)  # underwriter and operations use, 0..
     projects_completed: list[str] = field(default_factory=list)
     projects_waiting: list[tuple[str, int]] = field(default_factory=list)  # (kind, steps waited)

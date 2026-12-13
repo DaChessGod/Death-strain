@@ -2,6 +2,7 @@
 // engine's own assumptions (setup_view.ops_info) and "unlocks later" markers. Facts: docs/growth.md §4.3 to §4.6 and §7, operations.py, market.py.
 // Rule (Devon, 13 Dec): wherever a feature will come through an upgrade, show it as locked with how it might be reached.
 import { INCOME } from "./market.js";
+import { COLORS, lineChart } from "./charts.js";
 import { $, N, P, R } from "./ui.js";
 import { q, tip } from "./decisions-help.js";
 
@@ -30,8 +31,12 @@ export function marketingPanel(v, rep) {
     <div id="mkt-by-income"></div>
     ${lastQuarter(rep, perPolicy ? ` Marketing cost per direct policy sold: <b>${R(perPolicy)}</b> (your current budget ÷ direct sales).` : "")}
     <p class="note"><b>What to do here:</b> raise the budget until the extra reach stops being worth it, hire underwriters before you do (Staffing), and compare the cost per direct policy with what a policy is worth in the profit test.</p>
+    <div class="card inner" style="margin-top:.8rem"><div class="hd"><h3>Brand building</h3><span class="note">slow, long-run</span></div>
+      <p class="note" style="margin-top:0">Marketing above buys reach <b>this quarter</b>. Brand spending builds <b>awareness</b>, a stock that grows slowly while you keep spending and fades when you stop (${P(o.brand_decay, 0)} a year). Aware buyers are easier to reach on both channels: direct reach up by as much as ${P(o.brand_lift_direct, 0)} and broker reach by ${P(o.brand_lift_broker, 0)}.</p>
+      <div style="display:flex;gap:.8rem;align-items:center"><input id="brand-r" type="range" min="0" max="3000000" step="50000" value="${v.brand_budget ?? 0}" style="flex:1;padding:0">
+        <span class="inp"><input id="m-brand" type="number" step="50000" min="0" value="${v.brand_budget ?? 0}" style="width:8rem"><em>R a quarter</em></span></div>
+      <div class="mkt-grid"><div><div class="note">Awareness now</div><div class="big">${P(v.awareness ?? 0, 0)}</div></div><div><div class="note">At this spend it settles near</div><div class="big" id="brand-steady"></div><div class="note" id="brand-lift"></div></div></div></div>
     ${locked([{ name: "Spread marketing across products", what: "Today you sell one product, so all the budget goes to it. With several products you will split the budget between them.", how: "launch a second product (product actuary, Staffing; launch needs cover of at least 1.5)" },
-      { name: "Brand building", what: "Marketing that lifts how buyers see you over years, not just this quarter's reach.", how: "later extension, not designed yet" },
       { name: "Consumer research", what: "Find out how buyers react to price for each product, so you can price with less guessing.", how: "a research purchase tied to model upgrades (planned)" }])}`;
 }
 export function syncMarketing(v) {
@@ -43,6 +48,12 @@ export function syncMarketing(v) {
   const rows = INCOME.map((x, i) => ({ name: x.short, b: o.reach_broker[i], d: o.reach_direct[i] * f }));
   $("mkt-by-income").innerHTML = `<div class="note" style="margin:.4rem 0">Share of each income group your direct channel reaches at this budget (broker reach for comparison; it does not depend on marketing):</div>${bars(rows)}`;
   if ($("m-budget-r")) $("m-budget-r").value = Math.min(3_000_000, m);
+  if ($("m-brand")) {
+    const b = parseFloat($("m-brand").value) || 0, effort = 1 - Math.exp(-b / o.brand_b0), g = o.brand_build * effort, a = g / (g + o.brand_decay);
+    $("brand-steady").textContent = P(a, 0);
+    $("brand-lift").textContent = `Direct reach +${(o.brand_lift_direct * a * 100).toFixed(0)}%, broker reach +${(o.brand_lift_broker * a * 100).toFixed(0)}% when it gets there (years, not quarters).`;
+    $("brand-r").value = Math.min(3_000_000, b);
+  }
 }
 
 // ---------- distribution ----------
@@ -66,6 +77,9 @@ export function distributionPanel(v) {
 }
 
 // ---------- underwriting ----------
+export const RATING_HELP = (v) => `<b>Rating: charge more instead of saying no</b>
+<p>Ticked: an applicant whose visible risk is above ${v.ops_info.rate_threshold}× normal mortality is <b>accepted at a higher premium</b> instead of being declined (up to ${v.ops_info.rate_decline}×). The extra premium is ${P(v.ops_info.rate_share, 0)} of the extra mortality, so someone with double the mortality pays about ${P(v.ops_info.rate_share, 0)} more, up to ${v.ops_info.rate_cap}× the normal premium.</p>
+<p><b>Upside:</b> you earn a fair price for the risk and sell to people you would have declined. <b>Downside:</b> you cannot rate what you cannot see (only full and simplified underwriting see anything), unseen risk is not rated, and the loaded premium is fixed when the policy is sold.</p>`;
 export const UW_LABEL = { full: "Full medical underwriting", simplified: "Simplified (questionnaire)", none: "None (guaranteed issue)" };
 export function uwTable(v) {
   const o = v.ops_info, th = o.decline_threshold, cost = { full: o.medical_full, simplified: o.medical_simplified, none: 0 };
@@ -76,6 +90,7 @@ export function uwTable(v) {
     ["What you learn about the buyer", ["Smoker status, weight (BMI), medical conditions, HIV, occupation", "Smoker status and the conditions the buyer declares. No HIV test or weight", "Nothing"]],
     ["Who is turned away", [`Anyone whose visible risk is more than ${th}× normal mortality`, `Declared conditions that put them above ${th}× normal`, "Nobody"]],
     ["Upside", ["Keeps out the worst risks, so deaths run close to the table.", "A quarter of the underwriter time and a sixth of the cost: much faster growth.", "No underwriter time and no medical fees: sales limited only by reach."]],
+    ["Higher-risk applicants", [`Declined above ${th}× normal, or with rating on, accepted at a higher premium up to ${o.rate_decline}×`, "The same, for what it can see", "Cannot be rated: nothing is seen"]],
     ["Downside", ["Slow and costly: few applications per underwriter, a medical fee on every one.", "Misses what the buyer does not declare, so more bad risks get in.", "You collect the people every other insurer declined: expect deaths well above the table in the first years."]],
   ];
   return `<table class="cmp uwt"><thead><tr><th></th><th>Full medical</th><th>Simplified (questionnaire)</th><th>None (guaranteed issue)</th></tr></thead><tbody>
@@ -87,11 +102,11 @@ export function underwritingPanel(v, rep) {
   return `<p>Underwriting is how closely you check a buyer before you accept them. It costs underwriter time and money, and it is your defence against people who know they are unwell and buy anyway.</p>
     ${uwTable(v)}
     <div class="grid" style="margin-top:.8rem">${sel("uw-broker", "broker channel", v.underwriting.broker)}${sel("uw-direct", "direct channel", v.underwriting.direct)}</div>
+    <div class="grid" style="margin-top:.4rem">${["broker", "direct"].map((c) => `<label class="inline" data-tip="${tip(RATING_HELP(v))}"><input id="rate-${c}" type="checkbox" ${v.rating?.[c] ? "checked" : ""}> Rate higher-risk applicants on the ${c} channel ${q(RATING_HELP(v))}</label>`).join("")}</div>
     <div class="info" style="margin:.8rem 0"><b>Why it matters.</b> The people you turn away are still shopping, and they end up at whoever does not check. If you check less than rivals, you collect their declines and your deaths show it within the first one or two policy years. Watch actual over expected deaths by duration (A/E) in the quarterly report: early claims above the table are the warning sign.</div>
     <div class="note" id="uw-capacity"></div>
     ${lastQuarter(rep)}
-    ${locked([{ name: "Rating loadings", what: "Instead of declining a risky applicant, accept them at a higher premium that matches their risk.", how: "later extension to underwriting, not built" },
-      { name: "Waiting periods", what: "Guaranteed-issue cover that only pays full claims after a waiting period, cutting the cost of anti-selection.", how: "later extension, not built" }])}`;
+    ${locked([{ name: "Waiting periods", what: "Guaranteed-issue cover that only pays full claims after a waiting period, cutting the cost of anti-selection.", how: "later extension, not built" }])}`;
 }
 export function syncUnderwriting(v) {
   if (!$("uw-broker")) return;
@@ -130,4 +145,39 @@ export function staffingPanel(v) {
     ${locked([{ name: "Research analyst", what: "A person on your payroll who produces industry reports for you, instead of buying each one.", how: "later: planned as a hire (about R600k a year) that produces one report a quarter" },
       { name: "Experience team of actuaries", what: "Specialists who analyse your own deaths and costs, faster than a generalist.", how: "later extension to the actuarial teams, not built" },
       { name: "Salary level", what: "Pay above or below the market: faster hiring and less staff turnover, at a cost.", how: "later extension, not built" }])}`;
+}
+
+// ---------- interest rates (rates.py: CIR short rate) ----------
+/** Where interest rates stand, free: today's earned rate and prime, the history, and the forecast fan once the rate outlook is bought. */
+export function ratesCard(rv) {
+  if (!rv) return "";
+  const pc = (x) => P(x, 2), n = rv.history.length;
+  const fc = rv.outlook, labels = [...rv.history.map((_, i) => `Q${i + 1}`), ...(fc ? fc.mean.map((_, i) => `+${(i + 1) / 4}y`) : [])];
+  const hist = [...rv.history, ...(fc ? Array(fc.mean.length).fill(null) : [])];
+  const chart = labels.length < 2 ? `<p class="note">The history builds up as you play quarters.</p>` : lineChart({ labels, fmt: (v) => P(v, 1), height: 170, title: "Asset yield",
+    series: [{ name: "Asset yield so far", color: COLORS.you, values: hist },
+      ...(fc ? [{ name: "Expected (model)", color: COLORS.teal, values: [...Array(n - 1).fill(null), rv.history[n - 1], ...fc.mean], dashed: true },
+        { name: "10th percentile", color: COLORS.industry, values: [...Array(n - 1).fill(null), rv.history[n - 1], ...fc.p10], dashed: true },
+        { name: "90th percentile", color: COLORS.industry, values: [...Array(n - 1).fill(null), rv.history[n - 1], ...fc.p90], dashed: true }] : [])] });
+  return `<div class="rates card inner"><div class="hd"><h3>Interest rates now</h3><span class="note">they move: assets earn this, loans cost prime</span></div>
+    <div class="mkt-grid" style="margin:.4rem 0"><div><div class="note">Your assets earn</div><div class="big">${pc(rv.asset_yield)}</div></div><div><div class="note">Prime (loans)</div><div class="big">${pc(rv.prime)}</div></div></div>
+    <p class="note">Long-run level about ${pc(rv.long_run_yield)} for assets. The rate drifts back towards it but can stay away for years (model: CIR, see the Model page).</p>
+    ${chart}
+    ${fc ? `<p class="note">The outlook above is the model's own expectation and an 80% band, from the report you bought in quarter ${rv.outlook_step + 1}. The future is still random.</p>`
+      : `<div>${locked([{ name: "Rate outlook report", what: "The model's expected path for your asset yield over the next five years, with a band showing how uncertain it is.", how: `buy it in Advanced, Research and projects (${R(rv.outlook_fee)})` }], "Forecast")}</div>`}</div>`;
+}
+
+// ---------- industry cost benchmark (expense survey) ----------
+/** What to match with your expense and commission assumptions: your own unit costs (free) and, once the industry expense survey is bought, the rivals'. */
+export function costBenchmark(rs, rep) {
+  const uc = rep?.unit_costs ?? {}, has = (x) => x != null && isFinite(x);
+  const mine = has(uc.I_hat) ? `<p><b>Your own costs, last year:</b> initial ${R(uc.I_hat)} per new policy, renewal ${R(uc.e_hat)} per policy a year${has(uc.f_hat) ? `, ${R(uc.f_hat)} per claim` : ""}. Move your assumptions above towards these if they differ much.</p>` : `<p class="note">Your own unit costs appear here after your first year: they are the best guide to what to assume.</p>`;
+  const s = rs?.expense_survey, rows = s?.by_size ? Object.entries(s.by_size).filter(([, b]) => b.insurers) : [];
+  const f = (x, fn) => (has(x) ? fn(x) : "–");
+  const table = rows.length ? `<div class="scroll-x"><table class="cmp"><thead><tr><th>Rivals by book size</th><th>Initial</th><th>Renewal</th><th>Claim</th><th>Overhead per policy a year</th><th>Commission, % of premium</th><th>Expenses and overhead, % of premium</th><th>All costs, % of premium</th></tr></thead><tbody>
+    ${rows.map(([lab, b]) => `<tr${s.own?.size_band === lab ? ' style="background:rgba(34,184,196,.1)"' : ""}><td>${lab} <span class="note">(${b.insurers} rival${b.insurers > 1 ? "s" : ""})</span></td><td>${f(b.I_hat, R)}</td><td>${f(b.e_hat, R)}</td><td>${f(b.f_hat, R)}</td><td>${f(b.overhead_per_policy_year, R)}</td><td>${f(b.commission_ratio, (x) => P(x, 0))}</td><td>${f(b.expense_ratio, (x) => P(x, 0))}</td><td><b>${f(b.cost_ratio, (x) => P(x, 0))}</b></td></tr>`).join("")}
+    ${s.own ? `<tr><td><b>You</b> <span class="note">(${s.own.size_band})</span></td><td>${f(s.own.I_hat, R)}</td><td>${f(s.own.e_hat, R)}</td><td>${f(s.own.f_hat, R)}</td><td>${f(s.own.overhead_per_policy_year, R)}</td><td>${f(s.own.commission_ratio, (x) => P(x, 0))}</td><td>${f(s.own.expense_ratio, (x) => P(x, 0))}</td><td><b>${f(s.own.cost_ratio, (x) => P(x, 0))}</b></td></tr>` : ""}</tbody></table></div>
+    <p class="note">Last year's averages, from the quarter you bought the survey. A small book spreads fixed costs over fewer policies, so compare with your own size band (shaded). If your price assumes much lower costs than rivals really have, expect losses.</p>`
+    : `<div>${locked([{ name: "Industry expense survey", what: "What rivals really spend: initial, renewal and claim costs per policy, overhead, and commission, expenses and total costs as a share of premium, by size of book. The overall cost figure is what your price has to cover.", how: `buy it in Advanced, Research and projects (${R(rs?.fee_expense_survey ?? 100000)})` }], "Industry benchmark")}</div>`;
+  return `<div class="card inner" style="margin-top:.6rem"><div class="hd"><h3>What do costs really look like?</h3></div>${mine}${table}</div>`;
 }

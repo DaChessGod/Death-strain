@@ -26,6 +26,7 @@ import numpy as np
 from deathstrain import capital, experience, operations, overview, products, profit_test, shareholders, tables
 from deathstrain.game_state import BasisChoice, ProfitCriterion
 from deathstrain.lapses import LapseAssumptions
+from deathstrain.rates import RateAssumptions
 from deathstrain.market import MarketAssumptions
 from deathstrain.mortality import N_NORM_BANDS, MortalityAssumptions
 from deathstrain.operations import OpsAssumptions
@@ -93,6 +94,11 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-COVENANT": ("Placeholder", "sub-loan covenant cover"),
     "A-OPS-COVSURCH": ("Placeholder", "covenant breach surcharge"),
     "A-OPS-DECLINE": ("Placeholder", "underwriting decline threshold"),
+    "A-OPS-RATETHRESH": ("Placeholder", "visible multiplier above which a rated applicant is charged more"),
+    "A-OPS-RATESHARE": ("Assumption", "share of premium that pays for mortality (the rest is expenses, commission, margin): loading = share x extra mortality"),
+    "A-OPS-RATECAP": ("Placeholder", "largest premium multiple charged to a rated applicant"),
+    "A-OPS-RATEDECLINE": ("Placeholder", "with rating on, decline only above this visible multiplier"),
+    "A-OPS-FEERATE": ("Placeholder", "price of the interest-rate outlook report"),
     "A-OPS-FEEEXP": ("Placeholder", "price of the industry expense survey"),
     "A-OPS-FEELAPSE": ("Placeholder", "price of the industry lapse study"),
     "A-OPS-FEEMORT": ("Placeholder", "price of the industry mortality study"),
@@ -103,6 +109,11 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-LAUNCHCOVER": ("Placeholder", "cover ratio needed to launch a product"),
     "A-OPS-LTV": ("Placeholder", "mortgage as a share of building value"),
     "A-OPS-M0": ("Placeholder", "marketing scale: reach is 1 - exp(-M/M0)"),
+    "A-BRAND-B0": ("Placeholder", "brand-building scale: effort is 1 - exp(-B/B0)"),
+    "A-BRAND-BUILD": ("Assumption", "awareness gained a year at full effort (share of the gap to 1); chosen so that a steady spend takes 1 to 2 years to show"),
+    "A-BRAND-DECAY": ("Assumption", "awareness fades 30% a year without spending"),
+    "A-BRAND-LIFTD": ("Assumption", "direct reach lifted by up to 50% at full awareness"),
+    "A-BRAND-LIFTB": ("Assumption", "broker reach lifted by up to 25% at full awareness"),
     "A-OPS-MAINT": ("Placeholder", "building upkeep"),
     "A-OPS-MEDFULL": ("Placeholder", "medical evidence, full underwriting"),
     "A-OPS-MEDSIMP": ("Placeholder", "medical evidence, simplified"),
@@ -112,7 +123,7 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-OPSCAP": ("Placeholder", "policies one operations clerk looks after"),
     "A-OPS-OUTSRC": ("Placeholder", "outsourcing cost per policy above capacity"),
     "A-OPS-PRICES": ("Placeholder", "office purchase prices"),
-    "A-OPS-PRIME": ("Assumption", "prime = repo 7.25% + 3.5%, fixed in the demo (growth.md section 5)"),
+    "A-OPS-PRIME": ("Assumption", "prime = repo 7.25% + 3.5% at the long-run level; the game's prime moves with the CIR short rate (rates.py), this is the fixed fallback"),
     "A-OPS-PROPG": ("Placeholder", "building value growth"),
     "A-OPS-RECRUIT": ("Placeholder", "recruitment fee"),
     "A-OPS-SALACT": ("Placeholder", "actuary cost to company"),
@@ -169,7 +180,13 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-SIM-SAP": ("Assumption", "probabilities of those sums"),
     "A-SIM-TERMP": ("Assumption", "probabilities of the terms"),
     "A-SIM-TERMS": ("Assumption", "terms on offer"),
-    "A-SIM-YIELD": ("Assumption", "asset return 8.5% a year, above the 4% pricing rate on purpose: gives the investment spread (see the interest section)"),
+    "A-SIM-YIELD": ("Assumption", "long-run asset yield 8.5%, above the 4% pricing rate on purpose (investment spread); valuation and the profit test default use it, actual earnings follow the CIR path"),
+    "A-RATE-START": ("Assumption", "short rate at game start = repo 7.25%"),
+    "A-RATE-THETA": ("Assumption", "CIR long-run short rate 7.25%"),
+    "A-RATE-KAPPA": ("Assumption", "CIR reversion speed 0.30 a year (half-life 2.3 years); chosen to give multi-year rate cycles, not fitted to data"),
+    "A-RATE-SIGMA": ("Assumption", "CIR volatility 0.07: the rate moves about 1.9 points a year at 7%; not fitted to data"),
+    "A-RATE-ASSETSPREAD": ("Assumption", "assets earn the short rate + 1.25% (gives 8.5% at the long-run level)"),
+    "A-RATE-PRIMESPREAD": ("Assumption", "prime = short rate + 3.5% (gives 10.75% at the long-run level)"),
     "A-SIM-ZERO": ("Convention", "reserves floored at 0 policy by policy (zeroisation)"),
     "A-STUB-AGE": ("Placeholder", "test harness: stub book, oldest buyer"),
     "A-STUB-BUY": ("Placeholder", "test harness: stub book, buying rate"),
@@ -195,6 +212,7 @@ _CLASSES = (
     ("world", "SimAssumptions", SimAssumptions),
     ("market", "MarketAssumptions", MarketAssumptions),
     ("lapses", "LapseAssumptions", LapseAssumptions),
+    ("rates", "RateAssumptions", RateAssumptions),
     ("mortality", "MortalityAssumptions", MortalityAssumptions),
     ("policies", "SelectionAssumptions", SelectionAssumptions),
     ("policies", "StubAssumptions", StubAssumptions),
@@ -351,6 +369,10 @@ def _expenses() -> str:
 
 **Actual expenses (the ledger, operations.py).** What the company really spends each step: salaries (underwriter {_R(_OA.salary_underwriter)}, operations clerk {_R(_OA.salary_operations)}, actuary {_R(_OA.salary_actuary)} a year, A-OPS-SAL*), medical evidence ({_R(_OA.medical_full)} full, {_R(_OA.medical_simplified)} simplified), outsourcing above capacity ({_R(_OA.outsource_fee)} a policy a year), rent or building upkeep, head office ({_R(_OA.head_office)} a year), marketing, commission and one-offs. Wages, rent and head office escalate at {_PCT(_OA.inflation, 1)} a year (A-OPS-INFL). Underwriting and operations capacity are {_OA.uw_capacity:,.0f} applications and {_OA.ops_capacity:,.0f} in-force policies per head a year.
 
+**Brand awareness (operations.py, market.py).** Each insurer has an awareness *a* between 0 and 1, built by a separate brand budget *B* a quarter: effort = 1 − e<sup>−*B*/{_R(_OA.brand_b0)}</sup>, and each step *a* ← *a* e<sup>−{_OA.brand_decay} *h*</sup> + (1 − *a*)(1 − e<sup>−{_OA.brand_build} · effort · *h*</sup>) (A-BRAND-B0, A-BRAND-BUILD, A-BRAND-DECAY). It lifts reach: direct reach × (1 + {_OA.brand_lift_direct} *a*), broker reach × (1 + {_OA.brand_lift_broker} *a*), capped at 1 (A-BRAND-LIFTD, A-BRAND-LIFTB). It is slow to build and fades, so it is a long-run lever against the quarter-by-quarter marketing budget. The brand budget is paid with marketing in the ledger.
+
+**Rating (underwriting, operations.py).** With rating switched on for a channel, an applicant whose visible mortality multiplier *m* is above {_OA.rate_threshold} is accepted at a higher premium instead of being declined: premium × min({_OA.rate_cap}, 1 + {_OA.rate_share} (*m* − 1)) (A-OPS-RATETHRESH, A-OPS-RATESHARE, A-OPS-RATECAP). The {_PCT(_OA.rate_share)} is the share of a premium that pays for mortality, so a risk with double mortality pays about {_PCT(_OA.rate_share)} more. Applicants are declined only above *m* = {_OA.rate_decline} (A-OPS-RATEDECLINE). The loaded premium is fixed when the policy is sold. Buyers are assumed to accept the quote (no walk-away). Simplified underwriting rates only what it can see (smoking, declared conditions); no underwriting cannot rate.
+
 **Allocation keys (growth.md section 6.2).** Initial = underwriters + medical evidence + marketing + underwriters' rent; renewal = {_PCT(_OA.ops_renewal_share)} of operations cost (A-OPS-ALLOC), claim = the other {_PCT(1 - _OA.ops_renewal_share)}; overhead = actuaries, head office, research, remaining rent, building upkeep and interest. The experience analysis reports unit costs Î = initial ÷ new policies, ê = renewal ÷ policy-years, f̂ = claim ÷ claims, so a player can see where the assumed *I*, *e*, *f* are wrong.
 
 **Economies of scale.** Capacity per head rises with the in-force book *N* on a log scale: 1 + {_PCT(_OA.scale_max)} × min(1, ln(*N* / {_OA.scale_book_lo:,.0f}) / ln({_OA.scale_book_hi:,.0f} / {_OA.scale_book_lo:,.0f})) (A-OPS-SCALEMAX, SCALELO, SCALEHI), so a larger book spreads fixed cost over more policies and needs fewer staff per policy.
@@ -378,11 +400,13 @@ def _interest() -> str:
 | Rate | Value | Used for | Status |
 |---|---|---|---|
 | Pricing and reserving *i* | {_PCT(_I)} (`BasisChoice.interest`, editable per product) | the equivalence premium and the reserve | default of the basis; the player may change it |
-| Asset yield *i*<sub>A</sub> | {_PCT(_SA.asset_yield, 1)} a year (A-SIM-YIELD) | investment income on assets, and the profit test's earned rate | Assumption |
+| Asset yield *i*<sub>A</sub> | the short rate + {_PCT(_SA.rates.asset_spread, 2)} (A-RATE-ASSETSPREAD); long-run {_PCT(_SA.asset_yield, 1)} (A-SIM-YIELD) | investment income on assets each step (the live path); the long-run value is the profit test's default earned rate and is used in valuation | Assumption |
 | Risk discount rate (RDR) | {_PCT(_RDR)} (`ProfitCriterion.rdr`; = the cost of equity in `shareholders`) | NPV and the embedded value | Assumption: asset yield + 3.5% |
-| Prime | {_PCT(_OA.prime, 2)} (A-OPS-PRIME) | loan rate of decreasing term; mortgage and sub-loan rates are prime plus a spread | Assumption: repo 7.25% + 3.5%, fixed |
+| Prime | the short rate + {_PCT(_SA.rates.prime_spread, 2)} (A-RATE-PRIMESPREAD); {_PCT(_OA.prime, 2)} at the long-run level | mortgage and sub-loan rates (live, plus their spreads); decreasing term uses a fixed loan rate | Assumption |
 
 Investment income each step is (assets after the step's premiums, commission, expenses and reinsurance) × ((1 + *i*<sub>A</sub>)<sup>*h*</sup> − 1) (`sim.py`). Reserves are discounted at {_PCT(_I)} but assets earn {_PCT(_SA.asset_yield, 1)}, so the spread (about {_PCT(_SA.asset_yield - _I, 1)}) is a source of profit that grows with the reserves held. That is intentional: the more advanced products hold more reserves and are meant to make more money. It is a demonstration assumption, not an estimate of South African bond yields.
+
+**The short rate follows a CIR model** (`rates.py`). d*r* = κ(θ − *r*) d*t* + σ√*r* d*W*, simulated exactly with the noncentral chi-square transition, so it stays positive and reverts to θ. κ = {_PCT(_SA.rates.kappa, 0)} a year, θ = {_PCT(_SA.rates.theta, 2)}, σ = {_SA.rates.sigma} (A-RATE-KAPPA, A-RATE-THETA, A-RATE-SIGMA: assumptions, not fitted). The path is fixed by the game seed. Assets earn *r* + {_PCT(_SA.rates.asset_spread, 2)}, prime is *r* + {_PCT(_SA.rates.prime_spread, 2)}. The player's own pricing and reserving rate stays a choice, so a long run of falling rates squeezes the investment spread and can turn a price loss-making: the forecasting problem. The **rate outlook** report (research, {_R(_OA.fee_rate_outlook)}) gives the model's own expected path and a 10th to 90th percentile band for the next five years; free information is the current rate and the history.
 """
 
 

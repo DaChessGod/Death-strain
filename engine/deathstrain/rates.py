@@ -1,0 +1,108 @@
+"""rates.py: the interest-rate path of the game (a CIR short rate) and what hangs off it.
+
+Claude-assisted (13 Dec 2026): written in the "Polish Decisions page" thread to Devon's design (a Cox-Ingersoll-Ross
+model, 13 Dec; forecasting the rates is a progression path for the player).
+
+The short rate r follows dr = kappa (theta - r) dt + sigma sqrt(r) dW, simulated exactly at each step with the noncentral
+chi-square transition: r(t+h) = c X, c = sigma^2 (1 - e^{-kappa h}) / (4 kappa), X ~ chi'^2(d = 4 kappa theta / sigma^2,
+lambda = r(t) e^{-kappa h} / c). It stays positive and reverts to theta. The whole path is a function of the game seed and the
+step, so a saved game (which replays decisions) sees the same rates.
+
+Everything that earns or pays interest hangs off r:
+  asset yield  = r + A-RATE-ASSETSPREAD   (what the insurer's assets earn; 8.5% when r = theta, the old fixed value)
+  prime        = r + A-RATE-PRIMESPREAD   (loans and mortgage; 10.75% when r = theta, the old fixed value)
+Reserving and pricing interest stay the player's own choices; the gap between them and the earned rate is the investment spread.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from deathstrain.state import assumption
+
+
+@dataclass(frozen=True)
+class RateAssumptions:
+    start: float = assumption(0.0725, "A-RATE-START", "Short rate at the first step; also the long-run level theta (repo rate 7.25%)")
+    kappa: float = assumption(0.30, "A-RATE-KAPPA", "CIR speed of reversion to the long-run level (a year); half-life about 2.3 years")
+    theta: float = assumption(0.0725, "A-RATE-THETA", "CIR long-run level of the short rate")
+    sigma: float = assumption(0.07, "A-RATE-SIGMA", "CIR volatility: the rate moves about sigma x sqrt(r) a year (about 1.9 points at 7%)")
+    asset_spread: float = assumption(0.0125, "A-RATE-ASSETSPREAD", "Asset yield above the short rate (8.5% at the starting rate)")
+    prime_spread: float = assumption(0.035, "A-RATE-PRIMESPREAD", "Prime above the short rate (10.75% at the starting rate)")
+
+    def __post_init__(self) -> None:
+        if min(self.start, self.kappa, self.theta) <= 0 or self.sigma < 0:
+            raise ValueError("rate parameters must be positive (sigma may be 0 for a constant rate)")
+
+
+_CACHE: dict = {}
+
+
+def _step(rng: np.random.Generator, r: np.ndarray | float, h: float, ra: RateAssumptions):
+    """One exact CIR transition of length h (years). r may be an array of paths."""
+    if ra.sigma == 0:
+        return ra.theta + (np.asarray(r) - ra.theta) * np.exp(-ra.kappa * h)
+    c = ra.sigma ** 2 * (1 - np.exp(-ra.kappa * h)) / (4 * ra.kappa)
+    d = 4 * ra.kappa * ra.theta / ra.sigma ** 2
+    lam = np.asarray(r) * np.exp(-ra.kappa * h) / c
+    return c * rng.noncentral_chisquare(d, lam)
+
+
+def path(seed: int, n_steps: int, dt: float, ra: RateAssumptions) -> np.ndarray:
+    """Short rate at the start of each step 0..n_steps (one extra), deterministic in the seed."""
+    key = (seed, n_steps, dt, ra)
+    hit = _CACHE.get(key)
+    if hit is not None:
+        return hit
+    rng = np.random.default_rng([int(seed), 7_300_001])
+    out = np.empty(n_steps + 1)
+    out[0] = ra.start
+    for k in range(n_steps):
+        out[k + 1] = float(_step(rng, out[k], dt, ra))
+    out.setflags(write=False)
+    if len(_CACHE) > 8:
+        _CACHE.clear()
+    _CACHE[key] = out
+    return out
+
+
+def short_rate(state, k: int | None = None) -> float:
+    """The short rate at the start of step k (default: the state's current step)."""
+    cfg = state.config
+    k = state.step if k is None else k
+    p = path(state.seed, cfg.horizon_years * cfg.steps_per_year + 1, cfg.dt, state.world.sim.rates)
+    return float(p[min(k, p.size - 1)])
+
+
+def asset_yield(state, k: int | None = None) -> float:
+    return short_rate(state, k) + state.world.sim.rates.asset_spread
+
+
+def prime(state, k: int | None = None) -> float:
+    return short_rate(state, k) + state.world.sim.rates.prime_spread
+
+
+def history(state) -> list[float]:
+    """Asset yield at every step from the player's start up to now (for the rate chart)."""
+    cfg = state.config
+    p = path(state.seed, cfg.horizon_years * cfg.steps_per_year + 1, cfg.dt, state.world.sim.rates)
+    s = state.world.sim.rates.asset_spread
+    return [float(x) + s for x in p[getattr(state, "start_step", 0): state.step + 1]]
+
+
+def forecast(state, quarters: int = 20, n_paths: int = 2000) -> dict:
+    """What the rate model itself expects from now: the mean and the 10th/90th percentile of the asset yield at each step ahead.
+
+    This is the 'rate outlook' a player can buy (research report). It uses the true model and parameters, so it is as good
+    as a forecast can be: the future is still random, which is what the band shows."""
+    cfg, ra = state.config, state.world.sim.rates
+    rng = np.random.default_rng([int(state.seed), 7_300_002, int(state.step)])
+    r = np.full(n_paths, short_rate(state))
+    mean, lo, hi = [], [], []
+    s = ra.asset_spread
+    for _ in range(quarters):
+        r = _step(rng, r, cfg.dt, ra)
+        y = r + s
+        mean.append(float(y.mean())); lo.append(float(np.percentile(y, 10))); hi.append(float(np.percentile(y, 90)))
+    return {"step_years": cfg.dt, "mean": mean, "p10": lo, "p90": hi, "long_run": ra.theta + s}

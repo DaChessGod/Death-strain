@@ -90,6 +90,10 @@ There are two kinds of expense and the gap between them is the lesson.
 
 **Actual expenses (the ledger, operations.py).** What the company really spends each step: salaries (underwriter R550 000, operations clerk R320 000, actuary R1 400 000 a year, A-OPS-SAL*), medical evidence (R600 full, R100 simplified), outsourcing above capacity (R400 a policy a year), rent or building upkeep, head office (R1 500 000 a year), marketing, commission and one-offs. Wages, rent and head office escalate at 4.5% a year (A-OPS-INFL). Underwriting and operations capacity are 1,200 applications and 1,500 in-force policies per head a year.
 
+**Brand awareness (operations.py, market.py).** Each insurer has an awareness *a* between 0 and 1, built by a separate brand budget *B* a quarter: effort = 1 − e<sup>−*B*/R1 000 000</sup>, and each step *a* ← *a* e<sup>−0.3 *h*</sup> + (1 − *a*)(1 − e<sup>−0.5 · effort · *h*</sup>) (A-BRAND-B0, A-BRAND-BUILD, A-BRAND-DECAY). It lifts reach: direct reach × (1 + 0.5 *a*), broker reach × (1 + 0.25 *a*), capped at 1 (A-BRAND-LIFTD, A-BRAND-LIFTB). It is slow to build and fades, so it is a long-run lever against the quarter-by-quarter marketing budget. The brand budget is paid with marketing in the ledger.
+
+**Rating (underwriting, operations.py).** With rating switched on for a channel, an applicant whose visible mortality multiplier *m* is above 1.25 is accepted at a higher premium instead of being declined: premium × min(3.0, 1 + 0.65 (*m* − 1)) (A-OPS-RATETHRESH, A-OPS-RATESHARE, A-OPS-RATECAP). The 65% is the share of a premium that pays for mortality, so a risk with double mortality pays about 65% more. Applicants are declined only above *m* = 5.0 (A-OPS-RATEDECLINE). The loaded premium is fixed when the policy is sold. Buyers are assumed to accept the quote (no walk-away). Simplified underwriting rates only what it can see (smoking, declared conditions); no underwriting cannot rate.
+
 **Allocation keys (growth.md section 6.2).** Initial = underwriters + medical evidence + marketing + underwriters' rent; renewal = 95% of operations cost (A-OPS-ALLOC), claim = the other 5%; overhead = actuaries, head office, research, remaining rent, building upkeep and interest. The experience analysis reports unit costs Î = initial ÷ new policies, ê = renewal ÷ policy-years, f̂ = claim ÷ claims, so a player can see where the assumed *I*, *e*, *f* are wrong.
 
 **Economies of scale.** Capacity per head rises with the in-force book *N* on a log scale: 1 + 30% × min(1, ln(*N* / 500) / ln(10,000 / 500)) (A-OPS-SCALEMAX, SCALELO, SCALEHI), so a larger book spreads fixed cost over more policies and needs fewer staff per policy.
@@ -115,11 +119,13 @@ Four different rates are in play. Keeping them apart is the point.
 | Rate | Value | Used for | Status |
 |---|---|---|---|
 | Pricing and reserving *i* | 4% (`BasisChoice.interest`, editable per product) | the equivalence premium and the reserve | default of the basis; the player may change it |
-| Asset yield *i*<sub>A</sub> | 8.5% a year (A-SIM-YIELD) | investment income on assets, and the profit test's earned rate | Assumption |
+| Asset yield *i*<sub>A</sub> | the short rate + 1.25% (A-RATE-ASSETSPREAD); long-run 8.5% (A-SIM-YIELD) | investment income on assets each step (the live path); the long-run value is the profit test's default earned rate and is used in valuation | Assumption |
 | Risk discount rate (RDR) | 12% (`ProfitCriterion.rdr`; = the cost of equity in `shareholders`) | NPV and the embedded value | Assumption: asset yield + 3.5% |
-| Prime | 10.75% (A-OPS-PRIME) | loan rate of decreasing term; mortgage and sub-loan rates are prime plus a spread | Assumption: repo 7.25% + 3.5%, fixed |
+| Prime | the short rate + 3.50% (A-RATE-PRIMESPREAD); 10.75% at the long-run level | mortgage and sub-loan rates (live, plus their spreads); decreasing term uses a fixed loan rate | Assumption |
 
 Investment income each step is (assets after the step's premiums, commission, expenses and reinsurance) × ((1 + *i*<sub>A</sub>)<sup>*h*</sup> − 1) (`sim.py`). Reserves are discounted at 4% but assets earn 8.5%, so the spread (about 4.5%) is a source of profit that grows with the reserves held. That is intentional: the more advanced products hold more reserves and are meant to make more money. It is a demonstration assumption, not an estimate of South African bond yields.
+
+**The short rate follows a CIR model** (`rates.py`). d*r* = κ(θ − *r*) d*t* + σ√*r* d*W*, simulated exactly with the noncentral chi-square transition, so it stays positive and reverts to θ. κ = 30% a year, θ = 7.25%, σ = 0.07 (A-RATE-KAPPA, A-RATE-THETA, A-RATE-SIGMA: assumptions, not fitted). The path is fixed by the game seed. Assets earn *r* + 1.25%, prime is *r* + 3.50%. The player's own pricing and reserving rate stays a choice, so a long run of falling rates squeezes the investment spread and can turn a price loss-making: the forecasting problem. The **rate outlook** report (research, R150 000) gives the model's own expected path and a 10th to 90th percentile band for the next five years; free information is the current rate and the history.
 
 ## Taxation
 
@@ -182,6 +188,11 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 
 | Tag | Where | Value | Status | What it is | Source or reason |
 |---|---|---|---|---|---|
+| `A-BRAND-B0` | `operations.OpsAssumptions.brand_b0` | 1e+06 | Placeholder | Brand-building scale (rand a quarter): effort is 1 - exp(-B/B0) | brand-building scale: effort is 1 - exp(-B/B0) |
+| `A-BRAND-BUILD` | `operations.OpsAssumptions.brand_build` | 0.5 | Assumption | Awareness gained a year at full effort, as a share of the gap to 1 | awareness gained a year at full effort (share of the gap to 1); chosen so that a steady spend takes 1 to 2 years to show |
+| `A-BRAND-DECAY` | `operations.OpsAssumptions.brand_decay` | 0.3 | Assumption | Share of awareness that fades each year without spending | awareness fades 30% a year without spending |
+| `A-BRAND-LIFTB` | `operations.OpsAssumptions.brand_lift_broker` | 0.25 | Assumption | Broker reach is multiplied by 1 + this x awareness | broker reach lifted by up to 25% at full awareness |
+| `A-BRAND-LIFTD` | `operations.OpsAssumptions.brand_lift_direct` | 0.5 | Assumption | Direct reach is multiplied by 1 + this x awareness | direct reach lifted by up to 50% at full awareness |
 | `A-CHK-IMPR` | `scripts/broker_ae_check.py` | 0.01 | Assumption | Mortality improvement a year applied to SA85-90 in the A/E check (not in the game) | No sourced South African improvement rate found (the ASSA 1995-98 assured lives study gives none); used only by scripts/broker_ae_check.py |
 | `A-EXP-FULL` | `experience.N_FULL` | 1082 | Convention | Expected deaths for full credibility | Limited-fluctuation full credibility, (1.645/0.05)^2 = 1,082 deaths (Klugman et al. 2009; sources.md) |
 | `A-FAIR-PROFIT` | `overview.FAIR_CRITERION` | profit margin 10% at a 12% risk discount rate | Placeholder | The fair price on the Market page: the price giving this after-tax profit margin on the engine's starter expenses | what counts as a reasonable profit when the Market page says rivals charge more than a fair price |
@@ -227,6 +238,7 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-FEEEXP` | `operations.OpsAssumptions.fee_expense_survey` | 100000 | Placeholder | Industry expense survey (rand) | price of the industry expense survey |
 | `A-OPS-FEELAPSE` | `operations.OpsAssumptions.fee_lapse_study` | 150000 | Placeholder | Industry lapse study (rand) | price of the industry lapse study |
 | `A-OPS-FEEMORT` | `operations.OpsAssumptions.fee_mortality_study` | 300000 | Placeholder | Industry mortality study (rand) | price of the industry mortality study |
+| `A-OPS-FEERATE` | `operations.OpsAssumptions.fee_rate_outlook` | 150000 | Placeholder | Interest-rate outlook report (rand): the rate model's own forecast fan | price of the interest-rate outlook report |
 | `A-OPS-FEESTAT` | `operations.OpsAssumptions.fee_industry_stats` | 150000 | Placeholder | Industry statistics (rand a year) | price of industry statistics |
 | `A-OPS-HEADOFF` | `operations.OpsAssumptions.head_office` | 1.5e+06 | Placeholder | Head office cost (rand a year); it takes head_office_desks desks | head office cost |
 | `A-OPS-HODESKS` | `operations.OpsAssumptions.head_office_desks` | 2 | Placeholder | Desks used by head office | desks used by head office |
@@ -243,8 +255,12 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-OPSCAP` | `operations.OpsAssumptions.ops_capacity` | 1500 | Placeholder | In-force policies one operations clerk looks after | policies one operations clerk looks after |
 | `A-OPS-OUTSRC` | `operations.OpsAssumptions.outsource_fee` | 400 | Placeholder | Outsourcing cost per policy above capacity (rand a year, R100 a quarter) | outsourcing cost per policy above capacity |
 | `A-OPS-PRICES` | `operations.OpsAssumptions.purchase_prices` | ((medium, 5e+06), (large, 1.2e+07), (head_office, 2.8e+07)) | Placeholder | Purchase price of each office size that can be bought | office purchase prices |
-| `A-OPS-PRIME` | `operations.OpsAssumptions.prime` | 0.1075 | Assumption | Prime rate (repo 7.25% + 3.5%), fixed in the demo | prime = repo 7.25% + 3.5%, fixed in the demo (growth.md section 5) |
+| `A-OPS-PRIME` | `operations.OpsAssumptions.prime` | 0.1075 | Assumption | Prime rate (repo 7.25% + 3.5%), fixed in the demo | prime = repo 7.25% + 3.5% at the long-run level; the game's prime moves with the CIR short rate (rates.py), this is the fixed fallback |
 | `A-OPS-PROPG` | `operations.OpsAssumptions.property_growth` | 0.05 | Placeholder | Yearly growth of the building's value | building value growth |
+| `A-OPS-RATECAP` | `operations.OpsAssumptions.rate_cap` | 3 | Placeholder | Largest premium multiple a rated applicant is charged | largest premium multiple charged to a rated applicant |
+| `A-OPS-RATEDECLINE` | `operations.OpsAssumptions.rate_decline` | 5 | Placeholder | With rating on, decline only above this visible multiplier | with rating on, decline only above this visible multiplier |
+| `A-OPS-RATESHARE` | `operations.OpsAssumptions.rate_share` | 0.65 | Assumption | Share of the premium that pays for mortality: the loading is this share of the extra mortality | share of premium that pays for mortality (the rest is expenses, commission, margin): loading = share x extra mortality |
+| `A-OPS-RATETHRESH` | `operations.OpsAssumptions.rate_threshold` | 1.25 | Placeholder | With rating on, applicants whose visible multiplier is above this are accepted at a higher premium | visible multiplier above which a rated applicant is charged more |
 | `A-OPS-RECRUIT` | `operations.OpsAssumptions.recruit_share` | 0.15 | Placeholder | Recruitment fee as a share of annual salary | recruitment fee |
 | `A-OPS-SALACT` | `operations.OpsAssumptions.salary_actuary` | 1.4e+06 | Placeholder | Actuary cost to company (rand a year) | actuary cost to company |
 | `A-OPS-SALOPS` | `operations.OpsAssumptions.salary_operations` | 320000 | Placeholder | Operations clerk cost to company (rand a year) | operations clerk cost to company |
@@ -281,6 +297,12 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-PT-FLOOR` | `profit_test (floor argument)` | True | Convention | Negative reserves set to 0 | floor reserves at 0 in the profit test |
 | `A-PT-STRESS` | `profit_test.A_PT_STRESS` | Mortality +10%; Mortality -10%; Lapses +25%; Lapses -25%; Expenses +10%; Earned rate -1 point | Placeholder | The Level 2 stress set | the Level 2 stress set |
 | `A-PT-SURR` | `profit_test.ProfitSetup.surrender_penalty` | 0.1 | Placeholder | Surrender value = (1 - penalty) x reserve | surrender penalty (products.md section 5) |
+| `A-RATE-ASSETSPREAD` | `rates.RateAssumptions.asset_spread` | 0.0125 | Assumption | Asset yield above the short rate (8.5% at the starting rate) | assets earn the short rate + 1.25% (gives 8.5% at the long-run level) |
+| `A-RATE-KAPPA` | `rates.RateAssumptions.kappa` | 0.3 | Assumption | CIR speed of reversion to the long-run level (a year); half-life about 2.3 years | CIR reversion speed 0.30 a year (half-life 2.3 years); chosen to give multi-year rate cycles, not fitted to data |
+| `A-RATE-PRIMESPREAD` | `rates.RateAssumptions.prime_spread` | 0.035 | Assumption | Prime above the short rate (10.75% at the starting rate) | prime = short rate + 3.5% (gives 10.75% at the long-run level) |
+| `A-RATE-SIGMA` | `rates.RateAssumptions.sigma` | 0.07 | Assumption | CIR volatility: the rate moves about sigma x sqrt(r) a year (about 1.9 points at 7%) | CIR volatility 0.07: the rate moves about 1.9 points a year at 7%; not fitted to data |
+| `A-RATE-START` | `rates.RateAssumptions.start` | 0.0725 | Assumption | Short rate at the first step; also the long-run level theta (repo rate 7.25%) | short rate at game start = repo 7.25% |
+| `A-RATE-THETA` | `rates.RateAssumptions.theta` | 0.0725 | Assumption | CIR long-run level of the short rate | CIR long-run short rate 7.25% |
 | `A-SEL-BROKER` | `policies.SelectionAssumptions.broker_discount` | 0.1 | Assumption | Cut to the death rate at entry, broker channel | order of magnitude from SA85-90 light select/ultimate ratios (scripts/selection_evidence.py); the round number is assumed |
 | `A-SEL-DIRECT` | `policies.SelectionAssumptions.direct_discount` | 0.3 | Assumption | Cut to the death rate at entry, direct channel | order of magnitude from SA85-90 heavy select/ultimate ratios; the round number is assumed |
 | `A-SEL-TAU` | `policies.SelectionAssumptions.tau_years` | 2 | Assumption | Time constant of the fade, years from policy entry | fade about 2 years in SA85-90 heavy and AF92; AM92 male fades faster (0.5-0.9) |
@@ -299,7 +321,7 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-SIM-SAP` | `world.SimAssumptions.sum_insured_probs` | (0.4, 0.35, 0.2, 0.05) | Assumption | Probability of each sum insured | probabilities of those sums |
 | `A-SIM-TERMP` | `world.SimAssumptions.term_probs` | (0.3, 0.3, 0.4) | Assumption | Probability of each term | probabilities of the terms |
 | `A-SIM-TERMS` | `world.SimAssumptions.term_choices` | (10, 15, 20) | Assumption | Terms (years) of new policies | terms on offer |
-| `A-SIM-YIELD` | `world.SimAssumptions.asset_yield` | 0.085 | Assumption | Annual return on assets (not the pricing/reserving rate) | asset return 8.5% a year, above the 4% pricing rate on purpose: gives the investment spread (see the interest section) |
+| `A-SIM-YIELD` | `world.SimAssumptions.asset_yield` | 0.085 | Assumption | Long-run asset yield: used for valuation and as the default earned rate in the profit test. Assets actually earn the CIR path in rates.py, which starts and reverts here | long-run asset yield 8.5%, above the 4% pricing rate on purpose (investment spread); valuation and the profit test default use it, actual earnings follow the CIR path |
 | `A-SIM-ZERO` | `world.SimAssumptions.zeroise` | True | Convention | Floor each policy's reserve at 0 | reserves floored at 0 policy by policy (zeroisation) |
 | `A-STUB-AGE` | `policies.StubAssumptions.max_buy_age` | 60 | Placeholder | Oldest exact age at which anyone buys | test harness: stub book, oldest buyer |
 | `A-STUB-BUY` | `policies.StubAssumptions.buy_share` | 0.01 | Placeholder | Share of eligible uninsured adults who buy each step | test harness: stub book, buying rate |

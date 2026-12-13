@@ -109,3 +109,27 @@ def test_heatmap_comes_from_the_industry_statistics_edition_which_ages_until_bou
     game_api.step(json.dumps({"buy_research": ["industry_stats"]}))
     fresh = json.loads(game_api.market_view())
     assert fresh["stats"]["age_years"] == 0 and fresh["segments"] != first["segments"]  # a new edition is a new picture
+
+
+def test_rate_view_and_the_rate_outlook_report():
+    """The rate picture is free; the outlook (forecast fan) appears the quarter after it is bought."""
+    import pytest
+    game_api.new_game(json.dumps(CFG))
+    v = json.loads(game_api.rate_view())
+    assert v["asset_yield"] == pytest.approx(v["short_rate"] + v["asset_spread"]) and v["outlook"] is None
+    assert "rate_outlook" in json.loads(game_api.setup_view())["choices"]["research"]
+    game_api.step(json.dumps({"buy_research": ["rate_outlook"]}))
+    game_api.step("{}")
+    v = json.loads(game_api.rate_view())
+    fc = v["outlook"]
+    assert fc is not None and len(fc["mean"]) == 20 and all(lo <= m <= hi for lo, m, hi in zip(fc["p10"], fc["mean"], fc["p90"]))
+    assert v["history"] and json.loads(game_api.log())[-1]["asset_yield"] > 0
+
+
+def test_rating_decision_flows_through_the_game():
+    game_api.new_game(json.dumps(CFG))
+    game_api.step(json.dumps({"marketing_budget": 1_000_000, "rating": {"direct": True, "broker": False}, "underwriting": {"direct": "full", "broker": "full"}}))
+    v = json.loads(game_api.setup_view())
+    assert v["rating"] == {"broker": False, "direct": True} and v["ops_info"]["rate_cap"] > 1
+    game_api.step("{}")
+    assert json.loads(game_api.last_report())["rated"] >= 0

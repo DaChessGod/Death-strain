@@ -114,7 +114,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     """
     cfg, w, people, pol = state.config, state.world, state.people, state.policies
     ma, sim = w.market, w.sim
-    out = {ins.id: {"channel": np.zeros(0, int), "age": np.zeros(0), "lost": 0, "declined": 0, "medical": 0.0,
+    out = {ins.id: {"channel": np.zeros(0, int), "age": np.zeros(0), "lost": 0, "declined": 0, "rated": 0, "medical": 0.0,
                     "uw_units": 0.0, "uw_capacity": 0.0} for ins in state.insurers.values()}
     if not open_ins:
         return out
@@ -131,7 +131,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     band = people.income_band[who].astype(int) - 1
     a = age[who]
     reach_d = np.asarray(ma.reach_direct)[band] * np.where(a >= ma.direct_old_age, ma.direct_old_factor, 1.0)
-    reached_b = u["reach_b"][who] < np.asarray(ma.reach_broker)[band]
+    reach_b = np.asarray(ma.reach_broker)[band]
 
     # demand profile: product type, sum insured, term (price plays no part)
     codes = [c for c, _ in ma.product_mix]
@@ -155,8 +155,8 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
             if line.status != "live":
                 continue
             m = prod_code == code
-            ch_b = m & reached_b & broker_open(ins, k)
-            ch_d = m & (u["reach_d"][who] < reach_d * mkt[j]) & ins.channels_on["direct"]
+            ch_b = m & (u["reach_b"][who] < np.minimum(1.0, reach_b * (1 + w.ops.brand_lift_broker * ins.awareness))) & broker_open(ins, k)
+            ch_d = m & (u["reach_d"][who] < np.minimum(1.0, reach_d * mkt[j] * (1 + w.ops.brand_lift_direct * ins.awareness))) & ins.channels_on["direct"]
             rate = line.price_list[sex, ai, ti]
             ok = (ch_b | ch_d) & ~np.isnan(rate)
             price[ok, j] = rate[ok]
@@ -180,14 +180,15 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
         chan = np.where(broker, CHANNELS["broker"], CHANNELS["direct"])
         uw = underwrite(ins, people, t, w.mortality, who[idx], np.where(broker, "broker", "direct"),
                         u["uw"][who[idx]], scale_factor(int((in_force & (pol.insurer == ins.id)).sum()), w.ops), dt, w.ops)
-        out[ins.id].update(lost=uw["lost"], declined=uw["declined"], medical=uw["medical"],
+        out[ins.id].update(lost=uw["lost"], declined=uw["declined"], rated=uw["rated"], medical=uw["medical"],
                            uw_units=uw["units_used"], uw_capacity=uw["capacity"])
+        loading = uw["loading"][uw["accept"]]
         idx, chan = idx[uw["accept"]], chan[uw["accept"]]
         if not idx.size:
             continue
         for c, v in (("person", who[idx]), ("insurer", ins.id), ("channel", chan), ("entry_age", a[idx]),
                      ("sex", sex[idx]), ("term_q", terms[idx] * cfg.steps_per_year), ("sum_insured", sa[idx]),
-                     ("product", prod_index[idx, j]), ("premium", price[idx, j] * sa[idx] / 1000.0)):
+                     ("product", prod_index[idx, j]), ("premium", price[idx, j] * sa[idx] / 1000.0 * loading)):
             cols[c].append(np.broadcast_to(v, idx.size))
         out[ins.id]["channel"], out[ins.id]["age"] = chan, a[idx]
     pol.add(entry_q=k, **{c: np.concatenate(v) for c, v in cols.items()})

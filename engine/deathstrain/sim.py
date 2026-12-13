@@ -46,9 +46,10 @@ from deathstrain.game_state import (
 from deathstrain.mortality import build_mortality_model
 from deathstrain.lapses import best_market_rates, lapse_and_expire, lapse_survey
 from deathstrain.market import new_business, risk_index
+from deathstrain import rates
 from deathstrain.overview import expense_survey, market_overview
 from deathstrain.operations import (
-    PRICING_KINDS, allocate, apply_finance, apply_levers, interest_this_step, settle_finance, cost_index, queue_project, run_projects, scale_factor, start_of_step,
+    PRICING_KINDS, allocate, apply_finance, apply_levers, interest_this_step, next_awareness, settle_finance, cost_index, queue_project, run_projects, scale_factor, start_of_step,
     starting_staff, step_ledger, unit_costs,
 )
 from deathstrain.policies import CHANNELS, Policies, selection_factor
@@ -248,6 +249,8 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
         ins.channels_on = dict(d.channels_on)
     if d.marketing_budget is not None:
         ins.marketing_budget = d.marketing_budget
+    if d.brand_budget is not None:
+        ins.brand_budget = d.brand_budget
     for idx in d.cancel_treaties:
         tr = ins.treaties[idx]
         ins.treaties[idx] = dataclasses.replace(tr, term_steps=max(1, k - tr.start_step))
@@ -311,6 +314,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
     for ins in insurers:
         start_of_step(ins)
         one_offs[ins.id] = apply_decisions(state, ins, decisions.get(ins.name, Decisions()), k)
+        ins.awareness = next_awareness(ins, dt, w.ops)
         done_projects[ins.id] = (
             run_projects(ins, k, spy, lambda payload, ins=ins: _finish_project(state, ins, payload))
             if ins.status != "ruined" else ([], []))
@@ -358,7 +362,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         scale = scale_factor(n_mine, oa)
         led = step_ledger(ins, k, dt, oa, medical=nb["medical"], in_force=n_mine, scale=scale, commission_initial=comm_init,
                           commission_renewal=comm_ren, research=research, one_offs=one_offs[ins.id],
-                          interest=interest_this_step(ins, dt, oa))
+                          interest=interest_this_step(ins, dt, oa, rates.prime(state, k)))
         expenses = (led["salaries_underwriter"] + led["salaries_operations"] + led["medical_evidence"] + led["outsourcing"]
                     + led["rent"] + led["building_upkeep"] + led["marketing"] + led["one_offs"])
         overhead = led["salaries_actuary"] + led["head_office"] + led["research"] + led["interest"]
@@ -391,6 +395,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             ins.research_findings["lapse_survey"] = lapse_survey(pol, k, spy, risk)
         if bought.get("lapse_study") == k:  # the same industry-wide numbers, as the lapse study
             ins.research_findings["lapse_study"] = lapse_survey(pol, k, spy, risk)
+        if bought.get("rate_outlook") == k:
+            ins.research_findings["rate_outlook"] = rates.forecast(state)
         if bought.get("industry_stats") == k:
             ins.research_findings["industry_stats"] = market_overview(state, ins.name)
         if bought.get("expense_survey") == k:
@@ -437,7 +443,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         claims = float(S[died_m].sum())
         expenses = mn["expenses"]  # claims handling is inside the operations salaries
         pre_invest = ins.assets + mn["premiums"] - mn["commission"] - expenses - mn["overhead"] - mn["re_prem"] + mn["re_comm"]
-        invest = pre_invest * ((1 + w.sim.asset_yield) ** dt - 1)
+        invest = pre_invest * ((1 + rates.asset_yield(state, k)) ** dt - 1)  # the CIR path, not a fixed rate
         ins.assets = pre_invest + invest - claims + res_ins.recoveries
         ins.reserves = new_reserves
         ins.scr = scr
@@ -476,6 +482,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         n_direct = n_ch(newp)[CHANNELS["direct"]]
         rep.marketing_per_direct_policy = led["marketing"] / n_direct if n_direct > 0 else float("nan")
         rep.lost_sales, rep.declined, rep.capacity_use = mn["nb"]["lost"], mn["nb"]["declined"], mn["use"]
+        rep.rated = mn["nb"].get("rated", 0)
+        rep.awareness = ins.awareness
         rep.projects_completed, rep.projects_waiting = done_projects[ins.id]
         rep.reserves_start, rep.reserves_end = reserves_start[ins.id], new_reserves
         rep.free_assets_start = free_start[ins.id]

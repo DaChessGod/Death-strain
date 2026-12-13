@@ -188,6 +188,28 @@ def test_full_underwriting_declines_the_high_multiplier_cases_and_pays_the_medic
     assert (uw["accept"] == (mult <= 1.5)).all() and uw["medical"] == 600 * who.size
 
 
+def test_rating_accepts_risky_applicants_at_a_higher_premium_instead_of_declining():
+    """Rating on: no decline below the rating decline multiple; loading = 1 + share x (m - 1), capped; off: unchanged (decline, no loading)."""
+    s = game()
+    ins = s.insurers["You"]
+    ins.operations.staff["underwriter"] = 100
+    who = _applicants(s)
+    mult = visible_multiplier(s.people, 0.0, s.world.mortality, "full")[who]
+    oa = dataclasses.replace(OA, decline_threshold=1.5, rate_threshold=1.2, rate_decline=3.0)
+    call = lambda: underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"),
+                              np.random.default_rng(1).random(who.size), 1.0, 0.25, oa)
+    off = call()
+    assert (off["loading"] == 1.0).all() and off["rated"] == 0 and off["declined"] == int((mult > 1.5).sum())
+    ins.operations.rating["direct"] = True
+    on = call()
+    assert on["declined"] == int((mult > 3.0).sum())
+    rated = (mult > 1.2) & (mult <= 3.0)
+    assert rated.any() and on["rated"] == int(rated.sum())
+    assert np.allclose(on["loading"][rated], np.minimum(oa.rate_cap, 1 + oa.rate_share * (mult[rated] - 1)))
+    assert (on["loading"][mult <= 1.2] == 1.0).all()
+    assert on["accept"].sum() > off["accept"].sum()
+
+
 def test_simplified_sees_less_than_full_and_costs_less():
     s = game()
     who = _applicants(s, 5_000)
@@ -385,8 +407,10 @@ def test_a_mortgage_is_at_most_70_percent_pays_prime_plus_1_5_and_repays_equal_p
     go(s, Decisions(borrow_mortgage=3_000_000.0))
     ops = ins.operations
     assert ops.mortgage_steps_left == 39 and ops.mortgage == pytest.approx(3_000_000 * 39 / 40)
+    k = s.step  # the step about to run: prime is the live CIR rate (rates.py) plus its spread
     r = go(s)
-    assert r.ledger["interest"] == pytest.approx(3_000_000 * 39 / 40 * (0.1075 + 0.015) * 0.25)
+    from deathstrain import rates
+    assert r.ledger["interest"] == pytest.approx(3_000_000 * 39 / 40 * (rates.prime(s, k) + 0.015) * 0.25)
     assert ops.mortgage == pytest.approx(3_000_000 * 38 / 40)
 
 
@@ -504,3 +528,27 @@ def test_borrowing_alone_does_not_change_free_assets_except_through_the_sub_loan
     from deathstrain.operations import apply_finance
     apply_finance(ins, Decisions(borrow_mortgage=2e6), 5, 4, OA)
     assert ins.assets == a0 + 2e6 and ops.mortgage == 2e6 and ins.free_assets == pytest.approx(free)  # cash and debt cancel
+
+
+def test_brand_awareness_builds_slowly_fades_and_lifts_reach():
+    from deathstrain.operations import next_awareness
+    s = game()
+    ins = s.insurers["You"]
+    ins.brand_budget = 1_000_000.0
+    a = [0.0]
+    for _ in range(20):
+        ins.awareness = next_awareness(ins, 0.25, OA)
+        a.append(ins.awareness)
+    assert all(y > x for x, y in zip(a, a[1:])) and 0.2 < a[-1] < 0.6  # slow: five years of R1m a quarter gets about half way
+    steady = OA.brand_build * (1 - np.exp(-1.0)) / (OA.brand_build * (1 - np.exp(-1.0)) + OA.brand_decay)
+    assert a[-1] < steady + 1e-9
+    ins.brand_budget = 0.0
+    before = ins.awareness
+    ins.awareness = next_awareness(ins, 0.25, OA)
+    assert ins.awareness == pytest.approx(before * np.exp(-OA.brand_decay * 0.25))
+
+
+def test_brand_budget_costs_money_and_shows_in_the_report():
+    s = game()
+    r = go(s, Decisions(brand_budget=800_000.0, marketing_budget=200_000.0))
+    assert r.ledger["marketing"] == pytest.approx(1_000_000.0) and r.awareness > 0

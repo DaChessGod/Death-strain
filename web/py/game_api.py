@@ -13,6 +13,7 @@ import math
 
 import numpy as np
 
+from deathstrain import rates as _rates
 from deathstrain.market import MarketAssumptions
 from deathstrain.model_doc import as_json as _model_doc_json
 from deathstrain.bots import default_rivals, new_market_game
@@ -142,7 +143,7 @@ def decisions_from(d: dict) -> Decisions:
     """
     d = dict(d)
     kw = {}
-    simple = ("marketing_budget", "marketing_split", "channels_on", "hire", "fire", "underwriting",
+    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "underwriting", "rating",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
               "standby_limit", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
@@ -212,8 +213,8 @@ def setup_view() -> str:
         "first_set_up": ins.decisions is None,  # the first decisions are free and immediate
         "step": st.step, "status": ins.status,
         "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
-        "products": pl, "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget,
-        "staff": ops.staff, "hires_arriving": ops.hires_arriving, "underwriting": ops.underwriting,
+        "products": pl, "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
+        "staff": ops.staff, "hires_arriving": ops.hires_arriving, "underwriting": ops.underwriting, "rating": ops.rating,
         "office": {"size": ops.office_size, "owned": ops.office_owned, "moving_to": ops.office_move_to,
                    "building_value": ops.building_value},
         "loans": {"mortgage": ops.mortgage, "sub_loan": ops.sub_loan, "standby_limit": ops.standby_limit},
@@ -229,15 +230,39 @@ def setup_view() -> str:
                   "offices": oa.offices, "broker_fee": oa.broker_fee, "launch_cover": oa.launch_cover,
                   "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years},
         # facts the Decisions tabs explain (marketing reach, channels, underwriting, staff capacity), straight from the assumptions
-        "ops_info": {"marketing_m0": oa.marketing_m0, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
+        "ops_info": {"marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
                      "direct_old_age": w.market.direct_old_age, "direct_old_factor": w.market.direct_old_factor, "broker_pref": w.market.broker_pref,
                      "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
-                     "medical_full": oa.medical_full, "medical_simplified": oa.medical_simplified, "decline_threshold": oa.decline_threshold,
+                     "medical_full": oa.medical_full, "medical_simplified": oa.medical_simplified, "decline_threshold": oa.decline_threshold, "rate_threshold": oa.rate_threshold, "rate_share": oa.rate_share, "rate_cap": oa.rate_cap, "rate_decline": oa.rate_decline,
                      "uw_units": dict(UW_UNITS), "dt": st.config.dt, "recruit_share": oa.recruit_share, "severance_months": oa.severance_months,
                      "scale_max": oa.scale_max, "lapse_broker": list(w.lapse.w_broker), "lapse_direct": list(w.lapse.w_direct)},
         "cover_ratio": ins.cover_ratio, "free_assets": ins.free_assets, "assets": ins.assets,
         "shares": {"price": ins.shareholding.price, "shares": ins.shareholding.shares, "max_dividend": max_dividend(ins),
                    "issue_price": issue_price(ins), "dividend_allowed_now": st.step % st.config.steps_per_year == 0 and len(ins.shareholding.ev_history) >= 2},
+    })
+
+
+def research_view() -> str:
+    """What the player has bought: the report findings the Decisions page shows (expense survey), with the fee and step bought."""
+    st = G["market"].state
+    ins = st.insurers[PLAYER]
+    return _dumps({"bought": ins.operations.research_bought, "expense_survey": ins.research_findings.get("expense_survey"),
+                   "fee_expense_survey": st.world.ops.fee_expense_survey, "step": st.step})
+
+
+def rate_view() -> str:
+    """The interest-rate picture: current short rate, asset yield and prime, the history since the game began, the long-run level,
+    and (once the rate outlook report is bought) the model's forecast fan."""
+    st = G["market"].state
+    ins = st.insurers[PLAYER]
+    ra = st.world.sim.rates
+    k = st.step
+    bought = ins.operations.research_bought.get("rate_outlook")
+    fc = ins.research_findings.get("rate_outlook")
+    return _dumps({
+        "step": k, "dt": st.config.dt, "short_rate": _rates.short_rate(st), "asset_yield": _rates.asset_yield(st), "prime": _rates.prime(st),
+        "long_run_yield": ra.theta + ra.asset_spread, "asset_spread": ra.asset_spread, "kappa": ra.kappa, "sigma": ra.sigma,
+        "history": _rates.history(st), "outlook": fc, "outlook_step": bought, "outlook_fee": st.world.ops.fee_rate_outlook,
     })
 
 
@@ -263,7 +288,7 @@ def _log(reports, state) -> None:
         "scr": r.scr, "free_assets": r.free_assets_end, "cover_ratio": r.cover_ratio, "premiums": r.premiums,
         "claims": r.claims_paid, "expenses": r.expenses + r.overhead, "ae_count": r.ae_count, "status": r.status,
         "in_force": float(sum(r.in_force_end)), "market_share": r.market_share,
-        "profit": profit_of(r), "ev": mine.ev, "market_cap": mine.market_cap, "share_price": mine.price,
+        "profit": profit_of(r), "asset_yield": _rates.asset_yield(state, state.step - 1), "prime": _rates.prime(state, state.step - 1), "ev": mine.ev, "market_cap": mine.market_cap, "share_price": mine.price,
         "value_created": mine.value_created, "rank": rank, "n_ranked": len(live),
         "industry_profit": avg(lambda k: profit_of(reports[k])), "industry_cap": avg(lambda k: sh[k].market_cap),
         "top_rival_cap": max((sh[k].market_cap for k in rivals), default=None),
