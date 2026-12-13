@@ -14,11 +14,12 @@ A finding has three parts, so that nothing the player buys is just a number:
 from __future__ import annotations
 
 import dataclasses
+import math
 
 import numpy as np
 
 from deathstrain.game_state import PROPORTIONAL_KINDS, Treaty
-from deathstrain.reinsurers import DESCRIPTIONS, RA, Book, net_scr, quotes, retention_limit
+from deathstrain.reinsurers import DESCRIPTIONS, RA, Book, _norm_layer, net_scr, quotes, retention_limit
 
 
 def finding(key: str, title: str, as_at: int, cols: list[str], rows: list[list], means: str, use: dict | None = None,
@@ -41,37 +42,40 @@ def _rand(x: float) -> str:
 
 
 def reinsurance_quotes(state, ins, proto: Treaty, book: Book, prime: float, floor: float) -> dict:
-    """The quotes for `proto` as a findings card, with what each does to the SCR and what it costs a year."""
+    """The quotes for `proto` as a findings card. `quotes` holds, for each reinsurer, everything the page compares side by side:
+    the terms, what is ceded and paid back, expected recoveries and net cost a year, and the SCR and cover before and after."""
     spy = state.config.steps_per_year
     qs = quotes(proto, book, ins, prime, spy)
     cache = ins.scr_cache
     base = None
     if cache:
         base = net_scr(ins.treaties, cache["step"], cache["q_next"], cache["S"], cache["dsar"], cache["product"], cache["codes"], spy)
-    premium = float(book.premium.sum())
-    rows, best = [], None
+    own_funds = ins.assets - ins.reserves
+    scr_now = max(base["scr"], floor) if base is not None else floor
+    items, best = [], None
     for t in qs:
-        if base is not None:
-            with_t = net_scr(ins.treaties + [dataclasses.replace(t, start_step=cache["step"])], cache["step"], cache["q_next"], cache["S"],
-                             cache["dsar"], cache["product"], cache["codes"], spy)
-            scr_now, scr_after = max(base["scr"], floor), max(with_t["scr"], floor)
-        else:
-            with_t, scr_now, scr_after = None, floor, floor
-        cost = _yearly_cost(t, book)
-        terms = (f"{_pct(t.commission, 1)} commission" + (f", {_pct(t.financing)} first-year allowance at {_pct(t.interest, 1)}" if t.financing else "")
-                 if t.kind in PROPORTIONAL_KINDS else f"{_pct(t.rate, 2)} of premium")
-        rows.append([t.reinsurer, terms, _rand(scr_now - scr_after), _rand(with_t["counterparty"] - (base["counterparty"] if base else 0)) if with_t else "–",
-                     _rand(cost)])
+        with_t = (net_scr(ins.treaties + [dataclasses.replace(t, start_step=cache["step"])], cache["step"], cache["q_next"], cache["S"],
+                          cache["dsar"], cache["product"], cache["codes"], spy) if base is not None else None)
+        scr_after = max(with_t["scr"], floor) if with_t else floor
+        ceded, comm, recov, cession = _expected(t, book)
+        items.append({
+            "reinsurer": t.reinsurer, "rate": t.rate, "commission": t.commission, "financing": t.financing, "interest": t.interest, "cession": cession,
+            "ceded_premium": ceded, "commission_back": comm, "expected_recoveries": recov, "net_cost": ceded - comm - recov,
+            "need_before": base["scr"] if base else 0.0, "need_after": with_t["scr"] if with_t else 0.0,
+            "scr_before": scr_now, "scr_after": scr_after, "capital_freed": scr_now - scr_after,
+            "cover_before": own_funds / scr_now if scr_now > 0 else None, "cover_after": own_funds / scr_after if scr_after > 0 else None,
+            "counterparty": (with_t["counterparty"] - (base["counterparty"] if base else 0.0)) if with_t else 0.0})
         score = (t.commission if t.kind in PROPORTIONAL_KINDS else -t.rate)
         if best is None or score > best[0]:
-            best = (score, t, scr_now, scr_after, cost)
-    _, bt, scr_now, scr_after, cost = best
+            best = (score, t, items[-1])
+    _, bt, bi = best
     gross_note = (f"Your SCR is {_rand(scr_now)}; the minimum is {_rand(floor)}. " if base is not None else "")
     if base is not None and base["gross"] < floor:
-        gross_note += (f"Your own book needs only {_rand(base['gross'])}, so you sit on the minimum and reinsurance frees no capital yet. "
-                       "It starts to when your book needs more than the minimum. ")
+        gross_note += (f"Your own book needs only {_rand(base['gross'])}, so you sit on the minimum and reinsurance frees no capital yet: look at the "
+                       "requirement from your book, which does fall. It starts to free capital when your book needs more than the minimum. ")
     elif base is not None:
-        gross_note += f"With the best quote it falls to {_rand(scr_after)}, freeing {_rand(scr_now - scr_after)} of capital. "
+        gross_note += f"With the best quote it falls to {_rand(bi['scr_after'])}, freeing {_rand(bi['capital_freed'])} of capital. "
+    cost = bi["net_cost"]
     if proto.kind == "financing_quota_share":
         means = (gross_note + "A financing quota share pays you most of the first-year premium you cede as an allowance now, to cover the cost of writing "
                  f"new business. You pay it back, with interest, out of the ceded profit. It costs about {_rand(cost)} a year on your book. "
@@ -82,25 +86,36 @@ def reinsurance_quotes(state, ins, proto: Treaty, book: Book, prime: float, floo
     else:
         means = (gross_note + f"The cover costs about {_rand(cost)} a year more than it is expected to pay back. It protects you from one big claim, "
                  f"and lets you accept sums above your retention limit of {_rand(retention_limit(ins))}.")
+    rows = [[i["reinsurer"], (f"{_pct(i['commission'], 1)} commission" + (f", {_pct(i['financing'])} first-year allowance at {_pct(i['interest'], 1)}" if i["financing"] else "")
+                              if proto.kind in PROPORTIONAL_KINDS else f"{_pct(i['rate'], 2)} of premium"),
+             _rand(i["capital_freed"]), _rand(i["counterparty"]), _rand(i["net_cost"])] for i in items]
     use = {"label": f"Use the {bt.reinsurer} quote", "decision": "reinsurance",
            "prefill": {"kind": proto.kind, "share": proto.share, "retention": proto.retention, "limit": proto.limit if np.isfinite(proto.limit) else None,
                        "reinsurer": bt.reinsurer}}
     notes = [f"{r[0]}: {DESCRIPTIONS[r[0]]}" for r in RA.panel]
-    notes.append("Quotes are fixed when the quarter runs, from your book at that time. Best means the cheapest quote; the counterparty column is the extra capital "
-                 "a reinsurer's chance of default costs you.")
-    return finding("reinsurance_quotes", f"Reinsurance quotes: {proto.kind.replace('_', ' ')}", state.step,
-                   ["Reinsurer", "Terms", "Capital freed", "Counterparty charge", "Cost a year"], rows, means, use, notes)
+    notes.append("Quotes are fixed when the quarter runs, from your book at that time. Cheapest means the best terms for you; the counterparty charge is the extra capital "
+                 "a reinsurer's chance of default costs you. Costs are on your own view of mortality.")
+    f = finding("reinsurance_quotes", f"Reinsurance quotes: {proto.kind.replace('_', ' ')}", state.step,
+                ["Reinsurer", "Terms", "Capital freed", "Counterparty charge", "Cost a year"], rows, means, use, notes)
+    f["quotes"], f["best"], f["kind"], f["proportional"] = items, bt.reinsurer, proto.kind, proto.kind in PROPORTIONAL_KINDS
+    return f
 
 
-def _yearly_cost(t: Treaty, book: Book) -> float:
-    """Expected yearly cost of the treaty on the player's own view (their pricing basis): what is paid out to the reinsurer
-    (net of commission) less what is expected back."""
+def _expected(t: Treaty, book: Book) -> tuple[float, float, float, float]:
+    """On the player's own view (their pricing basis): ceded premium a year, commission paid back, expected recoveries, and the cession
+    (share of the premium ceded, for a proportional treaty; share of the sum at risk in the layer otherwise)."""
     if book.empty:
-        return 0.0
+        return 0.0, 0.0, 0.0, t.share if t.kind in PROPORTIONAL_KINDS else 0.0
     cov = np.ones(book.S.size, bool) if not t.products else np.isin(book.product, [book.product_codes.index(c) for c in t.products if c in book.product_codes])
     S, prem, q = book.S[cov], book.premium[cov], book.q_year[cov]
     if t.kind in PROPORTIONAL_KINDS:
         frac = np.clip((S - t.retention) / np.maximum(S, 1.0), 0, 1) if t.kind == "surplus" else np.full(S.size, t.share)
-        return float((frac * prem).sum() * (1.0 - t.commission) - (frac * q * S).sum())
-    expect = float((q * np.minimum(np.maximum(S - t.retention, 0.0), t.limit)).sum()) if t.kind == "xol_per_risk" else 0.0
-    return float(t.rate * prem.sum()) - expect
+        ceded = float((frac * prem).sum())
+        return ceded, t.commission * ceded, float((frac * q * S).sum()), ceded / float(prem.sum()) if prem.sum() > 0 else 0.0
+    ceded = float(t.rate * prem.sum())
+    if t.kind == "aggregate_xol":
+        mu, sd = float((q * S).sum()), math.sqrt(float((q * (1.0 - q) * S * S).sum()))
+        return ceded, 0.0, _norm_layer(mu, sd, t.retention, t.limit), 0.0
+    layer = np.minimum(np.maximum(S - t.retention, 0.0), t.limit) if t.kind == "xol_per_risk" else np.zeros(S.size)
+    exp_layer = float((q * layer).sum())
+    return ceded, 0.0, exp_layer, float(layer.sum() / S.sum()) if S.sum() > 0 else 0.0

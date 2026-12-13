@@ -258,3 +258,21 @@ def test_every_treaty_kind_can_be_quoted_for_the_card(kind):
     game_api.step("{}")
     f = json.loads(game_api.reinsurance_quotes(json.dumps({"kind": kind})))
     assert len(f["found"]["rows"]) == 3
+
+
+def test_the_quote_card_carries_the_numbers_the_page_compares_side_by_side():
+    game_api.new_game(json.dumps(CFG))
+    for _ in range(4):
+        game_api.step("{}")
+    f = json.loads(game_api.reinsurance_quotes(json.dumps({"kind": "quota_share", "share": 0.3})))
+    assert f["best"] in [q["reinsurer"] for q in f["quotes"]] and f["proportional"]
+    q = f["quotes"][0]
+    for key in ("commission", "cession", "ceded_premium", "commission_back", "expected_recoveries", "net_cost", "need_before", "need_after",
+                "scr_before", "scr_after", "cover_before", "cover_after", "capital_freed", "counterparty"):
+        assert key in q
+    assert q["cession"] == pytest.approx(0.3) and q["need_after"] < q["need_before"] * 1.0 + q["counterparty"]
+    assert q["net_cost"] == pytest.approx(q["ceded_premium"] - q["commission_back"] - q["expected_recoveries"])
+    more = json.loads(game_api.reinsurance_quotes(json.dumps({"kind": "quota_share", "share": 0.6})))["quotes"][0]
+    assert more["ceded_premium"] > q["ceded_premium"] and more["need_after"] < q["need_after"]  # a bigger share changes the numbers
+    x = json.loads(game_api.reinsurance_quotes(json.dumps({"kind": "xol_per_risk"})))
+    assert not x["proportional"] and x["quotes"][0]["rate"] > 0

@@ -160,7 +160,7 @@ export function replayDecisionsTour() {
 }
 
 function syncScale(e) {
-  const pair = [["p-scale-r", "p-scale"], ["p-margin-r", "p-margin"], ["m-budget-r", "m-budget"], ["brand-r", "m-brand"]];
+  const pair = [["p-scale-r", "p-scale"], ["p-margin-r", "p-margin"], ["m-budget-r", "m-budget"], ["brand-r", "m-brand"], ["t-share-r", "t-share"]];
   for (const [r, n] of pair) {
     if (e?.target?.id === r) $(n).value = $(r).value;
     if (e?.target?.id === n) $(r).value = $(n).value;
