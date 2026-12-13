@@ -13,6 +13,10 @@ engine's starter pricing function, the same one a player's suggestion button use
   credibility  after each year end moves m to the engine's limited-fluctuation m' = m (Z A/E + 1 - Z)
                when that differs from the current m by more than `reprice_band`, and reprices
 
+Shareholders (shareholders.py), the same for every bot: after a year end it pays 40% of the year's profit after
+tax as a dividend, cut so that SCR cover stays >= 2 and free assets >= 0; when cover falls below 1.3 it issues
+shares to bring cover back to 1.8 (unless it is taking its sub loan that step).
+
 Every bot can also tilt its rates by age band (a niche: cheap for the young, dear for the old) and switch
 channels, so the market has gaps to find. Not here yet: staffing and offices (operations.py) and
 incumbents' unit-cost advantage; every bot pays the engine's flat costs for now.
@@ -28,8 +32,13 @@ from typing import Callable
 import numpy as np
 
 from deathstrain.game_state import BasisChoice, Decisions, ProductDecision, Report, State
+from deathstrain.shareholders import ISSUE_COSTS
 from deathstrain.sim import add_insurer, new_game, reference_rates, starter_price_list, step
 from deathstrain.state import GameConfig
+
+BOT_PAYOUT = 0.40
+BOT_DIVIDEND_COVER = 2.0
+BOT_ISSUE_BELOW, BOT_ISSUE_TO = 1.3, 1.8
 
 Pricer = Callable[[BasisChoice, float], np.ndarray]
 
@@ -112,6 +121,22 @@ class Bot:
             out["move_office_to"] = move
         return out
 
+    def _capital(self, report: Report, borrowing: bool) -> dict:
+        """Dividend after a year end; share issue when cover is low (module docstring)."""
+        out = {}
+        if report.status == "ruined":
+            return out
+        ye = report.year_end
+        if ye is not None and report.status == "active" and ye.profit_after_tax > 0:
+            room = min(report.free_assets_end, report.assets - report.reserves_end - BOT_DIVIDEND_COVER * report.scr)
+            div = min(BOT_PAYOUT * ye.profit_after_tax, room)
+            if div > 0:
+                out["dividend"] = div
+        if not borrowing and report.scr > 0 and report.cover_ratio < BOT_ISSUE_BELOW:
+            need = BOT_ISSUE_TO * report.scr - (report.assets - report.reserves_end)
+            out["issue_shares"] = need / (1.0 - ISSUE_COSTS)
+        return out
+
     def decide(self, report: Report | None, pricer: Pricer, oa=None, dt: float = 0.25) -> Decisions:
         """The bot's decisions for the coming step, from its own last Report (None at the start)."""
         if report is not None:
@@ -127,6 +152,8 @@ class Bot:
                 channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget,
                 sign_broker=sp.broker)
         staffing = self._staffing(report, oa, dt) if report is not None and oa is not None else {}
+        if report is not None:
+            staffing.update(self._capital(report, "borrow_sub_loan" in staffing))
         if sp.kind == "credibility" and report is not None and report.year_end is not None:
             new_m = report.year_end.suggested_m
             if abs(new_m / self.m - 1) > sp.reprice_band:

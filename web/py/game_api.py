@@ -22,7 +22,7 @@ from deathstrain.game_state import (
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
 from deathstrain.sim import starter_price_list
-from deathstrain.value import company_values, embedded_value
+from deathstrain.shareholders import issue_price, max_dividend
 from deathstrain.overview import market_overview
 from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
@@ -111,7 +111,7 @@ def decisions_from(d: dict) -> Decisions:
     kw = {}
     simple = ("marketing_budget", "marketing_split", "channels_on", "hire", "fire", "underwriting",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
-              "standby_limit", "sign_broker", "note")
+              "standby_limit", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
         if k in d:
             kw[k] = d.pop(k)
@@ -210,20 +210,22 @@ def _log(reports, state) -> None:
     r = reports[PLAYER]
     spy = state.config.steps_per_year
     n = state.step - state.start_step
-    vals = company_values(state)
+    sh = {k: reports[k].shares for k in state.insurers}
     live = [k for k, i in state.insurers.items() if i.status != "ruined"]
     rivals = [k for k in live if k != PLAYER]
-    ev = embedded_value(state, PLAYER)
-    rank = 1 + sum(1 for k in live if k != PLAYER and vals[k] > vals[PLAYER])
+    mine = sh[PLAYER]
+    rank = 1 + sum(1 for k in live if k != PLAYER and sh[k].value_created > mine.value_created)  # ranked by value created
+    avg = lambda f: float(np.mean([f(k) for k in rivals])) if rivals else None  # noqa: E731
     G["log"].append({
         "n": n, "year": (n - 1) // spy + 1, "q": (n - 1) % spy + 1, "assets": r.assets, "reserves": r.reserves_end,
         "scr": r.scr, "free_assets": r.free_assets_end, "cover_ratio": r.cover_ratio, "premiums": r.premiums,
         "claims": r.claims_paid, "expenses": r.expenses + r.overhead, "ae_count": r.ae_count, "status": r.status,
         "in_force": float(sum(r.in_force_end)), "market_share": r.market_share,
-        "profit": profit_of(r), "ev": ev["ev"], "pvfp": ev["pvfp"], "rank": rank, "n_ranked": len(live),
-        "industry_profit": float(np.mean([profit_of(reports[k]) for k in rivals])) if rivals else None,
-        "industry_ev": float(np.mean([vals[k] for k in rivals])) if rivals else None,
-        "top_rival_ev": max((vals[k] for k in rivals), default=None),
+        "profit": profit_of(r), "ev": mine.ev, "market_cap": mine.market_cap, "share_price": mine.price,
+        "value_created": mine.value_created, "rank": rank, "n_ranked": len(live),
+        "industry_profit": avg(lambda k: profit_of(reports[k])), "industry_cap": avg(lambda k: sh[k].market_cap),
+        "top_rival_cap": max((sh[k].market_cap for k in rivals), default=None),
+        "top_rival_created": max((sh[k].value_created for k in rivals), default=None),
         "industry_share": float(np.mean([reports[k].market_share for k in rivals])) if rivals else None,
         "top_rival_share": max((reports[k].market_share for k in rivals), default=None),
         "new_business": float(sum(r.new_business)), "lost_sales": r.lost_sales,
@@ -270,6 +272,12 @@ def summary() -> str:
         "cash": getattr(r, "assets", None), "free_assets": getattr(r, "free_assets_end", None),
         "cover_ratio": getattr(r, "cover_ratio", None), "market_share": getattr(r, "market_share", None),
         "seed": s.seed, "n_insurers": len(s.insurers),
+        # shareholders.py: price, market cap, value created, what a dividend may be now
+        "share_price": ins.shareholding.price, "shares": ins.shareholding.shares,
+        "market_cap": ins.shareholding.price * ins.shareholding.shares,
+        "value_created": getattr(getattr(r, "shares", None), "value_created", None),
+        "dividend_allowed_now": s.step % spy == 0 and len(ins.shareholding.ev_history) >= 2,
+        "max_dividend": max_dividend(ins), "issue_price": issue_price(ins), "fired": ins.shareholding.fired,
     })
 
 

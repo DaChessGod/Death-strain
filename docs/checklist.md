@@ -365,13 +365,13 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tests: matched durations → small balance-sheet move under a rate shock; mismatched → large; `rates off` reproduces v1 results
 
 **Shareholders and capital** (equity is permanent capital: unhappy shareholders sell, which drops the share price; they don't take money back)
-- [ ] D · Share price driven by profit, embedded value and solvency
-- [ ] D · Capital raise by issuing shares; dilution is worse when the price is low
+- [x] D · Share price driven by profit, embedded value and solvency (`shareholders.py`, 13 Dec 2026)
+- [x] D · Capital raise by issuing shares; dilution is worse when the price is low (`shareholders.py`, 13 Dec 2026)
 - [ ] D · Subordinated debt: partly counts as capital, pays interest, hurts the rating if overused
-- [ ] D · Dividends: too little and the price sags, too much and solvency suffers
+- [x] D · Dividends: too little and the price sags, too much and solvency suffers (`shareholders.py`, 13 Dec 2026)
 - [ ] D · Cost of capital: capital held for reserves and SCR must earn a hurdle rate (about 10–12%); in the demo this is already the profit test's RDR
-- [ ] D · The board fires you after a falling share price plus supervision (a game-over)
-- [ ] D · Tests: dividends and raises keep assets = liabilities + equity; dilution maths by hand for one raise
+- [x] D · The board fires you after a falling share price plus supervision (a game-over) (`shareholders.py`, 13 Dec 2026)
+- [x] D · Tests: dividends and raises keep assets = liabilities + equity; dilution maths by hand for one raise (`shareholders.py`, 13 Dec 2026)
 - [ ] C · Shareholder panel: share price chart, raise / borrow / dividend controls, board mood
 
 **Growing the insurer** (after the demo; `growth.md` §7)

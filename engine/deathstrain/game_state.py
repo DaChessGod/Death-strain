@@ -298,6 +298,28 @@ BUILDING_RECOGNISED = 0.5
 SUB_LOAN_CAPITAL_SHARE = 0.5  # of SCR
 
 
+START_SHARES = 10_000_000.0  # shareholders.py: R100m of starting capital at R10 a share
+
+
+@dataclass
+class Shareholding:
+    """Shares in issue and the share price (shareholders.py). Histories keep only what the price rule needs."""
+
+    shares: float = START_SHARES
+    price: float = 10.0
+    ev_history: list[float] = field(default_factory=list)  # EV at the end of each step, last steps_per_year + 1
+    spare_history: list[float] = field(default_factory=list)  # spare capital at the same times
+    flow_history: list[tuple[float, float]] = field(default_factory=list)  # (dividends, gross capital raised) per step
+    price_history: list[float] = field(default_factory=list)  # price at the end of each step, last 2 years + 1
+    dividends_paid: float = 0.0  # total since the insurer opened
+    capital_raised: float = 0.0  # total gross since the insurer opened
+    fired: bool = False  # the board fired the player (game over for a human)
+
+    def check(self) -> None:
+        _need(self.shares > 0 and self.price >= 0, "shares must be > 0 and the price >= 0")
+        _need(self.dividends_paid >= 0 and self.capital_raised >= 0, "dividend and capital totals must be >= 0")
+
+
 @dataclass
 class Insurer:
     id: int
@@ -323,6 +345,7 @@ class Insurer:
     treaty_ytd: dict[int, float] = field(default_factory=dict)  # year-to-date totals per treaty index
     # results of bought research, filled in by sim.py (e.g. {"lapse_survey": {...}})
     research_findings: dict[str, object] = field(default_factory=dict)
+    shareholding: Shareholding = field(default_factory=Shareholding)
 
     @property
     def free_assets(self) -> float:
@@ -357,6 +380,7 @@ class Insurer:
         self.exp_cum.check()
         self.operations.check()
         _need(set(self.research_findings) <= set(RESEARCH_REPORTS), "unknown research finding")
+        self.shareholding.check()
 
 
 # ---------------------------------------------------------------------------
@@ -405,6 +429,8 @@ class Decisions:
     projects: tuple[str, ...] = ()  # project kinds to queue
     reinsure: tuple[Treaty, ...] = ()  # new treaties to take out
     cancel_treaties: tuple[int, ...] = ()  # indexes into Insurer.treaties to end now
+    dividend: float = 0.0  # rand, paid now; only in the first step of a year (after the year-end results)
+    issue_shares: float = 0.0  # rand to raise (gross), at the market price less the issue discount
     note: str = ""  # the player's own reasons; kept in history, never read by the engine
 
     def __post_init__(self) -> None:
@@ -416,6 +442,8 @@ class Decisions:
                   for c, lvl in self.underwriting.items()), "bad underwriting setting")
         _need(self.move_office_to in (None, *OFFICE_SIZES), "unknown office size")
         _need(self.borrow_mortgage >= 0 and self.borrow_sub_loan >= 0, "negative borrowing")
+        _need(np.isfinite(self.dividend) and self.dividend >= 0, "dividend must be >= 0")
+        _need(np.isfinite(self.issue_shares) and self.issue_shares >= 0, "share issue must be >= 0")
         _need(set(self.buy_research) <= set(RESEARCH_REPORTS), "unknown research report")
         _need(set(self.projects) <= set(PROJECT_KINDS), "unknown project kind")
         if self.marketing_budget is not None:
@@ -452,6 +480,7 @@ class YearEnd:
     suggested_m: float = 1.0
     tax_paid: float = 0.0
     return_on_capital: float = float("nan")
+    profit_after_tax: float = 0.0  # the year's profit after interest and tax (what a dividend is paid from)
 
 
 @dataclass
@@ -461,6 +490,45 @@ class NotableClaim:
     sex: int
     channel: int
     duration_steps: int
+
+
+@dataclass
+class ShareReport:
+    """Embedded value and share price at the end of a step (shareholders.py). Money in rand."""
+
+    net_worth: float = 0.0  # assets - reserves - mortgage - sub loan
+    v_held: float = 0.0  # reserves held (reserving basis)
+    v_best: float = 0.0  # gross premium value at the RDR on the market's best estimate
+    vif_before_costs: float = 0.0  # (1 - tax) (v_held - v_best)
+    cost_of_reserves: float = 0.0
+    cost_of_capital: float = 0.0  # holding the SCR
+    vif: float = 0.0
+    ev: float = 0.0
+    runoff_years: int = 0
+    runoff_annuity: float = 0.0
+    required_capital: float = 0.0  # 1.5 x SCR
+    spare_capital: float = 0.0  # max(0, net worth - required capital), valued at face
+    business_ev: float = 0.0  # EV - spare capital, valued at P/EV
+    roev: float = float("nan")  # return on EV over the last year
+    business_roev: float = float("nan")  # return on business EV, spare capital's yield taken out
+    payout: float = 0.0  # share of the year's EV earnings paid out
+    growth: float = 0.0
+    p_ev: float = 1.0  # justified price / EV
+    solvency_factor: float = 1.0
+    fair_value: float = 0.0
+    fair_price: float = 0.0
+    price: float = 0.0
+    shares: float = 0.0
+    market_cap: float = 0.0
+    dividend: float = 0.0  # paid this step
+    dividend_per_share: float = 0.0
+    raised: float = 0.0  # gross raised this step
+    new_shares: float = 0.0
+    issue_price: float = 0.0
+    dividends_paid: float = 0.0  # totals since the insurer opened
+    capital_raised: float = 0.0
+    value_created: float = 0.0  # market cap + dividends paid - capital raised - starting capital
+    fired: bool = False
 
 
 @dataclass
@@ -512,6 +580,7 @@ class Report:
     market_share: float = 0.0
     rival_premiums: dict[str, dict[str, np.ndarray]] = field(default_factory=dict)  # rival -> product code -> published price list
     year_end: YearEnd | None = None
+    shares: ShareReport = field(default_factory=ShareReport)
 
 
 @dataclass
