@@ -29,7 +29,7 @@ function show(screen) {
   $("subtitle").textContent = SCREENS[screen][1];
   if (screen === "play") refreshPlay();
   if (screen === "profit") openProfit(py).catch((e) => showError(e.message));
-  if (screen === "market") refreshMarket().catch((e) => showError(e.message));
+  if (screen === "market") refreshMarket().catch((e) => { console.error(e.stack); showError(e.message); });
   if (screen === "history") showHistory(py, summary).catch((e) => showError(e.message));
   // The draft is kept: the form is only rebuilt when a quarter has run (or "Reset to current").
   if (screen === "decisions") loadDecisions(py).catch((e) => showError(e.message, "Could not load the Decisions screen"));

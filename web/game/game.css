@@ -121,7 +121,7 @@ svg.chart text { fill: var(--muted); font-size: 11px; font-family: inherit; }
 .legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-size: .78rem; color: var(--muted); margin-top: .3rem; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: .35rem; vertical-align: -1px; }
 .heat td { text-align: center; color: #fff; text-shadow: 0 0 2px rgba(0,0,0,.6); min-width: 5rem; }
-.heat td.niche { outline: 3px solid var(--warn); outline-offset: -3px; }
+.heat td.niche { outline: 2px solid var(--fg); outline-offset: -3px; }
 .stackbar { display: flex; height: 1.6rem; margin: .5rem 0 1rem; border-radius: 4px; overflow: hidden; font-size: .7rem; }
 .seg { padding: 0 .3rem; color: #fff; overflow: hidden; white-space: nowrap; background: #6b7a8f; display: flex; align-items: center; }
 .seg-claims { background: #9b3d46; } .seg-commission { background: #a07d2e; } .seg-expenses { background: #6b6a84; }

@@ -240,6 +240,11 @@ def last_report() -> str:
     return _dumps(r)
 
 
+def decision_history() -> str:
+    """The raw decisions given at each played step, for the History screen's event markers."""
+    return _dumps(G["history"])
+
+
 def log() -> str:
     return _dumps(G["log"])
 

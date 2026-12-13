@@ -95,6 +95,18 @@ async function init() {
   };
 }
 
+let gameQueue = Promise.resolve();
+
+async function runGame(msg) {
+  await (initPromise ??= init());
+  pyodide.globals.set("_game_args", pyodide.toPy([msg.fn, msg.args ?? []]));
+  return await pyodide.runPythonAsync(`
+import game_api
+_fn, _args = _game_args
+getattr(game_api, _fn)(*_args)
+`);
+}
+
 async function handle(msg) {
   switch (msg.type) {
     case "init":
@@ -109,13 +121,10 @@ async function handle(msg) {
     }
     case "game": {
       // {fn, args}: call web/py/game_api.py; every function takes and returns JSON text.
-      await (initPromise ??= init());
-      pyodide.globals.set("_game_args", pyodide.toPy([msg.fn, msg.args ?? []]));
-      return await pyodide.runPythonAsync(`
-import game_api
-_fn, _args = _game_args
-getattr(game_api, _fn)(*_args)
-`);
+      // Calls share one Python global for their arguments, so they run one at a time.
+      const turn = gameQueue; let release; gameQueue = new Promise((r) => (release = r));
+      await turn;
+      try { return await runGame(msg); } finally { release(); }
     }
     case "bench": {
       await (initPromise ??= init());

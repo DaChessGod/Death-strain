@@ -22,7 +22,7 @@ export function lineChart({ series, labels, fmt = (v) => v, height = 200, marker
   const x = (i) => L + (i / (labels.length - 1)) * (W - L - Rr), y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const grid = ticks.map((t) => `<line x1="${L}" x2="${W - Rr}" y1="${y(t)}" y2="${y(t)}" stroke="${COLORS.grid}"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${esc(fmt(t))}</text>`).join("");
   const every = Math.max(1, Math.ceil(labels.length / 8));
-  const xl = labels.map((l, i) => (i % every === 0 || i === labels.length - 1 ? `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(l)}</text>` : "")).join("");
+  const xl = labels.map((l, i) => (i % every === 0 || i === labels.length - 1 ? `<text x="${x(i)}" y="${H - 6}" text-anchor="${i === labels.length - 1 ? "end" : i === 0 ? "start" : "middle"}">${esc(l)}</text>` : "")).join("");
   const mk = markers.map((m) => `<g><line x1="${x(m.i)}" x2="${x(m.i)}" y1="${T}" y2="${H - B}" stroke="${COLORS.warn}" stroke-dasharray="3 3" stroke-opacity=".7"/><circle cx="${x(m.i)}" cy="${T + 3}" r="4" fill="${COLORS.warn}"><title>${esc(m.label)}</title></circle></g>`).join("");
   const lines = series.map((s) => {
     const pts = s.values.map((v, i) => (v == null || !isFinite(v) ? null : [x(i), y(v)]));

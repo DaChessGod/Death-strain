@@ -1,19 +1,21 @@
 // Claude-written. History charts, and the post-mortem when the insurer is ruined or the game is over.
-const $ = (id) => document.getElementById(id);
-const R = (x) => "R" + Math.round(x).toLocaleString("en-ZA").replace(/\s/g, " ");
+import { $, F2, N, P, R, Rm } from "./ui.js";
+import { COLORS, lineChart } from "./charts.js";
 const sum = (rows, k) => rows.reduce((s, r) => s + (r[k] ?? 0), 0);
 
-function chart(rows, key, title, fmt) {
-  const ys = rows.map((r) => r[key]).filter((v) => v != null && isFinite(v));
-  if (ys.length < 2) return `<h4>${title}</h4><p class="note">Needs two or more quarters.</p>`;
-  const W = 520, H = 140, lo = Math.min(0, ...ys), hi = Math.max(...ys), span = hi - lo || 1;
-  const pts = rows.map((r, i) => [(i / (rows.length - 1)) * (W - 60) + 50, H - 20 - ((r[key] ?? lo) - lo) / span * (H - 40)]);
-  const zero = H - 20 - (0 - lo) / span * (H - 40);
-  return `<h4>${title}</h4><svg viewBox="0 0 ${W} ${H}" width="${W}" role="img" aria-label="${title}">
-    <line x1="50" x2="${W - 10}" y1="${zero}" y2="${zero}" stroke="currentColor" stroke-opacity=".3"/>
-    <polyline fill="none" stroke="#2b6a9c" stroke-width="2" points="${pts.map((p) => p.join(",")).join(" ")}"/>
-    <text x="2" y="16" font-size="10" fill="currentColor">${fmt(hi)}</text><text x="2" y="${H - 6}" font-size="10" fill="currentColor">${fmt(lo)}</text>
-    <text x="50" y="${H}" font-size="10" fill="currentColor">quarter 1</text><text x="${W - 70}" y="${H}" font-size="10" fill="currentColor">quarter ${rows.length}</text></svg>`;
+const NAMES = { marketing_budget: "marketing", channels_on: "channels", underwriting: "underwriting", hire: "hires", fire: "dismissals", move_office_to: "office move",
+  buy_office: "bought office", sell_office: "sold office", borrow_mortgage: "mortgage", borrow_sub_loan: "sub loan", standby_limit: "standby facility", dividend: "dividend",
+  issue_shares: "share issue", projects: "model upgrade", buy_research: "research", reinsure: "reinsurance", sign_broker: "broker agreement", products: "pricing change",
+  pricing_basis: "pricing basis", reserving_basis: "reserving basis" };
+
+/** Event markers for what the player did each quarter. */
+function markersFrom(hist) {
+  return hist.map((d, i) => {
+    const keys = Object.keys(d).filter((k) => k !== "note");
+    if (!keys.length) return null;
+    const label = (i === 0 && d.note === "starter defaults" ? "Starter plan: " : "") + keys.map((k) => NAMES[k] ?? k).join(", ") + (d.note && d.note !== "starter defaults" ? ` · "${d.note}"` : "");
+    return { i, label: `Q${i + 1}: ${label}` };
+  }).filter(Boolean);
 }
 
 export async function showHistory(py, summary) {
@@ -36,6 +38,17 @@ export async function showHistory(py, summary) {
     <tr><td>Claims paid</td><td>${R(claims)}</td></tr><tr><td>Expenses and overhead</td><td>${R(exp)}</td></tr>
     <tr><td>Policies in force now</td><td>${Math.round(last.in_force).toLocaleString("en-ZA")}</td></tr></tbody></table>
     ${notes.length ? "<h4>What to look at</h4><ul>" + notes.map((n) => `<li>${n}</li>`).join("") + "</ul>" : ""}
-    ${chart(rows, "free_assets", "Free assets", (v) => R(v))}${chart(rows, "cover_ratio", "Cover ratio", (v) => v.toFixed(2))}
-    ${chart(rows, "in_force", "Policies in force", (v) => Math.round(v).toLocaleString("en-ZA"))}`;
+    <div id="hist-charts"></div>`;
+  const labels = rows.map((r) => `Y${r.year}Q${r.q}`), mk = markersFrom(await py.game("decision_history"));
+  const card = (title, opts) => `<div class="card"><div class="hd"><h3>${title}</h3></div>${lineChart({ labels, height: 190, title, ...opts })}</div>`;
+  $("hist-charts").innerHTML = `<div class="row cols2">
+    ${card("Market cap", { fmt: Rm, markers: mk, series: [{ name: "You", color: COLORS.you, values: rows.map((r) => r.market_cap) }, { name: "Industry average", color: COLORS.industry, values: rows.map((r) => r.industry_cap), dashed: true }] })}
+    ${card("Profit per quarter", { fmt: Rm, markers: mk, series: [{ name: "You", color: COLORS.you, values: rows.map((r) => r.profit) }, { name: "Industry average", color: COLORS.industry, values: rows.map((r) => r.industry_profit), dashed: true }] })}
+    ${card("Premium and claims", { fmt: Rm, series: [{ name: "Premium", color: COLORS.good, values: rows.map((r) => r.premiums) }, { name: "Claims paid", color: COLORS.bad, values: rows.map((r) => r.claims) }] })}
+    ${card("Free assets", { fmt: Rm, markers: mk, series: [{ name: "Free assets", color: COLORS.blue, values: rows.map((r) => r.free_assets), fill: true }] })}
+    ${card("SCR cover ratio", { fmt: (v) => v.toFixed(1), series: [{ name: "Cover ratio", color: COLORS.teal, values: rows.map((r) => r.cover_ratio) }, { name: "Target 1.5", color: COLORS.warn, values: rows.map(() => 1.5), dashed: true }] })}
+    ${card("Policies in force", { fmt: N, series: [{ name: "In force", color: COLORS.you, values: rows.map((r) => r.in_force), fill: true }] })}
+    ${card("Market share", { fmt: (v) => P(v, 0), series: [{ name: "You", color: COLORS.you, values: rows.map((r) => r.market_share) }, { name: "Industry average", color: COLORS.industry, values: rows.map((r) => r.industry_share), dashed: true }] })}
+    ${card("A/E (deaths vs expected)", { fmt: F2, series: [{ name: "Cumulative A/E", color: COLORS.warn, values: rows.map((r) => r.ae_count) }, { name: "Expected = 1", color: COLORS.industry, values: rows.map(() => 1), dashed: true }] })}
+  </div>`;
 }
