@@ -132,3 +132,14 @@ def test_ruined_insurers_drop_out_of_the_market_premium():
     m.state.insurers["Baobab Life"].status = "ruined"
     rep = m.play()["You"]
     assert "Baobab Life" not in rep.rival_premiums and market_premium(rep.rival_premiums)["n_rivals"] == 11
+
+
+def test_reviewable_bot_opens_reviewable_and_raises_premiums_only_after_a_loss(pricer):
+    bot = Bot(BotSpec("R", "naive", "incumbent", reviewable=True))
+    assert bot.decide(None, pricer).reviewable == {"level_term": True}
+    loss = Report(step=3, insurer=1, year_end=YearEnd(suggested_m=1.0, profit_after_tax=-1e6))
+    assert bot.decide(loss, pricer).review == {"level_term": 0.10}
+    profit = Report(step=7, insurer=1, year_end=YearEnd(suggested_m=1.0, profit_after_tax=1e6))
+    assert bot.decide(profit, pricer).review == {}
+    plain = Bot(BotSpec("P", "naive", "incumbent"))
+    assert plain.decide(None, pricer).reviewable == {} and plain.decide(loss, pricer).review == {}
