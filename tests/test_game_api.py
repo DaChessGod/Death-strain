@@ -95,3 +95,17 @@ def test_new_business_npv_needs_level_1():
     game_api.G["market"].state.insurers["You"].products["level_term"].model_level = 1
     nb = json.loads(game_api.new_business())
     assert "npv" in nb and nb["margin"] is not None
+
+
+def test_heatmap_comes_from_the_industry_statistics_edition_which_ages_until_bought_again():
+    game_api.new_game(json.dumps(CFG))
+    first = json.loads(game_api.market_view())
+    assert first["stats"]["available"] and first["stats"]["age_years"] == 0 and first["stats"]["fee"] > 0  # free first edition
+    for _ in range(3):
+        game_api.step("{}")
+    old = json.loads(game_api.market_view())
+    assert old["stats"]["age_years"] == 0.75 and old["segments"] == first["segments"]  # the map did not move
+    assert sum(r["in_force"] for r in old["rivals"].values()) > sum(r["in_force"] for r in first["rivals"].values())  # rivals are live
+    game_api.step(json.dumps({"buy_research": ["industry_stats"]}))
+    fresh = json.loads(game_api.market_view())
+    assert fresh["stats"]["age_years"] == 0 and fresh["segments"] != first["segments"]  # a new edition is a new picture
