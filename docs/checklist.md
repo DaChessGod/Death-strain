@@ -138,14 +138,15 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Premium sensitivity (spec §4.3.1): $G$ at $m_{\text{low}}$, $\widehat{AE}$, $m_{\text{high}}$ and the credibility $m$, via the pricing function; tests: $G(m_{\text{low}}) \le G(\widehat{AE}) \le G(m_{\text{high}})$, width shrinks as deaths grow, $A = 0$ handled
 - [ ] D · Process vs parameter risk series: sd of loss per policy against $N$, premium-range width against deaths observed
 
-**`products.py`**
+**`products.py`** (design: `docs/products.md`, 13 Dec; read it first)
 - [ ] D · Read the commission Annexure (GN 1015, 2018) and log the cap as `A-COM-01`
-- [ ] D · Gross premium formula with $I, e, f, c_0, c_r, \lambda$, annual or quarterly premiums; price list $G[\text{sex}, \text{entry age}]$
+- [ ] D · Gross premium formula with $I, e, f, c_0, c_r, \lambda$, annual or quarterly premiums (now the **equivalence suggestion**, `products.md` §4.4)
+- [ ] D · One price list per product, rate per R1,000 by sex × entry age × term, always set by the player; suggestion buttons fill it (equivalence, percentile, profit-test premium, market from week 4)
 - [ ] D · Validate `Decisions` (cap, term, ages)
 - [ ] D · Premium breakdown (claims, commission, expenses, margin) for the UI bar
 - [ ] D · EPV breakdown for the Workbench: PV benefits, PV premiums, PV expenses, PV commission, and each step of the gross premium derivation
 - [ ] D · Pricing is a pure function of (basis, product), so the Workbench can call it on nudged assumptions without touching the game
-- [ ] D · Manual mode (spec §4.3.1): accept the player's own rates; return the implied margin $\lambda$ and break-even $m$ on their basis
+- [ ] D · For any price the player types: return the implied margin $\lambda$ and break-even $m$ on their basis (formula and manual modes merged into one price list)
 - [ ] D · `Decisions` basis switch: allow for lapses in pricing (on/off) with the assumed $w(d)$ table
 - [ ] D · $E[L_0]$ and $\text{Var}(L_0)$ for the gross loss at issue, two ways: with $^2A^1$ (`tables.py`) and by summing over the outcomes of $K_x$
 - [ ] D · Portfolio percentile premium: smallest $G$ with $P(\sum L_0 < 0) \ge 95\%$ for $N$ policies (normal approximation, bisection); optional profit-target version
@@ -153,23 +154,26 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tests: $G$ reduces to $P$ when expenses, commission and margin are 0; R cross-check of a few premiums
 
 **Generic product layer** (spec §4.1.1; design this before any single product)
-- [ ] D · A product is data: death benefit by duration, survival/maturity benefit, premium pattern, term (or to age 100)
+- [ ] D · `Product` record (`products.md` §2): code, tier, terms, entry ages, death-benefit rule $b_t$, survival-benefit rule $s_t$, premium term, surrender flag, sum-insured rule
+- [ ] D · `schedules(product, n)` → arrays $b_t$, $s_t$, $\pi_t$; everything downstream reads only these
 - [ ] D · One EPV function, one reserve recursion and one cash-flow builder for every such product; Workbench, reports, profit test and calc sheet all read from it
 - [ ] D · Tests: the generic EPV reproduces your hand-written term $A^1$ and $\ddot a$ exactly; a pure endowment plus a term assurance equals an endowment assurance
 - [ ] D · Multiple decrements (spec §4.3.2): optional assumed lapses $w(d)$; in-force survival $(ap) = (1-q)(1-w)$ replaces $p$; quarterly scaling $1-(1-w)^{dt}$
 - [ ] D · Tests: $w = 0$ reproduces the mortality-only results exactly; $(aq)^d + (aq)^w + (ap) = 1$; R cross-check of one lapse-supported premium
 
 **Product line-up: tiers, start choice and unlocks** (demo core = level term, decreasing term, endowment; stretch = whole life, member-only funeral)
-- [ ] D · Pricing age convention: integer age at entry = age nearest birthday (logged as an assumption); the exact age is kept on the policy for exposure work
-- [ ] D · `Product` type in config with a tier (basic / intermediate / advanced); each insurer keeps its launched products and a price list per product
+- [ ] D · Pricing age convention: age last birthday (Devon, 13 Dec: one age definition everywhere)
+- [ ] D · Each insurer keeps its launched products, a price list and a **model level** (0/1/2) per product
 - [ ] D · Start choice: the player picks 1–2 basic products; validation refuses intermediate or advanced at the start
-- [ ] D · Decreasing term (bond cover): sum insured schedule $S_t$, EPVs with $\sum v^{t+1} S_{t+1}\, {}_{t|}q_x$
+- [ ] D · Decreasing term (bond cover): $b_t$ = loan balance at the start of year $t$ at loan rate $j$ = game prime (`products.md` §2); rate per R1,000 of initial cover
 - [ ] D · Endowment EPVs and gross premium: $A_{x:\overline{n}|} = A^1_{x:\overline{n}|} + {}_nE_x$, reusing the term functions
-- [ ] D · Launch decision: launch cost, SCR add-on while it beds in, $k$-quarter delay; tier prerequisites; refuse if free assets are too low
+- [ ] D · Launch decision: launch cost, SCR add-on while it beds in, $k$-quarter delay; tier prerequisites; refuse if free assets are too low; a launched product starts at model level 0
+- [ ] D · Model levels (`products.md` §5): Level 1 = 1 Pricing project, Level 2 = 2 more; tests: a level takes the right number of projects; Level 0 output has no by-year or discounted fields
+- [ ] D · Marketing budget split across products; consumer research purchase per product (estimated demand and price sensitivity by segment, noisy, observable only)
 - [ ] D · Tests: decreasing term with a flat schedule equals level term; endowment premium > term premium for the same $(x, n, S)$; ${}_nE_x$ against F&T at 4%; a launch takes exactly $k$ quarters; a refused launch changes nothing
 
 **`valuation.py`**
-- [ ] D · Net premium reserve ${}_tV$ for every in-force policy at any quarter (vectorised)
+- [ ] D · Net premium reserve ${}_tV$ for every in-force policy at any quarter (vectorised), on the player's **reserving basis** (separate from pricing; changing it = a Valuation project); generic recursion on $b_t, s_t, \pi_t$; negative reserves set to 0
 - [ ] D · DSAR, EDS, ADS, mortality profit by channel
 - [ ] D · Decide: revalue old policies when $m$ changes? (`game-loop.md` §5)
 - [ ] D · `explain_policy`: every intermediate value for one policy in one quarter (q, v, PVs, reserve before/after, DSAR), for the calculation sheet
@@ -178,15 +182,23 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Surrender values for endowment (and later whole life): $\max(0, (1-\pi)\,{}_tV)$, penalty $\pi$ an assumption; in cash flows and EPVs; test: $\pi = 1$ gives no surrender payments
 
 **`capital.py`**
-- [ ] D · Cash flows per step: premiums, commission, per-policy expenses, **fixed overhead**, interest $(1+i)^{dt}$, claims (in week 4 the expenses become the operations ledger, `growth.md` §6.1)
+- [ ] D · Cash flows per step: premiums, commission, per-policy expenses, **fixed overhead**, interest at the earned rate $(1+i_A)^{dt}$ (`products.md` §5.2), claims (in week 4 the expenses become the operations ledger, `growth.md` §6.1)
 - [ ] D · SCR proxy, free assets, status (active / supervision / ruined)
 - [ ] D · Starting capital default (calibrate later in play-testing)
 - [ ] D · Tests: asset roll-forward by hand for a 3-policy toy book
 
-**`profit_test.py`** (pulled forward from v3; uses net premium reserves, no zeroisation yet)
-- [ ] D · Per-policy-year cash flows: premium, expenses, commission, interest, expected claims, increase in reserve
-- [ ] D · Profit vector, profit signature, NPV at a risk discount rate, profit margin
-- [ ] D · Tests: with experience = basis and RDR = $i$, NPV equals the EPV of the premium margin; R cross-check of one profit signature
+**`profit_test.py`** (the main pricing tool, `products.md` §4; net premium reserves on the reserving basis)
+- [ ] D · Grid for one model point: per policy year premium, commission, expenses, interest, death claims, survival/maturity, surrenders, reserve carried forward, profit $\text{PR}_t$, signature $\Pi_t$ (with the player's assumed lapses)
+- [ ] D · NPV at the player's RDR, profit margin, IRR (bisection, "none" if no sign change), discounted payback year
+- [ ] D · Profit criterion chosen by the player (target margin / NPV / IRR / payback); solve for $G^*$: closed form for margin and NPV, bisection for IRR and payback
+- [ ] D · Level 0 summary: breakdown bar, claims ÷ premiums, undiscounted expected profit per policy
+- [ ] D · Tests: at the equivalence premium with all bases equal, $i_A$ = RDR = $i$, no lapses and $\lambda = 0$, NPV = 0; $G^*$ hits its target; R cross-check of one profit signature
+- [ ] D · `export_xlsx.py` (openpyxl): Read me, Assumptions, Reserves, Profit test, Check sheets, all live formulas, observable data only (`products.md` §6)
+- [ ] D · Test: recalculate the .xlsx with LibreOffice headless in CI; every formula cell equals the engine to 1e-9
+- [ ] D · Interest column at the earned rate $i_A$ (8.5% fixed in the demo, assumption) with reserves on $i$; show investment profit separately (`products.md` §5.2)
+- [ ] D · Play-test balance check: at default settings an endowment at the market premium beats level term on NPV per policy and return on capital; tune $i_A$ and the bots' product mix
+- [ ] D · Level 2: stress tests (mortality, lapses, expenses, interest), margin strip by entry age and sex, capital strain and return on capital
+- [ ] D · Level 2 (demo stretch): zeroisation of negative future profits; test: no change when all $\text{PR}_t \ge 0$, NPV falls when $r > i$
 
 - [ ] D · Profit test works per product (endowment adds the maturity cash flow); test: endowment profit signature cross-checked in R
 
@@ -200,8 +212,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 **Front end (Claude)**
 - [ ] C · **Actuarial Workbench** (the product lab): basis picker, term, expenses, commission (capped), margin; live premium bar
 - [ ] C · Workbench: PV of benefits, premiums and expenses, and the gross premium derivation with the user's numbers
-- [ ] C · Workbench: profit test table (cash flows per policy year, profit signature, NPV at the RDR, margin)
-- [ ] C · Workbench: formula vs manual pricing toggle; suggested premiums side by side (equivalence, 95% portfolio percentile, optional profit target; market premium from week 4) with "use this"; process-vs-parameter risk note
+- [ ] C · Workbench: Level 0 basic view; Level 1 profit-test grid (click a cell to see its formula with numbers), criterion picker, "solve for premium", .xlsx download; Level 2 stress panel and margin strip; locked parts show what buying the level would add
+- [ ] C · Workbench: one editable price list with suggestion buttons (equivalence; profit-test premium at Level 1; 95% portfolio percentile at Level 2; market premium from week 4) and "use this"; process-vs-parameter risk note
 - [ ] C · Workbench: premium with and without lapses side by side; lapse-sensitivity slider (actual ÷ assumed) showing the profit-test NPV move
 - [ ] C · Year-end report screen (against the mock): in force, cash flows, reserves, death strain, A/E
 - [ ] C · Balance sheet panel: assets, reserves, SCR, free assets, status
@@ -325,6 +337,8 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 ## Stretch (pull forward if ahead of schedule)
 
 - [ ] D · Overreactor bot
+- [ ] D+C · Super-insurer sandbox start: large established insurer, all products launched, every model at Level 2 (`products.md` §5; recommended for the lecturer)
+- [ ] C · In-app editable profit-test spreadsheet (v1.1 if not reached)
 - [ ] D · Bühlmann credibility option
 - [ ] D · All nine provinces (Claude does the Stats SA data)
 - [ ] C · Post-mortem screen on ruin
