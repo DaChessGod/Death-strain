@@ -58,6 +58,7 @@ from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
 from deathstrain.reinsurers import Book, net_scr, settle
+from deathstrain.intel import broker_survey, competitor_intel, price_sensitivity
 from deathstrain.factors import cox_gate, cox_study, neutral_norm
 from deathstrain.lapse_studies import industry_card, lapse_gate, own_lapse_study
 from deathstrain.studies import SOURCES, mortality_gate, exposure, external_card, external_pool, own_study
@@ -517,6 +518,10 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
                 ins.research_findings[key] = raw
         if bought.get("rate_outlook") == k:
             ins.research_findings["rate_outlook"] = rates.forecast(state)
+        for key, fn in (("broker_survey", broker_survey), ("competitor_intel", competitor_intel), ("price_sensitivity", price_sensitivity)):
+            if bought.get(key) == k:
+                res = fn(state, ins, k)
+                ins.research_findings[key] = {"card": res["finding"], "summary": {c: v for c, v in res.items() if c != "finding"}}
         if bought.get("industry_stats") == k:
             ins.research_findings["industry_stats"] = market_overview(state, ins.name)
         if bought.get("expense_survey") == k:

@@ -77,7 +77,8 @@ export function wireTreatyFindings(form, onChange) {
   wireFindings(form, (key) => (lastFinding?.key === key ? lastFinding : allFindings.find((f) => f.key === key)), (pre, slot) => {
     if (slot === "lapses") { if (pre?.lapse_w) { pre.lapse_w.forEach((x, i) => { $(`p-lw${i}`).value = x; }); $("p-lapses").checked = true; } onChange(); return; }
     if (slot === "factors") { if (pre?.loadings) { for (const [f, t] of Object.entries(pre.loadings)) for (const [lv, x] of Object.entries(t)) { const el = document.querySelector(`.fl-in[data-f="${f}"][data-v="${lv}"]`); if (el) el.value = x; } if ($("pr-factor")) $("pr-factor").checked = true; } onChange(); return; }
-    if (slot === "pricing") { if (pre) { $("b-m").value = pre.multiplier; openPricingBasis(); } onChange(); return; }
+    if (slot === "pricing") { if (pre?.commission_initial != null && $("p-c0")) $("p-c0").value = pre.commission_initial;
+      if (pre?.multiplier != null) { $("b-m").value = pre.multiplier; openPricingBasis(); } onChange(); return; }
     if (slot !== "reinsurance") return;
     if (pre) {
       $("t-kind").value = pre.kind; $("t-share").value = pre.share ?? 0; if ($("t-share-r")) $("t-share-r").value = pre.share ?? 0; $("t-ret").value = pre.retention ?? 0; $("t-lim").value = pre.limit ?? 0; $("t-reinsurer").value = pre.reinsurer;
@@ -139,6 +140,9 @@ export const RESEARCH = {
   lapse_study: { name: "Industry lapse study", what: "The same industry-wide lapse findings, bought at a lower price when you want only the numbers.", use: "As the lapse survey.", effort: "Money only; arrives next quarter.", status: "built" },
   mortality_study: { name: "Industry pooled mortality data", what: "Every other insurer's policies, two years old: deaths against what your pricing table expects, by age, sex, channel, underwriting level and policy year. Large, but the market's mix is not yours.", use: "Pooled with your own data in your mortality investigation, so your multiplier is not guessed from a thin book.", effort: "Money only; arrives next quarter.", status: "built" },
   mortality_data_reinsurer: { name: "Reinsurer's pooled data", what: "The books of the other insurers that cede to your reinsurer, up to last quarter. Close to your own mix, so a better guide than the industry. Free once you hold a treaty.", use: "As the industry data, with a higher relevance grade.", effort: "Needs a treaty; arrives next quarter.", status: "built" },
+  broker_survey: { name: "Broker survey", what: "How brokers rank insurers on commission, and an estimate (with a range) of how many more clients +10% commission wins, against what it costs you. Also the commission each rival pays.", use: "Setting your first-year commission (Pricing tab). Brokers steer clients to whoever pays more.", effort: "Money; an analyst digests it for a quarter.", status: "built" },
+  competitor_intel: { name: "Competitor intelligence", what: "Where each rival really sells (by age band and channel), their underwriting menu, commission and any factor loadings, and the age band with the fewest rival policies per head.", use: "Choosing a niche, your price by band and your underwriting menu. Shows when a rival has started pricing smokers higher.", effort: "Money; an analyst digests it for a quarter.", status: "built" },
+  price_sensitivity: { name: "Price-sensitivity study", what: "How much your sales change when you change price, by age band, with a range. Narrows as you sell more in the band.", use: "Deciding where a price cut pays and where you can charge more.", effort: "Money; an analyst digests it for a quarter.", status: "built" },
   mortality_data_rival: { name: "A rival's book (consultant)", what: "One rival's whole book, up to last quarter, anonymised. Current, but only as like yours as that rival is.", use: "As the industry data. Useful when a rival sells to the same people you do.", effort: "Money only; arrives next quarter.", status: "built" },
 };
 const PROJECTS = [

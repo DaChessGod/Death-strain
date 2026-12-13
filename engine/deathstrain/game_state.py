@@ -48,6 +48,7 @@ STUDY_LEVELS = ("off", "standard", "full")
 PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study", "own_lapse_study", "cox_model", "factor_pricing", "report")
 RESEARCH_REPORTS = (
     "industry_stats", "mortality_study", "mortality_data_reinsurer", "mortality_data_rival", "lapse_study", "expense_survey", "rate_outlook",
+    "broker_survey", "competitor_intel", "price_sensitivity",  # research stage 5 (intel.py)
     "lapse_survey",  # why people lapse (price rise, competitor, hardship); feeds lapse-supported pricing
 )
 # Reinsurance (Devon, 13 Dec): proportional, excess of loss, and aggregate versions.

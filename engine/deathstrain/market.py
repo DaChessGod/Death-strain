@@ -48,6 +48,8 @@ class MarketAssumptions:
     beta_price: float = assumption(3.0, "A-MKT-BP", "Logit price sensitivity (on ln of price over reference price)")
     beta_brand: float = assumption(0.0, "A-MKT-BB", "Logit weight on brand strength (all insurers 0 in the demo)")
     kappa: float = assumption(0.3, "A-MKT-KAPPA", "Self-knowledge: weight of own hidden risk in the decision (0 to 1)")
+    beta_commission: float = assumption(0.8, "A-MKT-BCOMM", "Broker reach elasticity to first-year commission relative to the market average (+10% commission, about +8% broker reach)")
+    comm_clip: float = assumption(1.5, "A-MKT-COMMCLIP", "The commission effect on broker reach is held between 1/x and x (brokers cannot be bought without limit)")
     broker_pref: float = assumption(0.5, "A-MKT-BPREF", "Chance of buying through the broker when both channels reach the person")
     product_mix: tuple = assumption((("level_term", 1.0),), "A-MKT-PMIX", "Demand for each product type among buyers")
     sa_probs_by_band: tuple = assumption(
@@ -105,6 +107,13 @@ def choice_probabilities(price: np.ndarray, ref: np.ndarray, risk: np.ndarray, m
     return e / (1.0 + e.sum(axis=1, keepdims=True))
 
 
+def commission_factor(ma: MarketAssumptions, commission: float, reference: float) -> float:
+    """Brokers steer clients to whoever pays more: broker reach is multiplied by (your first-year commission / market average) ^ beta_C."""
+    if reference <= 0 or commission <= 0:
+        return 1.0 if reference <= 0 else 1.0 / ma.comm_clip
+    return float(np.clip((commission / reference) ** ma.beta_commission, 1.0 / ma.comm_clip, ma.comm_clip))
+
+
 def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.ndarray,
                  risk: np.ndarray) -> dict[int, dict]:
     """Write this step's new policies. Returns {insurer id: {"channel": array, "age": array, "lost": n,
@@ -152,6 +161,10 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     prod_index = np.full((who.size, len(open_ins)), -1)
     in_force = pol.in_force
     mkt = [marketing_factor_by_age(ins, a, dt, w.ops) for ins in open_ins]  # per shopper: the aim by age band
+    comm_ref = {}  # per product: average first-year commission among the insurers whose broker channel is open
+    for code in {c for i in open_ins for c in i.products}:
+        cs = [i.products[code].assumptions.commission_initial for i in open_ins if code in i.products and broker_open(i, k)]
+        comm_ref[code] = float(np.mean(cs)) if cs else 0.0
     for j, ins in enumerate(open_ins):
         fp = ins.factor_pricing  # pricing by factor: declared traits move the quote; the shopper compares quotes, so loaded groups drift to rivals who do not load them
         decl = {f: t for f, t in fp["loadings"].items() if f != "conditions"} if fp else None
@@ -160,7 +173,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
             if line.status != "live":
                 continue
             m = prod_code == code
-            ch_b = m & (u["reach_b"][who] < np.minimum(1.0, reach_b * (1 + w.ops.brand_lift_broker * ins.awareness))) & broker_open(ins, k)
+            ch_b = m & (u["reach_b"][who] < np.minimum(1.0, reach_b * (1 + w.ops.brand_lift_broker * ins.awareness) * commission_factor(ma, line.assumptions.commission_initial, comm_ref[code]))) & broker_open(ins, k)
             ch_d = m & (u["reach_d"][who] < np.minimum(1.0, reach_d * mkt[j] * (1 + w.ops.brand_lift_direct * ins.awareness))) & ins.channels_on["direct"]
             rate = line.price_list[sex, ai, ti] * (fmul if fmul is not None else 1.0)
             ok = (ch_b | ch_d) & ~np.isnan(rate)
