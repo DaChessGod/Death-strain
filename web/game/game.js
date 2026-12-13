@@ -2,6 +2,7 @@
 import { PyWorker } from "../lib/py-worker.js";
 import { showHistory } from "./postmortem.js";
 import { openProfit, runProfit, staleProfit } from "./profit.js";
+import { replayDecisionsTour } from "./decisions.js";
 import { replayMarketTour, showMarket } from "./market.js";
 import { stopTour } from "./tour.js";
 import { initTips } from "./tip.js";
@@ -185,6 +186,7 @@ async function main() {
     if (g.dataset.guide === "skip" || g.dataset.guide === "done") { setGuide(true); refreshGuide(); if (current === "play") refreshPlay(); }
     if (g.dataset.guide === "goto") show("decisions");
     if (g.dataset.guide === "tour") replayMarketTour();
+    if (g.dataset.guide === "dtour") replayDecisionsTour();
   });
   $("help").onclick = () => { setGuide(false); if (summary) show(summary.played_steps === 0 ? "market" : "play"); toast("Guide switched back on. It covers your first year."); };
   // every [data-explain] element opens its explainer in the drawer; [data-goto-screen] links jump to a screen
