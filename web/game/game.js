@@ -4,7 +4,8 @@ import { showHistory } from "./postmortem.js";
 import { openProfit, runProfit, staleProfit } from "./profit.js";
 import { replayDecisionsTour } from "./decisions.js";
 import { replayMarketTour, showMarket } from "./market.js";
-import { stopTour } from "./tour.js";
+import { resetTours, stopTour } from "./tour.js";
+import { historyTour, quarterTour } from "./play-tour.js";
 import { initTips } from "./tip.js";
 import { showModel } from "./model.js";
 import { closeMaths, showReport } from "./report.js";
@@ -25,7 +26,7 @@ const SCREENS = {
   model: ["Model", "Where every number comes from: assumptions, sources and formulas", "Model"],
 };
 
-let py, summary = null, savedAt = null, current = "start";
+let py, summary = null, savedAt = null, current = "start", yearTourPending = false;
 
 /** "Are you sure?" before any in-page button or link takes the player to another page (the sidebar tabs are the page switcher and do not ask).
  *  `dest` names where they are going; `run` does the move. Enter confirms, Esc or Stay cancels. */
@@ -57,7 +58,7 @@ function show(screen) {
   if (screen === "profit") openProfit(py).catch((e) => showError(e.message));
   if (screen === "market") refreshMarket().catch((e) => { console.error(e.stack); showError(e.message); });
   if (screen === "model") showModel(py).catch((e) => showError(e.message));
-  if (screen === "history") showHistory(py, summary).catch((e) => showError(e.message));
+  if (screen === "history") showHistory(py, summary).then(async () => { if (summary?.played_steps) historyTour(await py.game("log"), true); }).catch((e) => showError(e.message));
   // The draft is kept: the form is only rebuilt when a quarter has run (or "Reset to current").
   if (screen === "decisions") loadDecisions(py).catch((e) => showError(e.message, "Could not load the Decisions screen"));
 }
@@ -117,7 +118,11 @@ async function refreshPlay() {
   if (!summary) return;
   const rows = await py.game("log");
   $("play-body").innerHTML = renderPlay(summary, rows);
-  if (rows.length) showReport(await py.game("last_report"));
+  if (rows.length) {
+    const report = await py.game("last_report");
+    showReport(report);
+    if (yearTourPending) { yearTourPending = false; await refreshGuide(); quarterTour(summary, rows, report, true); }
+  }
 }
 
 function render() {
@@ -180,6 +185,7 @@ async function runQuarter() {
     await autosave();
     busy(null); render();
     toast(`<b>Year ${before.year}, Q${before.quarter} done.</b><br>Premiums ${Rm(out.report.premiums)}, cover ${F2(out.report.cover_ratio)}, free assets ${Rm(out.report.free_assets_end)}.`);
+    yearTourPending = !(summary.status === "ruined" || summary.game_over); // the quarter tour starts when the Play page has drawn
     show(summary.status === "ruined" || summary.game_over ? "history" : "play"); return;
   } catch (e) { busy(null); render(); showError(e.message, "The engine refused those decisions"); }
 }
@@ -222,13 +228,14 @@ async function main() {
   $("decisions").addEventListener("click", (e) => { if (e.target.closest("[data-act=run]")) runQuarter(); });
   // Metric explainers link here: document.dispatchEvent(new CustomEvent("model", { detail: { section: "tax", tag: "A-TAX-CAP" } }))
   document.addEventListener("model", (e) => confirmGo("Model · the assumptions and formulas behind this number", async () => { closeMaths(); show("model"); await showModel(py, e.detail ?? {}); }));
-  document.addEventListener("goto", (e) => confirmGo(where(e.detail.screen, e.detail.section) + (e.detail.segment ? ` · pricing for ages ${e.detail.segment.age_band}` : ""), async () => { show(e.detail.screen); await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); if (e.detail.segment) showSegment(e.detail.segment); }));
+  document.addEventListener("goto", (e) => confirmGo(where(e.detail.screen, e.detail.section) + (e.detail.segment ? ` · pricing for ages ${e.detail.segment.age_band}` : ""), async () => { show(e.detail.screen); if (e.detail.screen !== "decisions") return; await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); if (e.detail.segment) showSegment(e.detail.segment); }));
   // sidebar: full or icon-only, remembered
   const side = (on) => { document.body.classList.toggle("collapsed", on); $("collapse").innerHTML = ICON.collapse + `<span>${on ? "Expand" : "Collapse"}</span>`; try { localStorage.setItem("deathstrain.side", on ? "1" : "0"); } catch {} };
   $("collapse").onclick = () => side(!document.body.classList.contains("collapsed"));
   side(localStorage.getItem("deathstrain.side") === "1");
   document.querySelectorAll(".nav[data-screen]").forEach((t) => (t.title = SCREENS[t.dataset.screen][2]));
-  $("play-body").addEventListener("click", (e) => { const b = e.target.closest("[data-goto-screen]"); if (b) confirmGo(where(b.dataset.gotoScreen), () => show(b.dataset.gotoScreen)); });
+  $("play-body").addEventListener("click", async (e) => { if (e.target.closest("[data-year-tour]")) { const rows = await py.game("log"); quarterTour(summary, rows, await py.game("last_report"), false); return; } const b = e.target.closest("[data-goto-screen]"); if (b) confirmGo(where(b.dataset.gotoScreen), () => show(b.dataset.gotoScreen)); });
+  $("history-body").addEventListener("click", async (e) => { if (e.target.closest("[data-hist-tour]")) historyTour(await py.game("log"), false); });
   $("guide").addEventListener("click", (e) => {
     const g = e.target.closest("[data-guide]"); if (!g) return;
     if (g.dataset.guide === "skip" || g.dataset.guide === "done") { setGuide(true); refreshGuide(); if (current === "play") refreshPlay(); }
@@ -236,7 +243,7 @@ async function main() {
     if (g.dataset.guide === "tour") replayMarketTour();
     if (g.dataset.guide === "dtour") replayDecisionsTour();
   });
-  $("help").onclick = () => { setGuide(false); if (summary) show(summary.played_steps === 0 ? "market" : "play"); toast("Guide switched back on. It covers your first year."); };
+  $("help").onclick = () => { setGuide(false); resetTours(); if (summary) show(summary.played_steps === 0 ? "market" : "play"); toast("Guide switched back on. It covers your first year."); };
   // every [data-explain] element opens its explainer in the drawer; [data-goto-screen] links jump to a screen
   setExplainLoader(async () => {
     if (!summary) return {};
