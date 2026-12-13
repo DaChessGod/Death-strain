@@ -228,31 +228,31 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 ## Week 4 · Fri 9 – Thu 15 Jan · *Market and rivals*
 
 **`market.py`**
-- [ ] D · Who shops (probability $s$)
-- [ ] D · Channel reach by income band and age
-- [ ] D · Logit choice with reference price and self-knowledge $\kappa$; one uniform per shopper
-- [ ] D · Write new policies (sum insured draw, price lookup)
-- [ ] D · Tests: choice shares match logit probabilities across seeds; $\kappa = 0$ means no anti-selection
+- [x] D · Who shops (probability $s$)
+- [x] D · Channel reach by income band and age
+- [x] D · Logit choice with reference price and self-knowledge $\kappa$; one uniform per shopper
+- [x] D · Write new policies (sum insured draw, price lookup)
+- [x] D · Tests: choice shares match logit probabilities across seeds; $\kappa = 0$ means no anti-selection
 
 **`lapses.py`**
-- [ ] D · Lapse rates by duration and channel; lapsed people rejoin the uninsured pool
-- [ ] D · Tests: lapse counts ≈ rates across seeds
+- [x] D · Lapse rates by duration and channel; lapsed people rejoin the uninsured pool
+- [x] D · Tests: lapse counts ≈ rates across seeds
 
 **`bots.py`**
-- [ ] D · Naive bot ($m = 1$, SA85-90 light, 10% margin)
-- [ ] D · Credibility bot (limited-fluctuation update)
-- [ ] D · Test: bots read only their own `Report`
-- [ ] D · Market premium (spec §4.3.1): mean and median of rivals' published rates by sex, entry age and term, from the last `Report`; tests: equals a hand average for 3 rivals, excludes the player and ruined insurers, "no market yet" when there are none
-- [ ] D · Configurable number of rivals, **default 10** (Devon, 11 Dec): config lists each insurer, its strategy and its product mix; every one uses the same `Insurer` state and `step`
-- [ ] D · Ten distinct rivals from a few strategies with different parameters (margin, channel mix, target segment, product mix), so the market has gaps to find
-- [ ] D · Test: a game with 10 bots runs, and a bot's decisions are identical whether it's the only rival or one of ten (given the same reports)
+- [x] D · Naive bot ($m = 1$, SA85-90 light, 10% margin)
+- [x] D · Credibility bot (limited-fluctuation update)
+- [x] D · Test: bots read only their own `Report`
+- [x] D · Market premium (spec §4.3.1): mean and median of rivals' published rates by sex, entry age and term, from the last `Report`; tests: equals a hand average for 3 rivals, excludes the player and ruined insurers, "no market yet" when there are none
+- [x] D · Configurable number of rivals, **default 10** (Devon, 11 Dec): config lists each insurer, its strategy and its product mix; every one uses the same `Insurer` state and `step`
+- [x] D · Ten distinct rivals from a few strategies with different parameters (margin, channel mix, target segment, product mix), so the market has gaps to find
+- [x] D · Test: a game with 10 bots runs, and a bot's decisions are identical whether it's the only rival or one of ten (given the same reports)
 - [ ] D · Check: with 11 insurers sharing $N$, is the player's book big enough for A/E to mean anything within 20 years? If not, raise insurance take-up or $N$ (log the choice)
 - [ ] C · Re-run the Pyodide benchmark with 11 insurers × 3 products (expect a small cost: logit choice is only over shoppers, and valuation is vectorised over all policies whoever holds them)
 
 **`graduation.py`** (A212 tests of an uploaded table against the player's own $A_x$ and $E^c_x$; decided 11 Dec: export + upload + tests in the demo, fitting stays v2)
-- [ ] D · Chi-square (Wilson–Hilferty tail), individual standardised deviations, signs test, cumulative deviations, grouping of signs, serial correlation
-- [ ] D · Plain-English verdict per test ("too smooth", "biased at ages 30–40")
-- [ ] D · Tests: data simulated from the table itself fails each test in about 5% of seeds; a table scaled by 1.3 fails the chi-square and signs tests; R cross-check (`pchisq`, `pnorm`, `binom.test`) on one worked example
+- [x] D · Chi-square (Wilson–Hilferty tail), individual standardised deviations, signs test, cumulative deviations, grouping of signs, serial correlation
+- [x] D · Plain-English verdict per test ("too smooth", "biased at ages 30–40")
+- [x] D · Tests: data simulated from the table itself fails each test in about 5% of seeds; a table scaled by 1.3 fails the chi-square and signs tests; R cross-check (`pchisq`, `pnorm`, `binom.test`) on one worked example (textbook critical values and a hand binomial are tested; the R run is still to do)
 
 **Start from scratch and operations** (Devon, 12 Dec; demo version of `growth.md` §8 with his decisions in §9)
 - [ ] D · Rivals: `new_game` runs the incumbent bots for $k$ warm-up years (books, teams, offices); start-up bots and the player start from scratch (`growth.md` §2). Default 4 incumbents + 8 start-ups. The inherited book for the player is dropped
