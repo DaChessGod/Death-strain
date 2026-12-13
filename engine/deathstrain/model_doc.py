@@ -96,6 +96,8 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-DECLINE": ("Placeholder", "underwriting decline threshold"),
     "A-OPS-RATETHRESH": ("Placeholder", "visible multiplier above which a rated applicant is charged more"),
     "A-OPS-RATESHARE": ("Assumption", "share of premium that pays for mortality (the rest is expenses, commission, margin): loading = share x extra mortality"),
+    "A-OPS-REVGUAR": ("Placeholder", "years a reviewable premium is guaranteed from the policy start (3)"),
+    "A-OPS-REVMAX": ("Placeholder", "largest single increase on reviewable policies (50%), at most one review a year per product"),
     "A-OPS-RATECAP": ("Placeholder", "largest premium multiple charged to a rated applicant"),
     "A-OPS-RATEDECLINE": ("Placeholder", "with rating on, decline only above this visible multiplier"),
     "A-OPS-FEERATE": ("Placeholder", "price of the interest-rate outlook report"),
@@ -383,6 +385,8 @@ def _expenses() -> str:
     return f"""There are two kinds of expense and the gap between them is the lesson.
 
 **Assumed expenses (pricing).** The player sets *I* (initial, rand per policy), *e* (renewal, rand per policy a year), *f* (per claim), *c*<sub>0</sub> and *c*<sub>r</sub> (commission) and λ (margin) per product. The starter plan is *I* = {_R(_SA.initial_expense)} (A-SIM-INIT), *e* = {_R(_SA.renewal_expense)} (A-SIM-RENEW), *f* = {_R(_SA.claim_expense)} (A-SIM-CLAIMEXP), *c*<sub>0</sub> = 50%, *c*<sub>r</sub> = 5% (set in `sim._new_insurer`) and λ = {_PCT(_SA.starter_margin)} (A-SIM-MARGIN). All Placeholders; sources.md lists South African expense levels as a known data gap.
+
+**Reviewable premiums (sim.py, lapses.py).** A product can be switched to *reviewable* terms (`reviewable` in the decisions). Policies sold from then on carry a flag. After a guarantee of {_OA.review_guarantee_years} years (A-OPS-REVGUAR) the insurer may order a *review* that raises those policies' in-force premiums by up to {_PCT(_OA.review_max, 0)} (A-OPS-REVMAX), at most once a year per product; guaranteed policies never change and benefits never change. The cheaper start is the player's own price choice. The cost is lapses: lapses are driven by the gap between the premium paid and the cheapest market rate, so a rise opens a gap, and healthy lives, who can leave and get cover elsewhere, lapse more (the health term of the lapse model). This is how a book hedges its costs against inflation.
 
 **Actual expenses (the ledger, operations.py).** What the company really spends each step: salaries (underwriter {_R(_OA.salary_underwriter)}, operations clerk {_R(_OA.salary_operations)}, actuary {_R(_OA.salary_actuary)} a year, A-OPS-SAL*), medical evidence ({_R(_OA.medical_full)} full, {_R(_OA.medical_simplified)} simplified), outsourcing above capacity ({_R(_OA.outsource_fee)} a policy a year), rent or building upkeep, head office ({_R(_OA.head_office)} a year), marketing, commission and one-offs. Wages, rent, head office, outsourcing and medical evidence rise with the simulated price level (the inflation of the interest-rates section). A-OPS-INFL ({_PCT(_OA.inflation, 1)}) is only the fallback when no game runs. Underwriting and operations capacity are {_OA.uw_capacity:,.0f} applications and {_OA.ops_capacity:,.0f} in-force policies per head a year.
 
