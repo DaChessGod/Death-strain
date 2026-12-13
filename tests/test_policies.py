@@ -112,3 +112,18 @@ def test_same_seed_same_book():
         return run_stub_book(plain_people(5_000, 3), plain_model(), 6, seed=9)[0]
     a, b = run(), run()
     assert all(np.array_equal(getattr(a, c), getattr(b, c)) for c in POLICY_DTYPES)
+
+
+def test_selection_factor_fades_and_picks_the_strongest_cut():
+    from deathstrain.policies import SelectionAssumptions, selection_factor
+
+    sel = SelectionAssumptions()
+    pol = Policies.empty()
+    pol.add(person=[0, 1, 2, 2], insurer=0, channel=[0, 1, 0, 1], entry_q=[0, 0, 0, 4], entry_age=40.0,
+            sex=0, term_q=40, sum_insured=1.0)
+    m0 = selection_factor(4, pol, 0, 0.25, sel)
+    assert m0[0] == pytest.approx(0.90) and m0[1] == pytest.approx(0.70) and m0[3] == 1.0
+    assert m0[2] == pytest.approx(0.90)  # the second policy has not started yet
+    m8 = selection_factor(4, pol, 8, 0.25, sel)  # two years in: cut has faded to exp(-1)
+    assert m8[0] == pytest.approx(1 - 0.10 * np.exp(-1)) and m8[1] == pytest.approx(1 - 0.30 * np.exp(-1))
+    assert m8[2] == pytest.approx(1 - 0.30 * np.exp(-0.5))  # direct policy, 1 year old, is the stronger cut
