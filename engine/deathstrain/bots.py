@@ -67,6 +67,7 @@ class Bot:
     staff: dict = field(default_factory=lambda: {"underwriter": 1, "operations": 1})  # its own headcount
     arriving: dict = field(default_factory=lambda: {"underwriter": 0, "operations": 0})
     office: str = "small"
+    borrowed: bool = False  # has taken its subordinated loan
 
     def _prices(self, pricer: Pricer) -> np.ndarray:
         rates = pricer(BasisChoice(self.spec.table, self.m), self.spec.margin).copy()
@@ -103,6 +104,9 @@ class Bot:
                     if self.office != names[-1]:
                         move = names[names.index(self.office) + 1]
         out = {"hire": hire, "fire": fire}
+        if (not self.borrowed and report.status == "active" and report.scr > 0 and report.cover_ratio < 1.3):
+            out["borrow_sub_loan"] = 0.4 * report.scr  # growth.md §4.7.1: borrow when the cover ratio is under 1.3
+            self.borrowed = True
         if move is not None and sum(hire.values()) == 0:
             self.office = move
             out["move_office_to"] = move

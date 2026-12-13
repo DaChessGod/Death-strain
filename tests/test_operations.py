@@ -331,3 +331,176 @@ def test_bots_hire_to_their_volume_move_office_and_stay_within_desks():
         assert ops.staff["actuary_valuation"] >= 1
     busiest = max(m.bots.values(), key=lambda b: m.state.insurers[b.spec.name].operations.staff["underwriter"])
     assert m.state.insurers[busiest.spec.name].operations.staff["underwriter"] >= 1
+
+
+# ---- part B: buildings, loans, launch gate ---------------------------------
+
+
+def rich(s, scr=10e6):
+    ins = s.insurers["You"]
+    ins.scr, ins.assets = scr, 6e8
+    return ins
+
+
+def test_buying_an_office_swaps_rent_for_upkeep_and_costs_half_its_price_in_free_assets():
+    s = game()
+    ins = rich(s)
+    r = go(s, Decisions(move_office_to="medium", buy_office=True))
+    ops = ins.operations
+    assert ops.office_owned and ops.building_value > 5_000_000
+    assert r.ledger["one_offs"] == pytest.approx(600_000)  # the moving fee; the price is an asset swap
+    r1 = go(s)
+    assert r1.ledger["rent"] == 0 and r1.ledger["building_upkeep"] == pytest.approx(ops.building_value / 1.05 ** 0.25 * 0.015 * 0.25, rel=1e-6)
+    assert ops.building_value == pytest.approx(5_000_000 * 1.05 ** 0.5)  # 5% a year, two steps
+
+
+def test_the_building_haircut_is_50_percent_of_value():
+    s = game()
+    ins = rich(s)
+    ins.reserves, ins.scr = 0.0, 0.0
+    go(s, Decisions(move_office_to="medium", buy_office=True))
+    assert ins.free_assets == pytest.approx(ins.assets - 0.5 * ins.operations.building_value - ins.scr - ins.reserves - ins.operations.mortgage)
+
+
+def test_a_building_you_cannot_afford_is_refused_and_the_small_office_cannot_be_bought():
+    s = game()
+    ins = s.insurers["You"]
+    ins.assets = 2_000_000.0
+    with pytest.raises(ValueError, match="free assets"):
+        go(s, Decisions(move_office_to="medium", buy_office=True))
+    with pytest.raises(ValueError, match="small office"):
+        go(s, Decisions(buy_office=True))
+    assert s.insurers["You"].operations.office_move_to is None  # the refused move left no trace
+
+
+def test_a_mortgage_is_at_most_70_percent_pays_prime_plus_1_5_and_repays_equal_principal():
+    s = game()
+    ins = rich(s)
+    with pytest.raises(ValueError, match="mortgage"):
+        go(s, Decisions(borrow_mortgage=1.0))  # no building yet
+    go(s, Decisions(move_office_to="medium", buy_office=True))
+    with pytest.raises(ValueError, match="70%"):
+        go(s, Decisions(borrow_mortgage=3_600_000.0))  # a little over 70% of the (grown) building
+    assets0 = ins.assets
+    go(s, Decisions(borrow_mortgage=3_000_000.0))
+    ops = ins.operations
+    assert ops.mortgage_steps_left == 39 and ops.mortgage == pytest.approx(3_000_000 * 39 / 40)
+    r = go(s)
+    assert r.ledger["interest"] == pytest.approx(3_000_000 * 39 / 40 * (0.1075 + 0.015) * 0.25)
+    assert ops.mortgage == pytest.approx(3_000_000 * 38 / 40)
+
+
+def test_a_subordinated_loan_counts_as_capital_up_to_half_of_scr_and_is_priced_by_cover():
+    s = game()
+    ins = rich(s, scr=10e6)
+    ins.reserves = 0.0
+    free0 = ins.free_assets
+    with pytest.raises(ValueError, match="50%"):
+        go(s, Decisions(borrow_sub_loan=5_000_001.0))
+    go(s, Decisions(borrow_sub_loan=5_000_000.0))
+    ops = ins.operations
+    assert ops.sub_loan == 5e6 and ops.sub_loan_spread == pytest.approx(0.03)  # cover far above 2
+    assert ins.free_assets > free0 + 4.9e6  # the whole loan counts towards free assets (it is not deducted)
+    assert ops.sub_loan_steps_left == 19  # 5 years of quarters, one gone
+
+
+def test_the_sub_loan_spread_rises_with_weaker_cover_and_a_covenant_breach():
+    s = game()
+    ins = s.insurers["You"]
+    ins.scr, ins.reserves, ins.assets = 10e6, 0.0, 16e6  # cover 1.6
+    go(s, Decisions(borrow_sub_loan=1e6))
+    assert ins.operations.sub_loan_spread == pytest.approx(0.05)
+    ins.scr, ins.assets = 10e6, 11e6  # cover 1.1 (below the 1.2 covenant)
+    assert ins.cover_ratio < 1.2
+    from deathstrain.operations import interest_this_step
+    assert interest_this_step(ins, 0.25, OA) == pytest.approx(1e6 * (0.1075 + 0.05 + 0.03) * 0.25)
+
+
+def test_no_sub_loan_under_supervision_and_it_is_repaid_in_one_go_after_five_years():
+    s = game(years=6)
+    ins = s.insurers["You"]
+    ins.scr, ins.reserves, ins.assets = 10e6, 0.0, 6e8
+    ins.status = "supervision"
+    with pytest.raises(ValueError, match="supervision"):
+        go(s, Decisions(borrow_sub_loan=1e6))
+    ins.status = "active"
+    go(s, Decisions(borrow_sub_loan=1e6))
+    ins.operations.sub_loan_steps_left = 1  # fast-forward to the last step
+    go(s)
+    assert ins.operations.sub_loan == 0.0 and ins.operations.sub_loan_spread == 0.0
+
+
+def test_a_standby_facility_costs_a_fee_and_draws_itself_when_free_assets_go_negative():
+    s = game()
+    ins = rich(s, scr=10e6)
+    ins.reserves = 0.0
+    r = go(s, Decisions(standby_limit=4e6))
+    assert r.ledger["interest"] == pytest.approx(4e6 * 0.005 * 0.25) and ins.operations.standby_limit == 4e6
+    ops = ins.operations
+    ops.office_owned, ops.building_value, ops.mortgage, ops.mortgage_steps_left = True, 8e8, 5.5e8, 40
+    assert ins.free_assets < 0  # a bad quarter: free assets are negative at the quarter end
+    go(s)
+    assert ins.operations.sub_loan > 0 and ins.operations.standby_limit < 4e6
+    assert ins.operations.sub_loan + ins.operations.standby_limit == pytest.approx(4e6)
+
+
+def test_a_launch_needs_cover_ratio_1_5():
+    from deathstrain import sim
+    s = game()
+    go(s)
+    ins = s.insurers["You"]
+    ins.scr, ins.reserves, ins.assets = 10e6, 0.0, 14e6  # cover 1.4
+    sim.PRODUCT_CODES = ("level_term", "other")
+    try:
+        with pytest.raises(ValueError, match="cover ratio"):
+            go(s, Decisions(launches=("other",)))
+        ins.assets = 16e6
+        go(s, Decisions(launches=("other",)))  # queued
+    finally:
+        sim.PRODUCT_CODES = ("level_term",)
+
+
+def test_selling_the_building_repays_the_mortgage_costs_5_percent_and_brings_rent_back():
+    s = game()
+    ins = rich(s)
+    go(s, Decisions(move_office_to="medium", buy_office=True))
+    go(s, Decisions(borrow_mortgage=2_000_000.0))
+    value = ins.operations.building_value
+    r = go(s, Decisions(sell_office=True))
+    ops = ins.operations
+    assert not ops.office_owned and ops.mortgage == 0 and ops.building_value == 0
+    assert r.ledger["one_offs"] == pytest.approx(0.05 * value) and r.ledger["rent"] > 0
+
+
+def test_return_on_capital_is_reported_at_year_end_after_interest():
+    s = game(years=2)
+    rich(s)
+    reps = [go(s) for _ in range(4)]
+    assert reps[-1].year_end is not None and np.isfinite(reps[-1].year_end.return_on_capital)
+
+
+def test_a_bot_takes_a_sub_loan_when_its_cover_ratio_is_below_1_3():
+    from deathstrain.bots import Bot, BotSpec
+    from deathstrain.game_state import Report
+    bot = Bot(BotSpec("T"))
+    bot.m = 1.0
+    rep = Report(step=3, insurer=0)
+    rep.new_business, rep.in_force_end = np.array([0.0, 1.0]), np.array([0.0, 10.0])
+    rep.status, rep.scr, rep.cover_ratio = "active", 10e6, 1.2
+    d = bot.decide(rep, lambda *a: None, OA, 0.25)
+    assert d.borrow_sub_loan == pytest.approx(4e6)
+    assert bot.decide(rep, lambda *a: None, OA, 0.25).borrow_sub_loan == 0.0  # once
+
+
+def test_borrowing_alone_does_not_change_free_assets_except_through_the_sub_loan_rule():
+    s = game()
+    ins = rich(s, scr=10e6)
+    go(s, Decisions(move_office_to="medium", buy_office=True))
+    ops = ins.operations
+    free = ins.free_assets
+    ins.operations.office_owned  # building owned
+    ins.assets += 0.0
+    a0 = ins.assets
+    from deathstrain.operations import apply_finance
+    apply_finance(ins, Decisions(borrow_mortgage=2e6), 5, 4, OA)
+    assert ins.assets == a0 + 2e6 and ops.mortgage == 2e6 and ins.free_assets == pytest.approx(free)  # cash and debt cancel

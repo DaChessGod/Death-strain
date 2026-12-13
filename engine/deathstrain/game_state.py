@@ -263,6 +263,8 @@ class Operations:
     mortgage: float = 0.0
     sub_loan: float = 0.0
     sub_loan_steps_left: int = 0
+    sub_loan_spread: float = 0.0  # over prime, fixed when drawn (weighted if topped up)
+    mortgage_steps_left: int = 0
     standby_limit: float = 0.0
     broker_agreement_step: int = -1  # step the channel opens, -1 = no agreement
     research_bought: dict[str, int] = field(default_factory=dict)  # report -> step bought
@@ -393,7 +395,8 @@ class Decisions:
     fire: dict[str, int] = field(default_factory=dict)
     underwriting: dict[str, str] = field(default_factory=dict)
     move_office_to: str | None = None
-    buy_office: bool = False
+    buy_office: bool = False  # buy the office you are moving to (or the one you are in)
+    sell_office: bool = False
     borrow_mortgage: float = 0.0
     borrow_sub_loan: float = 0.0
     standby_limit: float | None = None

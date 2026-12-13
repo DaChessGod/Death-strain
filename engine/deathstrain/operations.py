@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from deathstrain.game_state import (
-    Decisions, Insurer, OFFICE_SIZES, ROLES, UNDERWRITING_LEVELS,
+    BUILDING_RECOGNISED, Decisions, Insurer, OFFICE_SIZES, ROLES, UNDERWRITING_LEVELS,
 )
 from deathstrain.state import assumption
 
@@ -53,6 +53,23 @@ class OpsAssumptions:
     scale_book_lo: float = assumption(500.0, "A-OPS-SCALELO", "In-force policies at which the scale gain starts")
     scale_book_hi: float = assumption(10_000.0, "A-OPS-SCALEHI", "In-force policies at which the scale gain is at its maximum")
     ops_renewal_share: float = assumption(0.95, "A-OPS-ALLOC", "Share of operations cost that is renewal (rest is claims)")
+    purchase_prices: tuple = assumption((("medium", 5_000_000.0), ("large", 12_000_000.0), ("head_office", 28_000_000.0)),
+                                        "A-OPS-PRICES", "Purchase price of each office size that can be bought")
+    maintenance: float = assumption(0.015, "A-OPS-MAINT", "Upkeep of an owned building (share of value a year)")
+    property_growth: float = assumption(0.05, "A-OPS-PROPG", "Yearly growth of the building's value")
+    sell_cost: float = assumption(0.05, "A-OPS-SELLCOST", "Selling costs (share of value)")
+    prime: float = assumption(0.1075, "A-OPS-PRIME", "Prime rate (repo 7.25% + 3.5%), fixed in the demo")
+    mortgage_ltv: float = assumption(0.70, "A-OPS-LTV", "Mortgage as a share of the building's value")
+    mortgage_margin: float = assumption(0.015, "A-OPS-MORTMARGIN", "Mortgage rate over prime")
+    mortgage_years: int = assumption(10, "A-OPS-MORTYEARS", "Mortgage term (equal principal each step)")
+    sub_cap: float = assumption(0.50, "A-OPS-SUBCAP", "Largest subordinated loan as a share of SCR")
+    sub_years: int = assumption(5, "A-OPS-SUBYEARS", "Subordinated loan term (repaid in one go)")
+    sub_spreads: tuple = assumption((0.03, 0.05, 0.07), "A-OPS-SUBSPREAD", "Spread over prime when cover ratio is >=2, 1.5 to 2, below 1.5")
+    covenant_cover: float = assumption(1.2, "A-OPS-COVENANT", "Cover ratio below which the sub loan spread rises")
+    covenant_surcharge: float = assumption(0.03, "A-OPS-COVSURCH", "Extra spread while the covenant is breached")
+    standby_fee: float = assumption(0.005, "A-OPS-STANDBYFEE", "Commitment fee on the standby limit (a year)")
+    standby_min_cover: float = assumption(1.5, "A-OPS-STANDBYCOVER", "Cover ratio needed to arrange a standby facility")
+    launch_cover: float = assumption(1.5, "A-OPS-LAUNCHCOVER", "Cover ratio needed to launch a product")
     fee_industry_stats: float = assumption(150_000.0, "A-OPS-FEESTAT", "Industry statistics (rand a year)")
     fee_mortality_study: float = assumption(300_000.0, "A-OPS-FEEMORT", "Industry mortality study (rand)")
     fee_lapse_study: float = assumption(150_000.0, "A-OPS-FEELAPSE", "Industry lapse study (rand)")
@@ -63,6 +80,15 @@ class OpsAssumptions:
             if name == size:
                 return desks, move, rent
         raise ValueError(f"unknown office size {size!r}")
+
+    def purchase_price(self, size: str) -> float:
+        for name, price in self.purchase_prices:
+            if name == size:
+                return price
+        raise ValueError(f"the {size} office cannot be bought")
+
+    def sub_spread(self, cover_ratio: float) -> float:
+        return self.sub_spreads[0] if cover_ratio >= 2 else self.sub_spreads[1] if cover_ratio >= 1.5 else self.sub_spreads[2]
 
     def salary(self, role: str) -> float:
         return {"underwriter": self.salary_underwriter, "operations": self.salary_operations}.get(role, self.salary_actuary)
@@ -168,6 +194,95 @@ def apply_levers(ins: Insurer, d: Decisions, k: int, dt: float, oa: OpsAssumptio
 
 
 # ---------------------------------------------------------------------------
+# buildings and loans (growth.md §4.2, §4.7)
+# ---------------------------------------------------------------------------
+
+
+def apply_finance(ins: Insurer, d: Decisions, k: int, spy: int, oa: OpsAssumptions) -> float:
+    """Sell or buy an office, borrow (mortgage, subordinated loan), arrange a standby facility.
+    Returns the one-off cost (selling costs). Raises ValueError for a refused lever."""
+    ops, one_offs = ins.operations, 0.0
+    if d.sell_office:
+        if not ops.office_owned:
+            raise ValueError(f"{ins.name}: no building to sell")
+        one_offs += oa.sell_cost * ops.building_value
+        ins.assets -= ops.mortgage  # the mortgage is repaid from the sale
+        ops.mortgage, ops.mortgage_steps_left, ops.building_value, ops.office_owned = 0.0, 0, 0.0, False
+    if d.buy_office:
+        target = d.move_office_to or ops.office_size
+        if target == "small" or ops.office_owned:
+            raise ValueError(f"{ins.name}: {'already owns a building' if ops.office_owned else 'the small office cannot be bought'}")
+        price = oa.purchase_price(target)
+        if ins.free_assets - (1 - BUILDING_RECOGNISED) * price < 0:
+            raise ValueError(f"{ins.name}: buying the {target} office (R{price:,.0f}) would leave free assets below zero")
+        ops.office_owned, ops.building_value = True, price  # cash swapped for property: assets unchanged
+    if d.borrow_mortgage > 0:
+        room = oa.mortgage_ltv * ops.building_value - ops.mortgage
+        if not ops.office_owned or d.borrow_mortgage > room + 1e-6:
+            raise ValueError(f"{ins.name}: a mortgage needs a building and is at most {oa.mortgage_ltv:.0%} of its value (room R{max(room, 0):,.0f})")
+        ops.mortgage += d.borrow_mortgage
+        ops.mortgage_steps_left = oa.mortgage_years * spy
+        ins.assets += d.borrow_mortgage
+    if d.borrow_sub_loan > 0:
+        room = oa.sub_cap * ins.scr - ops.sub_loan
+        if ins.status != "active":
+            raise ValueError(f"{ins.name}: no subordinated loan while under supervision")
+        if d.borrow_sub_loan > room + 1e-6:
+            raise ValueError(f"{ins.name}: a subordinated loan is at most {oa.sub_cap:.0%} of SCR (room R{max(room, 0):,.0f})")
+        spread = oa.sub_spread(ins.cover_ratio)
+        total = ops.sub_loan + d.borrow_sub_loan
+        ops.sub_loan_spread = (ops.sub_loan * ops.sub_loan_spread + d.borrow_sub_loan * spread) / total
+        ops.sub_loan = total
+        ops.sub_loan_steps_left = oa.sub_years * spy
+        ins.assets += d.borrow_sub_loan
+    if d.standby_limit is not None:
+        if d.standby_limit > 0 and (ins.status != "active" or ins.cover_ratio < oa.standby_min_cover):
+            raise ValueError(f"{ins.name}: a standby facility needs a healthy cover ratio (at least {oa.standby_min_cover})")
+        ops.standby_limit = d.standby_limit
+    return one_offs
+
+
+def interest_this_step(ins: Insurer, dt: float, oa: OpsAssumptions) -> float:
+    """Interest on the mortgage and sub loan plus the standby commitment fee (ledger line "interest")."""
+    ops = ins.operations
+    sub_rate = oa.prime + ops.sub_loan_spread + (oa.covenant_surcharge if 0 < ins.cover_ratio < oa.covenant_cover else 0.0)
+    return dt * (ops.mortgage * (oa.prime + oa.mortgage_margin) + ops.sub_loan * sub_rate + ops.standby_limit * oa.standby_fee)
+
+
+def settle_finance(ins: Insurer, spy: int, dt: float, oa: OpsAssumptions) -> dict[str, float]:
+    """End of step: mortgage instalment, sub loan maturity, property growth, standby auto-draw."""
+    ops, out = ins.operations, {"mortgage_repaid": 0.0, "sub_repaid": 0.0, "revaluation": 0.0, "standby_drawn": 0.0}
+    if ops.mortgage > 0:
+        r = ops.mortgage / max(ops.mortgage_steps_left, 1)
+        ins.assets -= r
+        ops.mortgage -= r
+        ops.mortgage_steps_left = max(ops.mortgage_steps_left - 1, 0)
+        out["mortgage_repaid"] = r
+        if ops.mortgage_steps_left == 0:
+            ops.mortgage = 0.0
+    if ops.sub_loan > 0:
+        ops.sub_loan_steps_left -= 1
+        if ops.sub_loan_steps_left <= 0:
+            ins.assets -= ops.sub_loan
+            out["sub_repaid"], ops.sub_loan, ops.sub_loan_spread = ops.sub_loan, 0.0, 0.0
+    if ops.office_owned:
+        grown = ops.building_value * (1 + oa.property_growth) ** dt
+        out["revaluation"] = grown - ops.building_value
+        ins.assets += out["revaluation"]
+        ops.building_value = grown
+    if ins.free_assets < 0 and ops.standby_limit > 0:  # the facility draws itself as subordinated debt
+        draw = min(ops.standby_limit, -ins.free_assets)
+        spread = oa.sub_spreads[2]
+        total = ops.sub_loan + draw
+        ops.sub_loan_spread = (ops.sub_loan * ops.sub_loan_spread + draw * spread) / total
+        ops.sub_loan, ops.sub_loan_steps_left = total, oa.sub_years * spy
+        ops.standby_limit -= draw
+        ins.assets += draw
+        out["standby_drawn"] = draw
+    return out
+
+
+# ---------------------------------------------------------------------------
 # actuarial projects
 # ---------------------------------------------------------------------------
 
@@ -264,7 +379,8 @@ def underwrite(ins: Insurer, people, t: float, model, who: np.ndarray, chan_name
 
 
 def step_ledger(ins: Insurer, k: int, dt: float, oa: OpsAssumptions, *, medical: float, in_force: int, scale: float,
-                commission_initial: float, commission_renewal: float, research: float, one_offs: float) -> dict[str, float]:
+                commission_initial: float, commission_renewal: float, research: float, one_offs: float,
+                interest: float = 0.0) -> dict[str, float]:
     ops, idx = ins.operations, cost_index(k, dt, oa)
     s = ops.staff
     _, _, rent_pd = oa.office(ops.office_size)
@@ -276,7 +392,9 @@ def step_ledger(ins: Insurer, k: int, dt: float, oa: OpsAssumptions, *, medical:
         "salaries_actuary": sum(s[r] for r in ACTUARY_ROLES) * oa.salary_actuary * idx * dt,
         "medical_evidence": medical,
         "outsourcing": overflow * oa.outsource_fee * idx * dt,
-        "rent": desks(ops, oa) * rent_pd * 12.0 * idx * dt,
+        "rent": 0.0 if ops.office_owned else desks(ops, oa) * rent_pd * 12.0 * idx * dt,
+        "building_upkeep": ops.building_value * oa.maintenance * dt if ops.office_owned else 0.0,
+        "interest": interest,
         "head_office": oa.head_office * idx * dt,
         "marketing": ins.marketing_budget,
         "commission_initial": commission_initial,
@@ -297,7 +415,8 @@ def allocate(ledger: dict[str, float], ops, oa: OpsAssumptions) -> dict[str, flo
         "initial": ledger["salaries_underwriter"] + ledger["medical_evidence"] + ledger["marketing"] + uw_rent,
         "renewal": oa.ops_renewal_share * operations_cost,
         "claim": (1 - oa.ops_renewal_share) * operations_cost,
-        "overhead": ledger["salaries_actuary"] + ledger["head_office"] + ledger["research"] + rest_rent,
+        "overhead": (ledger["salaries_actuary"] + ledger["head_office"] + ledger["research"] + rest_rent
+                     + ledger.get("building_upkeep", 0.0) + ledger.get("interest", 0.0)),
         "one_off": ledger["one_offs"],
     }
 

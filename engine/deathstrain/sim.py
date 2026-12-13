@@ -21,7 +21,7 @@ player prices with; the ledger is what is paid. A change of price list, assumpti
 basis or a launch is an actuarial PROJECT: each actuary gives one a quarter (valuation actuaries are
 generalists except in Q4), so with one actuary a second change waits in the queue. An insurer's first
 decisions (its set-up step) apply at once and free.
-Decision fields not applied yet: buy_office, borrow_*, standby_limit (next PR), consumer_research,
+Loans, buying and selling an office, the standby facility and the launch gate (cover ratio 1.5) are in. Not applied yet: consumer_research,
 marketing_split, and buy_research other than the lapse survey (fees are charged; the findings come later).
 `projects` accepts "model_upgrade" (raises the lowest model level among live products); the other kinds
 are queued automatically by the changes above.
@@ -32,6 +32,7 @@ multiplier the player changes); death strain, reserves and SCR use the RESERVING
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 
 import numpy as np
@@ -46,7 +47,7 @@ from deathstrain.mortality import build_mortality_model
 from deathstrain.lapses import best_market_rates, lapse_and_expire, lapse_survey
 from deathstrain.market import new_business, risk_index
 from deathstrain.operations import (
-    PRICING_KINDS, allocate, apply_levers, cost_index, queue_project, run_projects, scale_factor, start_of_step,
+    PRICING_KINDS, allocate, apply_finance, apply_levers, interest_this_step, settle_finance, cost_index, queue_project, run_projects, scale_factor, start_of_step,
     starting_staff, step_ledger, unit_costs,
 )
 from deathstrain.policies import CHANNELS, Policies, selection_factor
@@ -178,9 +179,17 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
             raise ValueError(f"unknown product {code!r}; known: {PRODUCT_CODES}")
         if code in ins.products or any(p.get("code") == code for p in ins.operations.queue_payloads):
             raise ValueError(f"{ins.name} already has {code!r}")
+        if ins.decisions is not None and (ins.status != "active" or ins.cover_ratio < w.ops.launch_cover):
+            raise ValueError(f"{ins.name}: launching needs a cover ratio of at least {w.ops.launch_cover} and no supervision")
     for basis in (d.pricing_basis, d.reserving_basis):
         if basis is not None:
             basis_tables(w, basis, dt)  # fails early on an unknown table
+    snapshot = (copy.deepcopy(ins.operations), ins.assets)
+    try:  # staff, offices, loans: a refused lever changes none of them
+        one_offs = apply_levers(ins, d, k, dt, w.ops) + apply_finance(ins, d, k, state.config.steps_per_year, w.ops)
+    except ValueError:
+        ins.operations, ins.assets = snapshot
+        raise
     if setup:  # free, immediate
         pay = {"what": "reprice", "products": queued_products, "basis": d.pricing_basis}
         _finish_project(state, ins, pay)
@@ -216,7 +225,6 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
         ins.treaties[idx] = dataclasses.replace(tr, term_steps=max(1, k - tr.start_step))
     for tr in d.reinsure:
         ins.treaties.append(dataclasses.replace(tr, start_step=max(tr.start_step, k)))
-    one_offs = apply_levers(ins, d, k, dt, w.ops)
     for r in d.buy_research:  # each purchase is a fresh edition (and a fresh fee)
         ins.operations.research_bought[r] = k
     ins.decisions = d
@@ -312,10 +320,11 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         research = sum(oa.research_fee(r, w.lapse.survey_fee) for r, bought in ops.research_bought.items() if bought == k)
         scale = scale_factor(n_mine, oa)
         led = step_ledger(ins, k, dt, oa, medical=nb["medical"], in_force=n_mine, scale=scale, commission_initial=comm_init,
-                          commission_renewal=comm_ren, research=research, one_offs=one_offs[ins.id])
+                          commission_renewal=comm_ren, research=research, one_offs=one_offs[ins.id],
+                          interest=interest_this_step(ins, dt, oa))
         expenses = (led["salaries_underwriter"] + led["salaries_operations"] + led["medical_evidence"] + led["outsourcing"]
-                    + led["rent"] + led["marketing"] + led["one_offs"])
-        overhead = led["salaries_actuary"] + led["head_office"] + led["research"]
+                    + led["rent"] + led["building_upkeep"] + led["marketing"] + led["one_offs"])
+        overhead = led["salaries_actuary"] + led["head_office"] + led["research"] + led["interest"]
         ops_cap = ops.staff["operations"] * oa.ops_capacity * scale
         use = {"underwriters": nb["uw_units"] / nb["uw_capacity"] if nb["uw_capacity"] > 0 else float("nan"),
                "operations": n_mine / ops_cap if ops_cap > 0 else float("nan")}
@@ -388,6 +397,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         ins.assets = pre_invest + invest - claims + res_ins.recoveries
         ins.reserves = new_reserves
         ins.scr = scr
+        fin = settle_finance(ins, spy, dt, w.ops)
 
         # experience: actual and expected deaths on the pricing basis, by channel
         ex = Experience(
@@ -451,8 +461,10 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             ye.ae_count_cum, ye.ae_amount_cum = ae, exp_cum.ae_amount()
             ye.ae_count_interval = wilson_hilferty_interval(a_n, e_n)
             ye.credibility, ye.suggested_m, ye.tax_paid = ins.credibility, ins.suggested_m, tax
+            own = ins.assets - ins.reserves - ins.operations.mortgage - ins.operations.sub_loan
+            ye.return_on_capital = (pretax - tax) / own if own > 0 else float("nan")  # profit after interest and tax, on own capital
             rep.year_end = ye
-        ins.status = status_for(ins.assets, ins.reserves, ins.free_assets, ins.status)
+        ins.status = status_for(ins.assets - ins.operations.mortgage, ins.reserves, ins.free_assets, ins.status)  # ruin ignores the sub loan, not the mortgage
         rep.assets, rep.scr, rep.reserves_end = ins.assets, ins.scr, ins.reserves
         rep.free_assets_end, rep.cover_ratio, rep.status = ins.free_assets, ins.cover_ratio, ins.status
 
