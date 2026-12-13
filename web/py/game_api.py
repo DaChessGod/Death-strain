@@ -133,9 +133,9 @@ def new_game(cfg_json: str) -> str:
     return summary()
 
 
-def _price_list(assumptions: PricingAssumptions, basis: BasisChoice):
+def _price_list(assumptions: PricingAssumptions, basis: BasisChoice, product: str = "level_term"):
     st = G["market"].state
-    return starter_price_list(st.world, basis, assumptions, st.config.dt)
+    return starter_price_list(st.world, basis, assumptions, st.config.dt, product)
 
 
 def decisions_from(d: dict) -> Decisions:
@@ -183,7 +183,7 @@ def decisions_from(d: dict) -> Decisions:
                 raise ValueError(f"unsupported product fields: {sorted(pd)}")
             pl = None
             if a is not None or scale is not None or age_scale is not None or "pricing_basis" in kw:
-                pl = _price_list(a or line.assumptions, basis)
+                pl = _price_list(a or line.assumptions, basis, code)
                 if scale is not None:
                     pl = pl * float(scale)
                 if age_scale is not None:
@@ -201,11 +201,11 @@ def decisions_from(d: dict) -> Decisions:
     return Decisions(**kw)
 
 
-def price_preview(assumptions_json: str, basis_json: str) -> str:
+def price_preview(assumptions_json: str, basis_json: str, product: str = "level_term") -> str:
     """Sample rates (per R1,000, term 20) for the pricing screen, without changing anything."""
     a = PricingAssumptions(**json.loads(assumptions_json))
     b = BasisChoice(**json.loads(basis_json))
-    pl = _price_list(a, b)
+    pl = _price_list(a, b, product)
     ages = (25, 35, 45, 55)
     return _dumps({"ages": ages, "male": [pl[0, age - 18, 2] for age in ages], "female": [pl[1, age - 18, 2] for age in ages]})
 
@@ -227,6 +227,34 @@ def interest_sensitivity(assumptions_json: str, pricing_json: str, reserving_jso
                      premium=0.0, claim_expense=0.0, renewal_expense=0.0, commission_renewal=0.0)
         out["reserve"].append(float(np.asarray(v).reshape(-1)[0]))
     return _dumps(out)
+
+
+LAUNCH_INFO = {
+    "decreasing_term": ("Decreasing term (bond cover)",
+                        "Pays the balance of a home loan, so the benefit falls each year and the premium is lower than level term. Home-loan holders look for it first, so a lender-style niche opens up: fewer rivals sell it. Starts priced on your basis and assumptions; reprice it after launch."),
+}
+
+
+def _launchable(st, ins) -> list:
+    """Products the player could launch now, with what each is and whether the gate is open (cover ratio, one launch at a time)."""
+    from deathstrain.sim import PRODUCT_CODES
+    w = st.world
+    busy = any(ln.status == "launching" for ln in ins.products.values()) or "launch" in ins.operations.project_queue
+    if busy:
+        why = "another launch is under way"
+    elif ins.status != "active":
+        why = "your company is under supervision"
+    elif ins.decisions is not None and ins.cover_ratio < w.ops.launch_cover:
+        why = f"needs a cover ratio of at least {w.ops.launch_cover}, yours is {ins.cover_ratio:.2f}"
+    else:
+        why = ""
+    out = []
+    for code in PRODUCT_CODES:
+        if code in ins.products or code not in LAUNCH_INFO:
+            continue
+        name, what = LAUNCH_INFO[code]
+        out.append({"code": code, "name": name, "what": what, "ok": not why, "why": why, "projects": 2, "steps": w.sim.launch_steps})
+    return out
 
 
 def setup_view() -> str:
@@ -261,7 +289,7 @@ def setup_view() -> str:
         "first_set_up": ins.decisions is None,  # the first decisions are free and immediate
         "step": st.step, "status": ins.status,
         "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
-        "products": pl, "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "marketing_age": ins.marketing_age, "age_bands": AGE_BANDS, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
+        "products": pl, "launchable": _launchable(st, ins), "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "marketing_age": ins.marketing_age, "age_bands": AGE_BANDS, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
         "staffing": staffing_view(st, ins),
         "uw_stats": uw_stats(st, ins),
         "staff": ops.staff, "hires_arriving": ops.hires_arriving, "uw_menu": ops.uw_menu, "rating": ops.rating,
@@ -483,7 +511,7 @@ def impact_preview(decisions_json: str = "{}") -> str:
         dec = decisions_from(raw)
     except (ValueError, TypeError, KeyError) as e:
         return _dumps({"refused": str(e)})
-    return _dumps(preview(G["market"].state, PLAYER, dec))
+    return _dumps(preview(G["market"].state, PLAYER, dec, next(iter(dec.products), "level_term")))
 
 
 def new_business(code: str = "level_term") -> str:

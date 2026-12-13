@@ -50,6 +50,7 @@ class MarketAssumptions:
     kappa: float = assumption(0.3, "A-MKT-KAPPA", "Self-knowledge: weight of own hidden risk in the decision (0 to 1)")
     beta_commission: float = assumption(0.8, "A-MKT-BCOMM", "Broker reach elasticity to first-year commission relative to the market average (+10% commission, about +8% broker reach)")
     comm_clip: float = assumption(1.5, "A-MKT-COMMCLIP", "The commission effect on broker reach is held between 1/x and x (brokers cannot be bought without limit)")
+    dec_share: float = assumption(0.35, "A-MKT-PDEC", "Share of home-loan holders who want bond cover (decreasing term) when an insurer sells it; they buy no level term instead")
     broker_pref: float = assumption(0.5, "A-MKT-BPREF", "Chance of buying through the broker when both channels reach the person")
     product_mix: tuple = assumption((("level_term", 1.0),), "A-MKT-PMIX", "Demand for each product type among buyers")
     sa_probs_by_band: tuple = assumption(
@@ -114,7 +115,7 @@ def commission_factor(ma: MarketAssumptions, commission: float, reference: float
     return float(np.clip((commission / reference) ** ma.beta_commission, 1.0 / ma.comm_clip, ma.comm_clip))
 
 
-def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.ndarray,
+def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.ndarray | dict[str, np.ndarray]",
                  risk: np.ndarray) -> dict[int, dict]:
     """Write this step's new policies. Returns {insurer id: {"channel": array, "age": array, "lost": n,
     "declined": n, "medical": rand, "uw_units": x, "uw_capacity": x}}.
@@ -153,7 +154,16 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     sex = people.sex[who].astype(int)
     ai = age_index(a)
     ti = term_index(terms * cfg.steps_per_year, cfg.steps_per_year)
-    ref = ref_rates[sex, ai, ti]
+    ref_by = ref_rates if isinstance(ref_rates, dict) else {"level_term": ref_rates}
+    sold = {c for i in open_ins for c, ln in i.products.items() if ln.status == "live"}
+    if "decreasing_term" in sold and "decreasing_term" in ref_by:  # home-loan holders want bond cover where someone sells it
+        want = people.home_loan[who] & (u["prod"][who] < ma.dec_share)
+        prod_code = np.where(want, "decreasing_term", prod_code)
+    ref = np.full(who.size, np.nan)
+    for code, table in ref_by.items():
+        m_ = prod_code == code
+        ref[m_] = table[sex[m_], ai[m_], ti[m_]]
+    ref = np.where(np.isnan(ref), 1.0, ref)
 
     # menus: rate of each insurer for each shopper, NaN where it is not on the menu
     price = np.full((who.size, len(open_ins)), np.nan)

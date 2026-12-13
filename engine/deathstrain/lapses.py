@@ -56,10 +56,10 @@ def base_rates(la: LapseAssumptions, channel: np.ndarray, duration_years: np.nda
     return table[channel.astype(int), np.minimum(duration_years, 2)]
 
 
-def best_market_rates(insurers) -> np.ndarray:
-    """Cheapest rate per R1,000 for [sex, age, term] over open insurers' live products (NaN if none)."""
+def best_market_rates(insurers, code: str = "level_term") -> np.ndarray:
+    """Cheapest rate per R1,000 for [sex, age, term] over open insurers' live lines of one product (NaN if none)."""
     lists = [line.price_list for ins in insurers if ins.status == "active"
-             for line in ins.products.values() if line.status == "live"]
+             for line in ins.products.values() if line.status == "live" and line.code == code]
     if not lists:
         return np.full_like(next(iter(insurers)).products["level_term"].price_list, np.nan)
     with np.errstate(all="ignore"):
@@ -68,7 +68,8 @@ def best_market_rates(insurers) -> np.ndarray:
 
 def lapse_probabilities(pol: Policies, k: int, dt: float, spy: int, la: LapseAssumptions,
                         risk: np.ndarray, best: np.ndarray, retention: np.ndarray | None = None,
-                        ret_cut: float = 0.0, ret_eta: float = 0.0) -> np.ndarray:
+                        ret_cut: float = 0.0, ret_eta: float = 0.0, dec: np.ndarray | None = None,
+                        best_dec: np.ndarray | None = None) -> np.ndarray:
     """Chance each policy lapses in this step if it is still in force (0 for the rest).
 
     `retention` marks the policies of insurers that run a retention programme (indexed by policy): in policy years 1
@@ -83,6 +84,8 @@ def lapse_probabilities(pol: Policies, k: int, dt: float, spy: int, la: LapseAss
     ti = term_index(pol.term_q[live], spy)
     paid = pol.premium[live].astype(float) / pol.sum_insured[live].astype(float) * 1000.0
     ref = best[sx, ai, ti]
+    if dec is not None and best_dec is not None:  # a decreasing term policy is compared with the cheapest decreasing term
+        ref = np.where(dec[live], best_dec[sx, ai, ti], ref)
     with np.errstate(invalid="ignore", divide="ignore"):
         gap = np.where(np.isnan(ref), 0.0, np.log(paid / ref))
     gap = np.clip(np.nan_to_num(gap), la.gap_min, la.gap_max)
@@ -98,14 +101,15 @@ def lapse_probabilities(pol: Policies, k: int, dt: float, spy: int, la: LapseAss
 
 def lapse_and_expire(pol: Policies, k: int, dt: float, spy: int, rng: np.random.Generator,
                      la: LapseAssumptions, risk: np.ndarray, best: np.ndarray, retention: np.ndarray | None = None,
-                     ret_cut: float = 0.0, ret_eta: float = 0.0) -> tuple[int, int]:
+                     ret_cut: float = 0.0, ret_eta: float = 0.0, dec: np.ndarray | None = None,
+                     best_dec: np.ndarray | None = None) -> tuple[int, int]:
     """End-of-step exits for policies still in force after this step's deaths. Returns (lapses, expiries).
 
     Expiry first (entry + term reached), then lapses. One draw per policy slot."""
     u = rng.random(len(pol))
     live = pol.in_force
     expiring = live & (pol.entry_q + pol.term_q == k + 1)
-    p = lapse_probabilities(pol, k, dt, spy, la, risk, best, retention, ret_cut, ret_eta)
+    p = lapse_probabilities(pol, k, dt, spy, la, risk, best, retention, ret_cut, ret_eta, dec, best_dec)
     lapsing = live & ~expiring & (u < p)
     for mask, reason in ((expiring, "expiry"), (lapsing, "lapse")):
         pol.exit_q[mask] = k + 1
