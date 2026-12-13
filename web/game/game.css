@@ -279,3 +279,10 @@ table.reach { font-size: .8rem; width: 100%; } table.reach td { padding: .15rem 
 table.staff { width: 100%; } table.staff td { vertical-align: top; } table.staff td:first-child { width: 46%; } table.staff td:not(:first-child) { white-space: nowrap; }
 table.staff input { width: 4.2rem; } table.staff .inp { white-space: nowrap; }
 .grid .inp { min-width: 0; display: flex; align-items: center; gap: .3rem; } .grid .inp input { min-width: 0; flex: 1; width: 100%; }
+
+.heat td.sel { outline: 3px solid var(--fg); outline-offset: -3px; box-shadow: 0 0 0 2px var(--teal) inset; }
+
+/* "are you sure" before leaving a page (game.js confirmGo) */
+#nav-confirm { position: fixed; inset: 0; z-index: 90; background: rgba(5,8,16,.7); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.nav-confirm-box { background: var(--panel); border: 1px solid var(--line2); border-radius: 12px; padding: 1rem 1.2rem; width: min(26rem, 100%); box-shadow: 0 12px 40px rgba(0,0,0,.6); }
+.nav-confirm-box h3 { font-size: 1.05rem; margin-bottom: .4rem; }

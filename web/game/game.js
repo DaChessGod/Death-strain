@@ -27,6 +27,24 @@ const SCREENS = {
 
 let py, summary = null, savedAt = null, current = "start";
 
+/** "Are you sure?" before any in-page button or link takes the player to another page (the sidebar tabs are the page switcher and do not ask).
+ *  `dest` names where they are going; `run` does the move. Enter confirms, Esc or Stay cancels. */
+function confirmGo(dest, run) {
+  document.getElementById("nav-confirm")?.remove();
+  const from = SCREENS[current]?.[2] ?? "this page";
+  const box = Object.assign(document.createElement("div"), { id: "nav-confirm" });
+  box.innerHTML = `<div class="nav-confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="nc-t"><h3 id="nc-t">Leave the ${from} page?</h3>
+    <p>This takes you to <b>${dest}</b>.</p><div class="tour-btns"><span style="flex:1"></span><button class="ghost" data-nc="stay">Stay here</button><button data-nc="go">Go to ${dest.split(" · ")[0]} →</button></div></div>`;
+  document.body.append(box);
+  const close = () => { box.remove(); document.removeEventListener("keydown", key, true); };
+  const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+  document.addEventListener("keydown", key, true);
+  box.onclick = (e) => { const b = e.target.closest("[data-nc]"); if (!b && e.target !== box) return; close(); if (b?.dataset.nc === "go") run(); };
+  box.querySelector("[data-nc=go]").focus();
+}
+const SECTION = { projects: "Research and projects", pricing: "Pricing", reserving: "Reserving basis", reinsurance: "Reinsurance", financing: "Loans and financing", office: "Office" };
+const where = (screen, section) => `${SCREENS[screen]?.[2] ?? screen}${section ? ` · ${SECTION[section] ?? section[0].toUpperCase() + section.slice(1).replaceAll("_", " ")} section` : ""}`;
+
 function show(screen) {
   current = screen; stopTour();
   showError(null);
@@ -177,7 +195,22 @@ function updateSizeNote() {
     : "500,000 lives is the design size: a new game takes about 10 seconds (it starts building while you read this page, so often less) and each quarter about 1 second on a typical laptop.";
 }
 
+/** "Live since 18:57 (5 min ago) · 4c3e255": when the deployed version was built, in the viewer's own time zone. */
+async function showBuild() {
+  try {
+    const b = await (await fetch("../build.json", { cache: "no-store" })).json(), t = new Date(b.built);
+    const show = () => {
+      const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
+      const ago = mins < 1 ? "just now" : mins < 60 ? `${mins} min ago` : mins < 2880 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / 1440)} days ago`;
+      const when = t.toLocaleString("en-ZA", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+      $("build").textContent = `Live since ${when} (${ago}) · ${b.commit === "local" ? "local build" : b.commit}`;
+    };
+    show(); setInterval(show, 60000);
+  } catch { $("build").textContent = ""; }
+}
+
 async function main() {
+  showBuild();
   document.querySelectorAll(".nav[data-screen]").forEach((t) => {
     const [, , label] = SCREENS[t.dataset.screen];
     t.innerHTML = ICON[t.dataset.screen] + `<span>${label}</span>`;
@@ -188,18 +221,18 @@ async function main() {
   setInterval(() => { if (savedAt) $("autosaved").innerHTML = autosavedText(); }, 20000);
   $("decisions").addEventListener("click", (e) => { if (e.target.closest("[data-act=run]")) runQuarter(); });
   // Metric explainers link here: document.dispatchEvent(new CustomEvent("model", { detail: { section: "tax", tag: "A-TAX-CAP" } }))
-  document.addEventListener("model", async (e) => { show("model"); await showModel(py, e.detail ?? {}); });
-  document.addEventListener("goto", async (e) => { show(e.detail.screen); await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); if (e.detail.segment) showSegment(e.detail.segment); });
+  document.addEventListener("model", (e) => confirmGo("Model · the assumptions and formulas behind this number", async () => { closeMaths(); show("model"); await showModel(py, e.detail ?? {}); }));
+  document.addEventListener("goto", (e) => confirmGo(where(e.detail.screen, e.detail.section) + (e.detail.segment ? ` · pricing for ages ${e.detail.segment.age_band}` : ""), async () => { show(e.detail.screen); await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); if (e.detail.segment) showSegment(e.detail.segment); }));
   // sidebar: full or icon-only, remembered
   const side = (on) => { document.body.classList.toggle("collapsed", on); $("collapse").innerHTML = ICON.collapse + `<span>${on ? "Expand" : "Collapse"}</span>`; try { localStorage.setItem("deathstrain.side", on ? "1" : "0"); } catch {} };
   $("collapse").onclick = () => side(!document.body.classList.contains("collapsed"));
   side(localStorage.getItem("deathstrain.side") === "1");
   document.querySelectorAll(".nav[data-screen]").forEach((t) => (t.title = SCREENS[t.dataset.screen][2]));
-  $("play-body").addEventListener("click", (e) => { const b = e.target.closest("[data-goto-screen]"); if (b) show(b.dataset.gotoScreen); });
+  $("play-body").addEventListener("click", (e) => { const b = e.target.closest("[data-goto-screen]"); if (b) confirmGo(where(b.dataset.gotoScreen), () => show(b.dataset.gotoScreen)); });
   $("guide").addEventListener("click", (e) => {
     const g = e.target.closest("[data-guide]"); if (!g) return;
     if (g.dataset.guide === "skip" || g.dataset.guide === "done") { setGuide(true); refreshGuide(); if (current === "play") refreshPlay(); }
-    if (g.dataset.guide === "goto") show("decisions");
+    if (g.dataset.guide === "goto") confirmGo(where("decisions"), () => show("decisions"));
     if (g.dataset.guide === "tour") replayMarketTour();
     if (g.dataset.guide === "dtour") replayDecisionsTour();
   });
@@ -212,7 +245,7 @@ async function main() {
   });
   document.addEventListener("click", (e) => {
     const x = e.target.closest("[data-explain]"); if (x) { openExplain(x.dataset.explain); return; }
-    const g = e.target.closest("#drawer [data-goto-screen]"); if (g) { e.preventDefault(); closeMaths(); show(g.dataset.gotoScreen); }
+    const g = e.target.closest("#drawer [data-goto-screen]"); if (g) { e.preventDefault(); const to = g.dataset.gotoScreen; confirmGo(where(to), () => { closeMaths(); show(to); }); }
   });
   $("go").onclick = newGame;
   $("drawer-close").onclick = closeMaths;
