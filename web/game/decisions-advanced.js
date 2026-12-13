@@ -9,43 +9,76 @@ const tipped = (label, html) => `<span tabindex="0" data-tip="${tip(html)}">${la
 const useField = (use, html) => html.replace("<label ", `<label class="tr-use" data-use="${use}" `);
 let treatyPy = null, treatyNow = 0, quoteSeq = 0, quoteTimer = null, lastQuoteKey = "", lastFinding = null, allFindings = [];
 /** Give the Decisions page the worker (to fetch quotes), the current step (to age pinned findings) and the findings the player owns. */
-export function setTreatyApi(py, step, findings = []) { treatyPy = py; treatyNow = step; lastQuoteKey = ""; allFindings = findings; }
+export function setTreatyApi(py, step, findings = []) { treatyPy = py; treatyNow = step; lastQuoteKey = ""; lastFinding = null; allFindings = findings; }
 const treatyBits = () => ({ kind: $("t-kind").value, share: parseFloat($("t-share").value) || 0, retention: parseFloat($("t-ret").value) || 0, limit: parseFloat($("t-lim").value) || null });
 /** The treaty form from the Decisions draft, with the chosen reinsurer: the engine quotes the terms. */
 export const treatyDecision = () => ($("t-kind").value ? [{ ...treatyBits(), reinsurer: $("t-reinsurer").value || "best" }] : null);
+
+const money = (x) => (x == null || !isFinite(x) ? "–" : Rm(x));
+const arrow = (a, b, fmt, goodDown = true) => { const same = Math.abs((a ?? 0) - (b ?? 0)) < 1e-9; return `${fmt(a)} → <b${same ? "" : ` class="${(b < a) === goodDown ? "up" : "down"}"`}>${fmt(b)}</b>`; };
+/** The quotes side by side, one column a reinsurer, the chosen one highlighted. Everything is in the finding, so changing reinsurer needs no new call. */
+function quoteCompare(f) {
+  const sel = $("t-reinsurer")?.value || "best", chosen = sel === "best" ? f.best : sel, pr = f.proportional;
+  const ratio = (x) => (x == null ? "–" : x.toFixed(2));
+  const rows = [
+    pr ? ["Commission to you", (i) => P(i.commission, 1)] : ["Rate (share of your premium)", (i) => P(i.rate, 2)],
+    [pr ? "Share of premium ceded" : "Share of sum at risk covered", (i) => P(i.cession, 0)],
+    ...(pr && f.quotes[0].financing ? [["First-year allowance", (i) => `${P(i.financing, 0)} at ${P(i.interest, 1)}`]] : []),
+    ["Premium ceded a year", (i) => money(i.ceded_premium)],
+    ...(pr ? [["Commission paid back a year", (i) => money(i.commission_back)]] : []),
+    ["Expected recoveries a year", (i) => money(i.expected_recoveries)],
+    ["Net cost a year", (i) => `<b>${money(i.net_cost)}</b>`],
+    ["Requirement from your book", (i) => arrow(i.need_before, i.need_after, money)],
+    ["SCR you must hold (minimum applies)", (i) => arrow(i.scr_before, i.scr_after, money)],
+    ["Solvency cover", (i) => arrow(i.cover_before, i.cover_after, ratio, false)],
+    ["Capital freed", (i) => money(i.capital_freed)],
+    ["Counterparty charge", (i) => money(i.counterparty)],
+  ];
+  const head = f.quotes.map((i) => `<th class="${i.reinsurer === chosen ? "sel" : ""}"><button type="button" class="ghost" data-pick-re="${i.reinsurer}">${i.reinsurer}${i.reinsurer === f.best ? " · cheapest" : ""}</button></th>`).join("");
+  const body = rows.map(([lab, fn]) => `<tr><th scope="row">${lab}</th>${f.quotes.map((i) => `<td class="${i.reinsurer === chosen ? "sel" : ""}">${fn(i)}</td>`).join("")}</tr>`).join("");
+  const use = { ...f.use, label: `Pin the ${chosen} quote beside this decision`, prefill: { ...f.use.prefill, reinsurer: chosen } };
+  return `<div class="finding quotes" data-finding="${f.key}"><div class="fc-hd"><b>${f.title}</b><span class="note">click a reinsurer to compare · ${sel === "best" ? "cheapest selected" : chosen + " selected"}</span></div>
+    <table class="cmp fc-tbl qc"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table>
+    <div class="fc-part"><span class="fc-lab">What it means for you</span><p>${f.means}</p></div>
+    <details class="fc-notes"><summary>More about the reinsurers</summary>${f.notes.map((n) => `<p class="note">${n}</p>`).join("")}</details>
+    <div class="fc-use"><button type="button" data-use-finding="${JSON.stringify(use.prefill).replace(/"/g, "&quot;")}" data-decision="reinsurance" data-key="${f.key}">${use.label} →</button></div></div>`;
+}
+const showQuotes = () => { if (lastFinding && $("tr-finding")) $("tr-finding").innerHTML = quoteCompare(lastFinding); };
 export function syncTreaty() {
   const k = $("t-kind")?.value, t = TREATY[k], box = $("tr-fields");
   if (!box) return;
   box.hidden = !t;
   box.querySelectorAll(".tr-use").forEach((el) => { el.style.display = t && t.uses.includes(el.dataset.use) ? "" : "none"; });
   $("tr-what").innerHTML = t ? `<b>${t.name}.</b> ${t.what} Fill in the boxes below.` : "Choose a treaty type to see the boxes it needs.";
-  for (const [name, id] of [["reinsurance", "tr-pins"], ["pricing", "tr-pins-pricing"]]) {
+  for (const [name, id] of [["reinsurance", "tr-pins"], ["pricing", "tr-pins-pricing"], ["lapses", "tr-pins-lapses"]]) {
     const pin = pinnedFinding(name), slot = $(id);
     if (slot) slot.innerHTML = pin ? findingCard(pin, { now: treatyNow, pinned: true }) : "";
   }
   const key = JSON.stringify(treatyBits());
-  if (!t) { $("tr-finding").innerHTML = ""; lastQuoteKey = ""; return; }
-  if (key === lastQuoteKey || !treatyPy) return;
+  if (!t) { $("tr-finding").innerHTML = ""; lastQuoteKey = ""; lastFinding = null; return; }
+  if (key === lastQuoteKey) { showQuotes(); return; }  // only the reinsurer changed: highlight, no new call
   lastQuoteKey = key;
+  $("tr-finding").classList.add("busy");
   clearTimeout(quoteTimer);
   quoteTimer = setTimeout(async () => {
     const my = ++quoteSeq;
     try {
       const f = JSON.parse(await treatyPy.game("reinsurance_quotes", JSON.stringify(treatyBits())));
-      if (my === quoteSeq && f && $("tr-finding")) { lastFinding = f; $("tr-finding").innerHTML = findingCard(f, { now: treatyNow }); }
+      if (my === quoteSeq && f && $("tr-finding")) { lastFinding = f; showQuotes(); $("tr-finding").classList.remove("busy"); }
     } catch (e) { if ($("tr-finding")) $("tr-finding").innerHTML = `<p class="note">Quotes are not available: ${e.message ?? e}</p>`; }
-  }, 250);
+  }, 120);
 }
-const openPricingBasis = () => { const g = $("grp-basis"); if (g) { g.open = true; g.scrollIntoView({ block: "center" }); } };
 /** The "Use it" button on a quote: fill the treaty form with that quote's treaty (the player still presses Run quarter). */
 export function wireTreatyFindings(form, onChange) {
   if (form.dataset.fw) return;
   form.dataset.fw = "1";
+  form.addEventListener("click", (e) => { const b = e.target.closest("[data-pick-re]"); if (b) { $("t-reinsurer").value = b.dataset.pickRe; onChange(); } });
   wireFindings(form, (key) => (lastFinding?.key === key ? lastFinding : allFindings.find((f) => f.key === key)), (pre, slot) => {
+    if (slot === "lapses") { if (pre?.lapse_w) { pre.lapse_w.forEach((x, i) => { $(`p-lw${i}`).value = x; }); $("p-lapses").checked = true; } onChange(); return; }
     if (slot === "pricing") { if (pre) { $("b-m").value = pre.multiplier; openPricingBasis(); } onChange(); return; }
     if (slot !== "reinsurance") return;
     if (pre) {
-      $("t-kind").value = pre.kind; $("t-share").value = pre.share ?? 0; $("t-ret").value = pre.retention ?? 0; $("t-lim").value = pre.limit ?? 0; $("t-reinsurer").value = pre.reinsurer;
+      $("t-kind").value = pre.kind; $("t-share").value = pre.share ?? 0; if ($("t-share-r")) $("t-share-r").value = pre.share ?? 0; $("t-ret").value = pre.retention ?? 0; $("t-lim").value = pre.limit ?? 0; $("t-reinsurer").value = pre.reinsurer;
       lastQuoteKey = "";
     }
     onChange();
@@ -88,7 +121,7 @@ export const reinsurancePanel = (v) => `<div class="info" style="margin-bottom:.
   </div>
   <div id="tr-what" class="note" style="margin:.5rem 0"></div>
   <div class="grid" id="tr-fields" hidden>
-    ${useField("share", fieldLabel("Share ceded", "Quota shares: the fraction of premium and claims you hand over (0.3 is 30%).", `<span class="inp"><input id="t-share" type="number" step="0.05" value="0.3"><em>fraction</em></span>`))}
+    ${useField("share", fieldLabel("Share ceded", "Quota shares: the fraction of premium and claims you hand over (0.3 is 30%).", `<span class="inp"><input id="t-share-r" type="range" min="0.05" max="1" step="0.05" value="0.3"><input id="t-share" type="number" step="0.05" value="0.3"><em>fraction</em></span>`))}
     ${useField("ret", fieldLabel("Retention", "What you keep: surplus, the cover per policy you hold yourself; excess of loss, the size of claim (or yearly total) before the reinsurer pays.", `<span class="inp"><input id="t-ret" type="number" step="100000" value="0"><em>R</em></span>`))}
     ${useField("lim", fieldLabel("Limit", "The most the reinsurer pays per claim (or per year for aggregate treaties).", `<span class="inp"><input id="t-lim" type="number" step="1000000" value="0"><em>R</em></span>`))}
   </div>
@@ -119,21 +152,25 @@ export function projectsPanel(v) {
   const cap = (t) => sf.team_capacity[t];
   const rows = v.choices.research.map((r) => {
     const x = RESEARCH[r] ?? { name: r.replaceAll("_", " "), what: "", use: "", effort: "", status: "built" };
-    const own = bought[r] != null;
-    const html = `<b>${x.name}</b><p>${x.what}</p><p><b>Useful for:</b> ${x.use}</p><p><b>Effort:</b> ${x.effort} Costs <b>${R(a.fees[r])}</b>.</p>`;
-    return `<label class="res-card${own ? " owned" : ""}" tabindex="0" data-tip="${tip(html)}"><input class="research" value="${r}" type="checkbox" ${r === "mortality_data_reinsurer" && !v.has_treaty ? "disabled title=\"Needs a treaty first\"" : ""}>
+    const own = bought[r] != null, waiting = (v.reports_waiting ?? []).includes(r);
+    const feeNote = a.fees[r] === 0 ? "free" : `${R(a.fees[r])}` + (a.fees[r] > a.base_fees[r] ? ` (${R(a.base_fees[r])} plus ${P(a.fee_scale, 1)} of your yearly premium)` : "");
+    const gate = `needs 1 analyst-quarter (pricing or valuation team)`;
+    const html = `<b>${x.name}</b><p>${x.what}</p><p><b>Useful for:</b> ${x.use}</p><p><b>Costs:</b> ${feeNote}. <b>Needs:</b> an analyst to digest it, one team-quarter, taken from the same people who reprice and value. ${waiting ? "<b>Already waiting for an analyst.</b>" : ""}</p>`;
+    return `<label class="res-card${own ? " owned" : ""}" tabindex="0" data-tip="${tip(html)}"><input class="research" value="${r}" type="checkbox" ${waiting ? "disabled" : ""} ${r === "mortality_data_reinsurer" && !v.has_treaty ? "disabled title=\"Needs a treaty first\"" : ""}>
       <span><b>${x.name}</b> ${x.status === "planned" ? `<span class="note">(findings coming later)</span>` : ""}<span class="note">${x.what}</span>
-      <span class="res-meta"><b>${R(a.fees[r])}</b> · ${x.effort.split(";")[0]}${own ? " · <b class=\"up\">bought before</b>" : ""}</span></span></label>`;
+      <span class="res-meta"><b>${a.fees[r] === 0 ? "free" : R(a.fees[r])}</b> · ${gate}${waiting ? " · <b>waiting for an analyst</b>" : ""}${own && !waiting ? " · <b class=\"up\">bought before</b>" : ""}</span></span></label>`;
   }).join("");
   return `<div class="info" style="margin-bottom:.8rem"><b>This is how your company makes progress.</b> <b>Research</b> buys knowledge with money: findings that help you set prices, costs and interest. <b>Projects</b> change things with your actuaries' time: reprice, upgrade your models, change reserving, launch products. More and better actuaries (Staffing) mean more projects each quarter, so hiring and research feed each other.</div>
     <h4>Research reports <span class="note">tick to buy this quarter; hover for what each does and what it costs</span></h4>
     <div class="res-grid">${rows}</div>
     <h4 style="margin-top:1rem">Projects <span class="note">use actuary time, not money</span></h4>
-    <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Own mortality investigation</b><p>Compares your actual deaths with what your pricing table expects, cut by age, sex, channel, underwriting level and policy year, with a range for each. Your data's weight (credibility) grows with expected deaths, so early on the answer leans on pooled external data.</p><p>A valuation actuary-quarter. Buy external data first for a better answer.</p>")}"><input id="pr-mort" type="checkbox"><span><b>Queue an own mortality investigation</b><span class="note">${(v.finding_steps ?? {}).own_mortality_study != null ? "Run before; run it again to update." : "Shows if your prices are right for the deaths you are seeing."} Needs a valuation actuary (not in Q4).</span></span></label>
+    <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Own mortality investigation</b><p>Compares your actual deaths with what your pricing table expects, cut by age, sex, channel, underwriting level and policy year, with a range for each. Your data's weight (credibility) grows with expected deaths, so early on the answer leans on pooled external data.</p><p>A valuation actuary-quarter. Buy external data first for a better answer.</p>")}"><input id="pr-mort" type="checkbox" ${v.gates?.own_mortality_study?.ok ? "" : "disabled"}><span><b>Queue an own mortality investigation</b><span class="note">${(v.finding_steps ?? {}).own_mortality_study != null ? "Run before; run it again to update." : "Shows if your prices are right for the deaths you are seeing."} Needs a valuation actuary (not in Q4). <b>${v.gates?.own_mortality_study?.ok ? "Data gate met." : "Not yet: " + (v.gates?.own_mortality_study?.why ?? "")}</b></span></span></label>
+    <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Own lapse investigation</b><p>Counts the lapses on your own book in the last year, tests whether you lose more policies where your price is above the cheapest on the market, and blends the answer with the industry lapse rates.</p><p>A pricing actuary-quarter. Needs enough lapses to say anything.</p>")}"><input id="pr-lapse" type="checkbox" ${v.gates?.own_lapse_study?.ok ? "" : "disabled"}><span><b>Queue an own lapse investigation</b><span class="note">${(v.finding_steps ?? {}).own_lapse_study != null ? "Run before; run it again to update." : "Shows how price-sensitive your policyholders are."} <b>${v.gates?.own_lapse_study?.ok ? "Data gate met." : "Not yet: " + (v.gates?.own_lapse_study?.why ?? "")}</b></span></span></label>
+    <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Retention programme</b><p>Service calls and win-back offers to policyholders who are about to leave. It cuts lapse chances by " + Math.round(v.retention_programme.cut * 100) + "%, mostly the price-driven ones.</p><p>Costs " + money(v.retention_programme.cost) + " a year while it runs; untick to stop.</p>")}"><input id="pr-ret" type="checkbox" ${v.retention_programme.on ? "checked" : ""}><span><b>Run a retention programme</b><span class="note">Costs ${money(v.retention_programme.cost)} a year. Cuts lapses by about ${Math.round(v.retention_programme.cut * 100)}%.</span></span></label>
     <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Model upgrade</b><p>Level 0 to 1 gives the full profit test grid with NPV, IRR and margin, one pricing project. Level 1 to 2 adds stress tests and capital, two more. Needs a pricing actuary.</p>")}"><input id="pr-model" type="checkbox"><span><b>Queue a model upgrade project</b><span class="note">Lifts your profit-test model one level. Needs a pricing actuary; waits in the queue until one is free.</span></span></label>
     <table class="cmp proj"><thead><tr><th>Project</th><th>What it does</th><th>Whose time</th></tr></thead><tbody>${PROJECTS.map(([n, w, t]) => `<tr><td><b>${n}</b></td><td>${w}</td><td>${t}</td></tr>`).join("")}</tbody></table>
     <div class="mkt-grid"><div class="card inner"><div class="note">Capacity this quarter (projects)</div><div class="mini"><span>Valuation team</span><b>${cap("valuation").toFixed(1)}</b></div><div class="mini"><span>Pricing team</span><b>${cap("pricing").toFixed(1)}</b></div><div class="mini"><span>Product team</span><b>${cap("product").toFixed(1)}</b></div><div class="note">Hire actuaries and graduates in Staffing to raise it.</div></div>
-      <div class="card inner"><div class="note">Waiting in the queue</div><div class="big">${queue.length}</div><div class="note">${queue.length ? queue.map((x) => x.replaceAll("_", " ")).join(", ") : "Nothing is waiting."}</div></div></div>
+      <div class="card inner"><div class="note">Waiting in the queue</div><div class="big">${queue.length}</div><div class="note">${queue.length ? (v.queue_names ?? queue).map((x) => x.replaceAll("_", " ")).join(", ") : "Nothing is waiting."}</div></div></div>
     ${(v.findings ?? []).length ? `<h4 style="margin-top:1rem">Your findings <span class="note">what the reports and studies found, and what it means for you</span></h4>${v.findings.map((f) => findingCard(f, { now: v.step })).join("")}` : ""}
     ${locked([{ name: "In-house research analyst", what: "A hired analyst who produces reports instead of buying them.", how: "planned as a hire on Staffing" }])}`;
 }

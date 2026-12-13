@@ -25,7 +25,7 @@ from deathstrain.game_state import (
 from deathstrain.operations import UW_UNITS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
-from deathstrain import findings, reinsurers
+from deathstrain import findings, lapse_studies, reinsurers, studies
 from deathstrain.reinsurers import retention_limit
 from deathstrain.sim import quote_book, starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
@@ -148,7 +148,7 @@ def decisions_from(d: dict) -> Decisions:
     kw = {}
     simple = ("marketing_budget", "marketing_age", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "raise_rate", "study", "uw_menu", "rating", "reviewable", "review",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
-              "standby_limit", "sign_broker", "note", "dividend", "issue_shares")
+              "standby_limit", "retention_programme", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
         if k in d:
             kw[k] = d.pop(k)
@@ -175,6 +175,7 @@ def decisions_from(d: dict) -> Decisions:
             age_scale = pd.pop("price_age_scale", None)  # one factor per age band (game_state.AGE_BANDS)
             crit = ProfitCriterion(**pd.pop("criterion")) if "criterion" in pd else None
             lapses = pd.pop("lapses_in_pricing", None)
+            lapse_w = pd.pop("lapse_w", None)
             if pd:
                 raise ValueError(f"unsupported product fields: {sorted(pd)}")
             pl = None
@@ -189,7 +190,8 @@ def decisions_from(d: dict) -> Decisions:
                     pl = pl.copy()
                     for (lo, hi), f in zip(AGE_BANDS, age_scale):
                         pl[:, (PRICE_AGES >= lo) & (PRICE_AGES < hi), :] *= float(f)
-            out[code] = ProductDecision(price_list=pl, assumptions=a, criterion=crit, lapses_in_pricing=lapses)
+            out[code] = ProductDecision(price_list=pl, assumptions=a, criterion=crit, lapses_in_pricing=lapses,
+                                  lapse_w=tuple(float(x) for x in lapse_w) if lapse_w is not None else None)
         kw["products"] = out
     if d:
         raise ValueError(f"unsupported decision fields: {sorted(d)}")
@@ -238,12 +240,13 @@ def setup_view() -> str:
     pool = {"adults": [int((open_ & (people.income_band == b)).sum()) for b in range(1, 6)],
             "adults_old": [int((old & (people.income_band == b)).sum()) for b in range(1, 6)],
             "age_band_adults": [int((open_ & (age >= lo) & (age < hi)).sum()) for lo, hi in AGE_BANDS]}
+    ann_prem = float(pol.premium[pol.in_force & (pol.insurer == ins.id)].astype(float).sum())
     pl = {}
     for code, line in ins.products.items():
         p = line.price_list
         pl[code] = {
             "status": line.status, "launch_countdown": line.launch_countdown, "model_level": line.model_level,
-            "assumptions": line.assumptions, "criterion": line.criterion, "lapses_in_pricing": line.lapses_in_pricing,
+            "assumptions": line.assumptions, "criterion": line.criterion, "lapses_in_pricing": line.lapses_in_pricing, "lapse_w": list(line.lapse_w),
             "reviewable": line.reviewable, "last_review_step": line.last_review_step,
             "review_ok_now": st.step - line.last_review_step >= st.config.steps_per_year,
             "band_rates": [float(p[0, (lo + hi - 1) // 2 - 18, 2]) for lo, hi in AGE_BANDS],  # male 20-year rate at each band's middle age
@@ -264,6 +267,10 @@ def setup_view() -> str:
         "loans": {"mortgage": ops.mortgage, "sub_loan": ops.sub_loan, "standby_limit": ops.standby_limit},
         "broker_agreement_step": ops.broker_agreement_step,
         "research_bought": ops.research_bought, "project_queue": ops.project_queue,
+        "queue_names": [p_.get("report") or k_ for k_, p_ in zip(ops.project_queue, ops.queue_payloads)],
+        "reports_waiting": [p_["report"] for p_ in ops.queue_payloads if p_.get("report")],
+        "gates": {"own_mortality_study": studies.mortality_gate(ins), "own_lapse_study": lapse_studies.lapse_gate(st, ins)},
+        "retention_programme": {"on": ins.operations.retention, "cost": oa.retention_cost, "cut": oa.retention_cut},
         "treaties": ins.treaties,
         "findings": [v["card"] for v in ins.research_findings.values() if isinstance(v, dict) and "card" in v],
         "finding_steps": {v["card"]["key"]: v["card"]["as_at"] for v in ins.research_findings.values() if isinstance(v, dict) and "card" in v},
@@ -282,9 +289,8 @@ def setup_view() -> str:
                   "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years},
         # facts the Decisions tabs explain (marketing reach, channels, underwriting, staff capacity), straight from the assumptions
         "adv_info": {
-            "fees": {"industry_stats": oa.fee_industry_stats, "mortality_study": oa.fee_mortality_study, "lapse_study": oa.fee_lapse_study,
-                     "expense_survey": oa.fee_expense_survey, "rate_outlook": oa.fee_rate_outlook,
-                     "mortality_data_reinsurer": oa.fee_mortality_reinsurer, "mortality_data_rival": oa.fee_mortality_rival, "lapse_survey": w.lapse.survey_fee},
+            "fees": {r: oa.research_fee(r, w.lapse.survey_fee, ann_prem) for r in RESEARCH_REPORTS},
+            "base_fees": {r: oa.research_fee(r, w.lapse.survey_fee) for r in RESEARCH_REPORTS}, "fee_scale": oa.fee_scale, "annual_premium": ann_prem,
             "offices": [{"size": o[0], "leaders": o[1], "juniors_per_leader": o[2], "juniors": o[1] * o[2], "desks": oa.office(o[0])[0], "move": o[3],
                         "rent_desk_month": o[4], "price": dict(oa.purchase_prices).get(o[0])} for o in oa.offices],
             "team_now": {t: {"leaders": ops.staff[f"actuary_{t}" if t in TEAMS else t] + ops.hires_arriving[f"actuary_{t}" if t in TEAMS else t],

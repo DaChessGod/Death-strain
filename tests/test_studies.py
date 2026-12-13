@@ -76,6 +76,11 @@ def run_to(steps, raw_at=None):
     return game_api.G["market"].state
 
 
+def enough_deaths(n=200.0):
+    """The game here is small: give the book the expected deaths the gate asks for."""
+    game_api.G["market"].state.insurers["You"].exp_cum.expected_n = np.array([n / 2, n / 2])
+
+
 def findings():
     return {f["key"]: f for f in json.loads(game_api.setup_view())["findings"]}
 
@@ -110,9 +115,10 @@ def test_rival_block_costs_money_and_pools_one_rivals_book():
 
 
 def test_own_study_is_a_valuation_project_and_blends_with_pooled_data():
-    st = run_to(12, {10: {"buy_research": ["mortality_data_rival"]}})
+    st = run_to(12, {9: {"buy_research": ["mortality_data_rival"]}})
+    enough_deaths()
     game_api.step(json.dumps({"projects": ["own_mortality_study"]}))
-    for _ in range(3):
+    for _ in range(4):
         if "own_mortality_study" in findings():
             break
         game_api.step("{}")
@@ -128,8 +134,9 @@ def test_own_study_is_a_valuation_project_and_blends_with_pooled_data():
 
 def test_without_external_data_the_complement_is_the_pricing_basis():
     run_to(9)
+    enough_deaths()
     game_api.step(json.dumps({"projects": ["own_mortality_study"]}))
-    for _ in range(3):
+    for _ in range(4):
         if "own_mortality_study" in findings():
             break
         game_api.step("{}")

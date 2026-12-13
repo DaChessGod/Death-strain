@@ -124,6 +124,20 @@ def window_data(pol, mask: np.ndarray, k: int, spy: int, la, best: np.ndarray, d
     return {c: (np.concatenate(v) if v else np.zeros(0)) for c, v in cols.items()}
 
 
+def lapse_gate(state, ins) -> dict:
+    """Can an own lapse investigation run now? It needs a minimum of lapses in the last year, and a repeat needs more data than the last one used."""
+    from deathstrain.studies import SA
+    pol, k, spy = state.policies, state.step, state.config.steps_per_year
+    have = float(((pol.insurer == ins.id) & (pol.exit_reason == EXIT_REASONS["lapse"]) & (pol.exit_q > k - spy)).sum())
+    prev = ins.research_findings.get("own_lapse_study")
+    last = prev["summary"].get("lapses") if isinstance(prev, dict) and "summary" in prev else None
+    need = SA.min_lapses if last is None else max(SA.min_lapses, last * (1.0 + SA.refit_growth))
+    ok = have >= need
+    why = "" if ok else (f"needs {need:.0f} lapses in the last year, you have {have:.0f}" if last is None else
+                         f"a refit needs {need:.0f} lapses in the last year (your last study used {last:.0f}), you have {have:.0f}")
+    return {"ok": ok, "have": have, "need": need, "why": why}
+
+
 def lapse_supported(state, ins, w: tuple, code: str = "level_term") -> dict:
     """Profit-test NPV at a standard life with no lapses and with the given lapse rates, at your own price."""
     line = ins.products[code]

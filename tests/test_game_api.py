@@ -107,9 +107,10 @@ def test_heatmap_comes_from_the_industry_statistics_edition_which_ages_until_bou
     old = json.loads(game_api.market_view())
     assert old["stats"]["age_years"] == 0.75 and old["segments"] == first["segments"]  # the map did not move
     assert sum(r["in_force"] for r in old["rivals"].values()) > sum(r["in_force"] for r in first["rivals"].values())  # rivals are live
-    game_api.step(json.dumps({"buy_research": ["industry_stats"]}))
+    game_api.step(json.dumps({"buy_research": ["industry_stats"]}))  # bought in Q4: the valuation team is busy, so it waits a quarter
+    game_api.step("{}")
     fresh = json.loads(game_api.market_view())
-    assert fresh["stats"]["age_years"] == 0 and fresh["segments"] != first["segments"]  # a new edition is a new picture
+    assert fresh["stats"]["age_years"] <= 0.25 and fresh["segments"] != first["segments"]  # a new edition is a new picture
 
 
 def test_rate_view_and_the_rate_outlook_report():

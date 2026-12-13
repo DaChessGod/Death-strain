@@ -155,6 +155,7 @@ class OpsAssumptions:
     retention_cost: float = assumption(400_000.0, "A-OPS-RETCOST", "Retention programme: running cost, rand a year (a persistency team, win-back calls, service)")
     retention_cut: float = assumption(0.15, "A-OPS-RETCUT", "Retention programme: cut in lapse rates in policy years 1 and 2")
     retention_eta: float = assumption(0.5, "A-OPS-RETETA", "Retention programme: share of the healthy-lives-leave-first effect it removes (it keeps the healthy, who are the ones who would otherwise go)")
+    fee_scale: float = assumption(0.004, "A-OPS-FEESCALE", "Research fees scale with your book: consultants price by scope, so a fee is its base fee plus this share of your annual premium in force")
     fee_lapse_study: float = assumption(150_000.0, "A-OPS-FEELAPSE", "Industry lapse study (rand)")
     fee_expense_survey: float = assumption(100_000.0, "A-OPS-FEEEXP", "Industry expense survey (rand)")
     fee_rate_outlook: float = assumption(150_000.0, "A-OPS-FEERATE", "Interest-rate outlook report (rand): the rate model's own forecast fan")
@@ -205,7 +206,13 @@ class OpsAssumptions:
         base = dict(self.quit_base)[key]
         return float(min(0.6, max(0.01, base * np.exp(-self.pay_sensitivity * (pay - 1.0)))))
 
-    def research_fee(self, report: str, lapse_survey_fee: float) -> float:
+    def research_fee(self, report: str, lapse_survey_fee: float, annual_premium: float = 0.0) -> float:
+        """Base fee plus fee_scale x annual premium in force (free: the reinsurer's data, which comes with a treaty)."""
+        if report == "mortality_data_reinsurer":
+            return self.fee_mortality_reinsurer
+        return self._base_fee(report, lapse_survey_fee) + self.fee_scale * max(annual_premium, 0.0)
+
+    def _base_fee(self, report: str, lapse_survey_fee: float) -> float:
         return {"industry_stats": self.fee_industry_stats, "mortality_study": self.fee_mortality_study,
                 "mortality_data_reinsurer": self.fee_mortality_reinsurer, "mortality_data_rival": self.fee_mortality_rival,
                 "lapse_study": self.fee_lapse_study, "expense_survey": self.fee_expense_survey,

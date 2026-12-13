@@ -131,7 +131,8 @@ def setup_from_insurer(world, insurer, product_code: str, i_earn: float | None =
     return ProfitSetup(
         pricing_bases=world.bases[insurer.pricing_basis.table], reserving_bases=world.bases[insurer.reserving_basis.table],
         pricing=insurer.pricing_basis, reserving=insurer.reserving_basis, pa=line.assumptions,
-        criterion=line.criterion, i_earn=world.sim.asset_yield if i_earn is None else i_earn)
+        criterion=line.criterion, i_earn=world.sim.asset_yield if i_earn is None else i_earn,
+        lapse=tuple(line.lapse_w) if line.lapses_in_pricing else None)
 
 
 # ---------------------------------------------------------------------------
