@@ -19,7 +19,8 @@ bisection.
 
 Tax (growth.md §4.8, Devon 13 Dec: in now): risk products pay 27% of each year's profit PR_t (premiums + investment income
 - claims - commission - expenses - increase in reserves is exactly PR_t), with a loss carried forward as an assessed loss
-and set off in full against later profit (capital.tax_due; the R1m / 80% cap of growth.md is not applied to one model point).
+and set off against later profit with the capital.tax_due cap. The R1m floor belongs to a whole company, so for one model
+point it is 0 and the cap is 80% of the year's profit.
 Individual-fund products (endowments) pay 30% of the investment income instead (trustee principle). The tax is taken
 from the profit signature in expected (in-force weighted) terms. `after_tax` says which signature the measures use.
 """
@@ -239,7 +240,7 @@ def project(mp: ModelPoint, a: ProfitAssumptions, premium: float | None = None) 
     else:
         loss = 0.0
         for k in range(n):
-            tax[k], loss = tax_due(float(pre[k]), loss)
+            tax[k], loss = tax_due(float(pre[k]), loss, floor=0.0)
     return ProfitGrid(
         year=t, in_force=surv_prob, reserve_start=V0 + Z[:-1], premium=prem, commission=comm, expenses=exp_,
         interest=interest, investment_spread=spread, death_claims=death, survival=surv, surrenders=surr,

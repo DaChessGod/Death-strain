@@ -18,11 +18,16 @@ def scr_proxy(q_step: np.ndarray, dsar: np.ndarray) -> float:
     return float(SCR_Z * np.sqrt((q_step * (1.0 - q_step) * np.square(dsar)).sum()))
 
 
-def tax_due(taxable_profit: float, assessed_loss: float) -> tuple[float, float]:
-    """(tax, new assessed loss): a loss is carried forward and set off against later profit."""
+SETOFF_FLOOR = 1_000_000.0  # A-TAX-CAP: assessed loss set-off is capped at max(R1m, 80% of taxable income)
+SETOFF_SHARE = 0.80
+
+
+def tax_due(taxable_profit: float, assessed_loss: float, floor: float = SETOFF_FLOOR) -> tuple[float, float]:
+    """(tax, new assessed loss). A loss is carried forward; set-off in a profitable year is capped at the
+    greater of `floor` (R1m) and 80% of that year's taxable profit (growth.md §4.8, the rule for companies since 2023)."""
     if taxable_profit <= 0:
         return 0.0, assessed_loss - taxable_profit
-    used = min(assessed_loss, taxable_profit)
+    used = min(assessed_loss, taxable_profit, max(floor, SETOFF_SHARE * taxable_profit))
     return TAX_RATE * (taxable_profit - used), assessed_loss - used
 
 
