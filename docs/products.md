@@ -79,7 +79,7 @@ A **model point** is (product, sex, entry age $x$, term $n$, sum insured $S$, pr
 | Premium | $G\,\pi_{t-1}$ |
 | Commission | $c_0 G$ in year 1, $c_r G\,\pi_{t-1}$ after |
 | Expenses | $I$ in year 1, $e$ after (no inflation in the demo) |
-| Interest | $i \times ({}_{t-1}V + \text{premium} - \text{commission} - \text{expenses})$ |
+| Interest | $i_A \times ({}_{t-1}V + \text{premium} - \text{commission} - \text{expenses})$, at the earned rate $i_A$ (§5.2); a toggle shows it at $i$ instead, i.e. without the investment spread |
 | Death claims | $q_{x+t-1}\,(S\, b_t + f)$ |
 | Survival / maturity | $p_{x+t-1}\, S\, s_t$ |
 | Surrenders | $p_{x+t-1}\, w_t\, \text{SV}_t$ (0 if no surrender value) |
@@ -114,7 +114,7 @@ The price list (rate per R1,000 by sex × entry age × term) is always **what th
 3. **Profit-test premium**: $G^*$ for the player's profit criterion (§4.2). Needs a Level 1 model (§5).
 4. **Market premium** (week 4).
 
-**The link between them (a test):** with the profit-test basis equal to the pricing basis, $r = i$, no lapses and $\lambda = 0$, the NPV at the equivalence premium is exactly 0, whatever the reserves (reserves only move profit between years; at $r = i$ that has no value). Any gap is a bug.
+**The link between them (a test):** with the profit-test basis equal to the pricing basis, earned rate $i_A = r = i$, no lapses and $\lambda = 0$, the NPV at the equivalence premium is exactly 0, whatever the reserves (reserves only move profit between years; at $r = i$ that has no value). Any gap is a bug.
 
 ## 5. Model levels: earning the profit test (Devon, 13 Dec)
 
@@ -137,6 +137,17 @@ Each product has a **model level**. Assumptions are always editable at every lev
 
 - **Marketing split:** the marketing budget $M$ (`growth.md`) is divided across products by the player; each product's reach uses its own share.
 - **Consumer research:** a one-off purchase per product (research shop, `growth.md`) that shows **estimated** demand and price sensitivity by segment (age band × income band), with noise, from observable behaviour only. It feeds straight into pricing: how many sales the price list is likely to buy. **[assumption: cost and noise level]**
+
+### 5.2 Why advanced products pay more (Devon, 13 Dec)
+
+Endowments and whole life bring in bigger premiums but tie up much more capital (reserves + SCR), cost more up front, carry surrender risk and pay 30% trustee tax on investment return (`growth.md` §7). Left alone, their return on capital could be *lower* than level term's. Two realistic levers make the extra effort pay:
+
+1. **Less competition.** Only a few rivals launch intermediate or advanced products (bot product mixes are per bot, `game-loop.md` §10; default: at most 3 of the 10 bots sell an endowment, none sells whole life at the start) **[assumption]**. Fewer competing rate cards let the player charge a higher margin; the niche finder shows it.
+2. **Investment spread.** Assets earn a yield $i_A$ above the prudent reserving and pricing rate $i$ (default $i$ = 4%, `spec.md` §4.2). Demo: $i_A$ fixed at 8.5% on all assets **[assumption: about a long SA government bond yield; to verify]**; v1.1 lets it move with rates and the asset mix. The spread $(i_A - i)\,{}_tV$ is earned every year on each policy's reserve, so reserve-heavy products earn most. In the profit test this is just "interest at $i_A$" in the Interest column, with reserves still on $i$; the grid shows the investment profit separately.
+
+The player can still price on a higher $i$ to undercut: that's a real choice, giving away the spread for volume. The reserving rate is capped at $i_A - 1.5\%$ **[assumption]** so the reserves keep a margin.
+
+**Balance check (play-testing):** at default settings, an endowment priced at the market premium should earn a higher NPV per policy *and* a return on capital at least as high as level term's; tune $i_A$ and the bots' product mix until it does.
 
 ## 6. The .xlsx download (live formulas)
 
@@ -170,4 +181,5 @@ Formulas use only functions that work the same in Excel, LibreOffice and Google 
 4. **Separate reserving basis**; zeroisation at Level 2 (§3, §5).
 5. Decreasing term = loan balance at the start of the year of death, loan rate = game prime (§2).
 6. Building a model costs Pricing projects; marketing split and consumer research per product (§5.1).
+8. **Advanced products should make more money:** less competition plus an investment spread (§5.2).
 7. The .xlsx layout and LibreOffice check (§6).

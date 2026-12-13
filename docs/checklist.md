@@ -182,7 +182,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Surrender values for endowment (and later whole life): $\max(0, (1-\pi)\,{}_tV)$, penalty $\pi$ an assumption; in cash flows and EPVs; test: $\pi = 1$ gives no surrender payments
 
 **`capital.py`**
-- [ ] D · Cash flows per step: premiums, commission, per-policy expenses, **fixed overhead**, interest $(1+i)^{dt}$, claims (in week 4 the expenses become the operations ledger, `growth.md` §6.1)
+- [ ] D · Cash flows per step: premiums, commission, per-policy expenses, **fixed overhead**, interest at the earned rate $(1+i_A)^{dt}$ (`products.md` §5.2), claims (in week 4 the expenses become the operations ledger, `growth.md` §6.1)
 - [ ] D · SCR proxy, free assets, status (active / supervision / ruined)
 - [ ] D · Starting capital default (calibrate later in play-testing)
 - [ ] D · Tests: asset roll-forward by hand for a 3-policy toy book
@@ -192,9 +192,11 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · NPV at the player's RDR, profit margin, IRR (bisection, "none" if no sign change), discounted payback year
 - [ ] D · Profit criterion chosen by the player (target margin / NPV / IRR / payback); solve for $G^*$: closed form for margin and NPV, bisection for IRR and payback
 - [ ] D · Level 0 summary: breakdown bar, claims ÷ premiums, undiscounted expected profit per policy
-- [ ] D · Tests: at the equivalence premium with all bases equal, RDR = $i$, no lapses and $\lambda = 0$, NPV = 0; $G^*$ hits its target; R cross-check of one profit signature
+- [ ] D · Tests: at the equivalence premium with all bases equal, $i_A$ = RDR = $i$, no lapses and $\lambda = 0$, NPV = 0; $G^*$ hits its target; R cross-check of one profit signature
 - [ ] D · `export_xlsx.py` (openpyxl): Read me, Assumptions, Reserves, Profit test, Check sheets, all live formulas, observable data only (`products.md` §6)
 - [ ] D · Test: recalculate the .xlsx with LibreOffice headless in CI; every formula cell equals the engine to 1e-9
+- [ ] D · Interest column at the earned rate $i_A$ (8.5% fixed in the demo, assumption) with reserves on $i$; show investment profit separately (`products.md` §5.2)
+- [ ] D · Play-test balance check: at default settings an endowment at the market premium beats level term on NPV per policy and return on capital; tune $i_A$ and the bots' product mix
 - [ ] D · Level 2: stress tests (mortality, lapses, expenses, interest), margin strip by entry age and sex, capital strain and return on capital
 - [ ] D · Level 2 (demo stretch): zeroisation of negative future profits; test: no change when all $\text{PR}_t \ge 0$, NPV falls when $r > i$
 
