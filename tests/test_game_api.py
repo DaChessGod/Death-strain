@@ -141,3 +141,13 @@ def test_table_stats_lists_every_table_with_rates_per_1000():
     assert set(t["tables"]) == set(json.loads(game_api.setup_view())["bases"])
     heavy, light = t["tables"]["SA85-90 heavy"]["male"]["45"][0], t["tables"]["SA85-90 light"]["male"]["45"][0]
     assert heavy > light > 0
+
+
+def test_interest_sensitivity_lower_i_gives_higher_premium_and_reserve():
+    game_api.new_game(json.dumps(CFG))
+    v = json.loads(game_api.setup_view())
+    a, pb, rb = v["products"]["level_term"]["assumptions"], v["pricing_basis"], v["reserving_basis"]
+    s = json.loads(game_api.interest_sensitivity(json.dumps(a), json.dumps(pb), json.dumps(rb)))
+    assert s["steps"] == [-0.01, 0.0, 0.01]
+    assert s["premium"][0] > s["premium"][1] > s["premium"][2] > 0
+    assert s["reserve"][0] > s["reserve"][1] > s["reserve"][2]

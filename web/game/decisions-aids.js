@@ -103,7 +103,7 @@ function interestAid(c) {
     series: [{ name: "Asset yield so far", color: COLORS.you, values: [...h, ...(fc ? Array(fc.mean.length).fill(null) : [])] },
       ...(fc ? [["Expected (model)", COLORS.teal, fc.mean], ["10th percentile", COLORS.industry, fc.p10], ["90th percentile", COLORS.industry, fc.p90]].map(([name, color, vals]) => ({ name, color, dashed: true, values: [...Array(h.length - 1).fill(null), h[h.length - 1], ...vals] })) : [])] });
   const mine = +($("b-i")?.value ?? 0.04);
-  return `<div class="mkt-grid" style="margin:.2rem 0"><div><div class="note">Your assets earn now</div><div class="big">${P(rv.asset_yield, 2)}</div></div><div><div class="note">Prime (loans)</div><div class="big">${P(rv.prime, 2)}</div></div>${rv.inflation == null ? "" : `<div><div class="note">Inflation now</div><div class="big">${P(rv.inflation, 1)}</div></div><div><div class="note">Prices since the start</div><div class="big">+${P(rv.price_index - 1, 0)}</div></div>`}</div>
+  return `${earnedBlock(c, mine, "pricing")}${sensBlock(c)}<div class="mkt-grid" style="margin:.2rem 0"><div><div class="note">Your assets earn now</div><div class="big">${P(rv.asset_yield, 2)}</div></div><div><div class="note">Prime (loans)</div><div class="big">${P(rv.prime, 2)}</div></div>${rv.inflation == null ? "" : `<div><div class="note">Inflation now</div><div class="big">${P(rv.inflation, 1)}</div></div><div><div class="note">Prices since the start</div><div class="big">+${P(rv.price_index - 1, 0)}</div></div>`}</div>
     <p>You are pricing with <b>i = ${P(mine, 2)}</b>: ${mine < rv.asset_yield ? `${P(rv.asset_yield - mine, 2)} below what your assets earn now, so the gap is a cushion if rates fall` : `at or above what your assets earn now, so a fall in rates would make the policy loss-making`}.</p>
     ${chart}
     <p class="note">Since the game began: low ${P(lo, 1)}, high ${P(hi, 1)}, average ${P(avg, 1)} (${h.length} quarters).</p>
@@ -124,15 +124,51 @@ function profitAid(c) {
     <p class="note">${goto("profit", "Profit test page: cash flows, stress tests and capital")}</p>`;
 }
 
-const BUILD = { ratecard: rateCardAid, costs: costsAid, basis: basisAid, mult: multAid, interest: interestAid, profit: profitAid };
+/** What 1 point of interest does to a model policy: premium on the pricing basis, year-10 net reserve on the reserving basis. */
+const sensBlock = (c) => {
+  const s = c.sens; if (!s) return `<p class="note">Working out what a point of interest does to a model policy…</p>`;
+  const pct = (x, base) => (x / base - 1) * 100, sg = (x) => `${x >= 0 ? "+" : ""}${x.toFixed(1)}%`;
+  return `<table class="cmp"><thead><tr><th>Model policy: male 40, 20 years, R500,000</th><th>i − 1 point</th><th>Your i</th><th>i + 1 point</th></tr></thead><tbody>
+    <tr><td>Premium a year (pricing basis)</td><td>${R(s.premium[0])} (${sg(pct(s.premium[0], s.premium[1]))})</td><td>${R(s.premium[1])}</td><td>${R(s.premium[2])} (${sg(pct(s.premium[2], s.premium[1]))})</td></tr>
+    <tr><td>Reserve after 10 years (reserving basis)</td><td>${R(s.reserve[0])} (${sg(pct(s.reserve[0], s.reserve[1]))})</td><td>${R(s.reserve[1])}</td><td>${R(s.reserve[2])} (${sg(pct(s.reserve[2], s.reserve[1]))})</td></tr></tbody></table>
+    <p class="note">A lower i makes the premium higher (the money you collect is assumed to earn less) and the reserve bigger. The reserve is the net premium reserve, no expenses.</p>`;
+};
+const earnedBlock = (c, i, what) => {
+  const rv = c.rv; if (!rv) return "";
+  const h = rv.history, avg = h.reduce((x, y) => x + y, 0) / h.length, lr = rv.long_run_yield;
+  const gap = (x) => (x >= 0 ? `${P(x, 2)} below` : `${P(-x, 2)} above`);
+  return `<div class="mkt-grid" style="margin:.2rem 0"><div><div class="note">Assets earn now</div><div class="big">${P(rv.asset_yield, 2)}</div></div><div><div class="note">Long-run level</div><div class="big">${P(lr, 2)}</div></div><div><div class="note">Average earned so far</div><div class="big">${P(avg, 2)}</div></div><div><div class="note">Your ${what} i</div><div class="big">${P(i, 2)}</div></div></div>
+    <p>Your i is <b>${gap(rv.asset_yield - i)}</b> what your assets earn now and <b>${gap(lr - i)}</b> the long-run level. That gap is your <b>prudence margin</b>: ${i < lr ? "you are assuming less than you expect to earn, so if rates fall within the gap you still meet your promises" : "you are assuming at least what you expect to earn, so a fall in rates would eat into profit or capital"}.</p>`;
+};
+function reservingInterestAid(c) {
+  const rb = c.v.reserving_basis, pb = c.v.pricing_basis;
+  const i = +($("r-i")?.value ?? rb.interest), pi = +($("b-i")?.value ?? pb.interest);
+  return `${earnedBlock(c, i, "reserving")}${sensBlock(c)}
+    <p><b>Why reserve at a lower rate than you price at.</b> Pricing is what you hope to earn over the policy's life, and you are competing for business. Reserving must hold up if things go badly, because it protects policyholders and the regulator checks it. ${i < pi ? `You reserve at ${P(i, 2)} against a pricing rate of ${P(pi, 2)}, so each reserve is a little bigger than the premium assumed: that is the usual cautious setup.` : i === pi ? "You reserve at the same rate you price at, so the reserve carries no extra caution." : `You reserve at ${P(i, 2)}, above your pricing rate of ${P(pi, 2)}: the reserve is thinner than your price assumed, which flatters profit now.`}</p>
+    <p class="note">Rule of thumb: pick a rate comfortably under the long-run asset yield (${P(c.rv?.long_run_yield ?? 0, 1)}) and under what your assets earn now. A lower rate costs profit and cover today and protects you if rates fall. A change to the reserving basis takes a project to carry out. ${goto("model", "Model page: the interest-rate section")}</p>`;
+}
+const BUILD = { ratecard: rateCardAid, costs: costsAid, basis: basisAid, mult: multAid, interest: interestAid, rinterest: reservingInterestAid, profit: profitAid };
 export const AID_ORDER = Object.keys(BUILD);
 
 /** Fill (or refresh) every aid panel from the data we hold. Cheap: only open panels are drawn. */
 export function fillAids(ctx) {
   for (const id of AID_ORDER) { const el = $("aid-" + id); if (el && !el.hidden) el.innerHTML = BUILD[id](ctx); }
+  if (["interest", "rinterest"].some((k) => $("aid-" + k) && !$("aid-" + k).hidden)) refreshSens(ctx);
 }
 export function toggleAid(id, ctx) {
   const el = $("aid-" + id), btn = document.querySelector(`[data-aid="${id}"]`); if (!el) return;
   el.hidden = !el.hidden; btn?.setAttribute("aria-expanded", String(!el.hidden));
-  if (!el.hidden) el.innerHTML = BUILD[id](ctx);
+  if (!el.hidden) { el.innerHTML = BUILD[id](ctx); if (id === "interest" || id === "rinterest") refreshSens(ctx, id); }
+}
+let sensTimer = null;
+/** Recompute the interest sensitivity from the rates typed in the form (debounced) and redraw the open interest panels. */
+export function refreshSens(c, id) {
+  if (!c.py) return; clearTimeout(sensTimer);
+  sensTimer = setTimeout(async () => {
+    const basis = (t, m, i, b) => JSON.stringify({ table: $(t)?.value ?? b.table, multiplier: +($(m)?.value ?? b.multiplier), interest: +($(i)?.value ?? b.interest) });
+    try {
+      c.sens = await c.py.game("interest_sensitivity", JSON.stringify(c.v.products.level_term.assumptions), basis("b-table", "b-m", "b-i", c.v.pricing_basis), basis("r-table", "r-m", "r-i", c.v.reserving_basis));
+    } catch { c.sens = null; }
+    for (const k of ["interest", "rinterest"]) { const el = $("aid-" + k); if (el && !el.hidden) el.innerHTML = BUILD[k](c); }
+  }, 150);
 }
