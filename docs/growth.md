@@ -65,7 +65,7 @@ All amounts **[assumption]**. With quarterly turns each salary is paid as one qu
 | **Pricing** | Reprice a product (basis, $m$, loadings, manual rates); adopt a new pricing basis or uploaded table | |
 | **Product development** | Launch a new product (2 projects, on top of the launch cost and countdown in spec §4.1.1) | |
 
-So a start-up's single actuary does everything, slowly, and can't reprice in Q4 because the valuation comes first. A bigger insurer hires specialists. After the demo an **experience team** can join (own lapse and expense investigations, deeper A/E cuts), and specialists could get a speed bonus over generalists. **Views are never locked:** the Workbench, profit test, sensitivity panel, analyst mode and your own A/E are always visible, so the maths is always on show (and a lecturer playing for ten minutes sees all of it). Actuaries limit what you can *change*, not what you can *see*.
+So a start-up's single actuary does everything, slowly, and can't reprice in Q4 because the valuation comes first. A bigger insurer hires specialists. After the demo an **experience team** can join (own lapse and expense investigations, deeper A/E cuts), and specialists could get a speed bonus over generalists. **Views are never locked, except the profit test** (changed 13 Dec, `products.md` §5): reports, analyst mode and your own A/E are always visible. The profit test is earned per product through model levels 0/1/2, bought with Pricing projects; without a model you still edit every assumption but see only basic statistics. The super-insurer sandbox start (demo stretch) opens everything for a lecturer playing for ten minutes.
 
 ### 4.2 Offices
 
