@@ -208,3 +208,20 @@ details.grp[open] summary { margin-bottom: .6rem; }
 .heat td[data-age] { cursor: pointer; } .heat td[data-age]:hover, .heat td[data-age]:focus { outline: 2px solid var(--fg); outline-offset: -2px; }
 .seg-read { min-height: 2.6rem; margin-top: .5rem; padding: .5rem .8rem; background: var(--panel2); border-radius: 8px; }
 @media (max-width: 768px) { .kpi.hero > div[style*="absolute"] { display: none; } }
+
+/* Model page (model.js) */
+.model { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 1rem; align-items: start; }
+.mtoc { position: sticky; top: .5rem; display: flex; flex-direction: column; gap: .35rem; }
+.mtoc a { color: var(--muted); text-decoration: none; padding: .2rem 0; } .mtoc a:hover { color: var(--text, #fff); }
+.mbody { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.mbody h2 { margin-top: 0; } .mbody p, .mbody li { line-height: 1.55; } .mbody sub, .mbody sup { line-height: 0; }
+.mbody .formula { padding: .5rem .8rem; background: rgba(255,255,255,.04); border-left: 3px solid var(--line); overflow-x: auto; }
+.mbody code { font-size: .85em; } .mtable { overflow-x: auto; }
+.mbody th, .mbody td { text-align: left; vertical-align: top; }
+.mbody a.tag { color: inherit; border-bottom: 1px dotted var(--muted); text-decoration: none; font-size: .88em; }
+.badge { padding: .05rem .45rem; border-radius: 999px; font-size: .75rem; border: 1px solid var(--line); white-space: nowrap; }
+.st-data, .st-rule { border-color: #2fa88a; color: #2fa88a; } .st-derived, .st-convention { border-color: #6aa0e8; color: #6aa0e8; }
+.st-assumption { border-color: #e0a63a; color: #e0a63a; } .st-placeholder { color: var(--muted); }
+.filters { display: flex; gap: .6rem; margin: .5rem 0; flex-wrap: wrap; }
+.flash { outline: 2px solid #e0a63a; outline-offset: 2px; transition: outline-color 1s; }
+@media (max-width: 900px) { .model { grid-template-columns: 1fr; } .mtoc { position: static; } }
