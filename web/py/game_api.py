@@ -18,6 +18,7 @@ from deathstrain.market import MarketAssumptions
 from deathstrain.model_doc import as_json as _model_doc_json
 from deathstrain.bots import default_rivals, new_market_game
 from deathstrain.game_state import (
+    AGE_BANDS,
     OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, STUDY_TEAMS, TEAMS, TREATY_KINDS, UNDERWRITING_LEVELS,
     BasisChoice, Decisions, PricingAssumptions, ProductDecision, ProfitCriterion, Treaty,
 )
@@ -138,12 +139,12 @@ def decisions_from(d: dict) -> Decisions:
     """Player decisions from JSON. Unknown names are an error.
 
     "products": {code: {"assumptions": {...}, "criterion": {...}, "lapses_in_pricing": bool,
-    "price_scale": x}}. Assumptions (or a new pricing_basis) are turned into a new price list with the
+    "price_scale": x, "price_age_scale": [4 factors]}}. Assumptions (or a new pricing_basis) are turned into a new price list with the
     equivalence premium, as the pricing screen shows; price_scale then multiplies that list.
     """
     d = dict(d)
     kw = {}
-    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "raise_rate", "study", "uw_menu", "rating", "reviewable", "review",
+    simple = ("marketing_budget", "marketing_age", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "raise_rate", "study", "uw_menu", "rating", "reviewable", "review",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
               "standby_limit", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
@@ -167,15 +168,23 @@ def decisions_from(d: dict) -> Decisions:
             line = ins.products[code]
             a = PricingAssumptions(**pd.pop("assumptions")) if "assumptions" in pd else None
             scale = pd.pop("price_scale", None)
+            age_scale = pd.pop("price_age_scale", None)  # one factor per age band (game_state.AGE_BANDS)
             crit = ProfitCriterion(**pd.pop("criterion")) if "criterion" in pd else None
             lapses = pd.pop("lapses_in_pricing", None)
             if pd:
                 raise ValueError(f"unsupported product fields: {sorted(pd)}")
             pl = None
-            if a is not None or scale is not None or "pricing_basis" in kw:
+            if a is not None or scale is not None or age_scale is not None or "pricing_basis" in kw:
                 pl = _price_list(a or line.assumptions, basis)
                 if scale is not None:
                     pl = pl * float(scale)
+                if age_scale is not None:
+                    from deathstrain.game_state import AGE_BANDS, PRICE_AGES
+                    if len(age_scale) != len(AGE_BANDS) or min(age_scale) <= 0:
+                        raise ValueError("price_age_scale needs one positive factor per age band")
+                    pl = pl.copy()
+                    for (lo, hi), f in zip(AGE_BANDS, age_scale):
+                        pl[:, (PRICE_AGES >= lo) & (PRICE_AGES < hi), :] *= float(f)
             out[code] = ProductDecision(price_list=pl, assumptions=a, criterion=crit, lapses_in_pricing=lapses)
         kw["products"] = out
     if d:
@@ -223,7 +232,8 @@ def setup_view() -> str:
     open_ = people.alive & (pol.count_by_person(len(people.alive)) == 0) & (age >= 18) & (age <= w.sim.max_buy_age)
     old = open_ & (age >= w.market.direct_old_age)
     pool = {"adults": [int((open_ & (people.income_band == b)).sum()) for b in range(1, 6)],
-            "adults_old": [int((old & (people.income_band == b)).sum()) for b in range(1, 6)]}
+            "adults_old": [int((old & (people.income_band == b)).sum()) for b in range(1, 6)],
+            "age_band_adults": [int((open_ & (age >= lo) & (age < hi)).sum()) for lo, hi in AGE_BANDS]}
     pl = {}
     for code, line in ins.products.items():
         p = line.price_list
@@ -232,6 +242,7 @@ def setup_view() -> str:
             "assumptions": line.assumptions, "criterion": line.criterion, "lapses_in_pricing": line.lapses_in_pricing,
             "reviewable": line.reviewable, "last_review_step": line.last_review_step,
             "review_ok_now": st.step - line.last_review_step >= st.config.steps_per_year,
+            "band_rates": [float(p[0, (lo + hi - 1) // 2 - 18, 2]) for lo, hi in AGE_BANDS],  # male 20-year rate at each band's middle age
             "rates_term20": {"ages": (25, 35, 45, 55),
                              "male": [p[0, a - 18, 2] for a in (25, 35, 45, 55)],
                              "female": [p[1, a - 18, 2] for a in (25, 35, 45, 55)]},
@@ -240,7 +251,7 @@ def setup_view() -> str:
         "first_set_up": ins.decisions is None,  # the first decisions are free and immediate
         "step": st.step, "status": ins.status,
         "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
-        "products": pl, "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
+        "products": pl, "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "marketing_age": ins.marketing_age, "age_bands": AGE_BANDS, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
         "staffing": staffing_view(st, ins),
         "uw_stats": uw_stats(st, ins),
         "staff": ops.staff, "hires_arriving": ops.hires_arriving, "uw_menu": ops.uw_menu, "rating": ops.rating,
@@ -523,6 +534,8 @@ def market_view(top: int = 5) -> str:
     for r in ov["rivals"].values():
         card = r.pop("rate_card")
         r["rates"] = {c: [float(pl[0, a - 18, 2]) for a in ages] for c, pl in card.items()}
+        if "level_term" in card:  # the same cut by the age bands of niche pricing
+            r["band_rates"] = [float(card["level_term"][0, (lo + hi - 1) // 2 - 18, 2]) for lo, hi in AGE_BANDS]
     ov["rate_ages"] = ages
     return _dumps(ov)
 

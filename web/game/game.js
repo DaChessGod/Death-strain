@@ -13,7 +13,8 @@ import { closeMaths, showReport } from "./report.js";
 import { openExplain, setExplainLoader } from "./explain.js";
 import { renderPlay, solvency } from "./play.js";
 import { debrief, guideCard, guideOff, setGuide } from "./guide.js";
-import { collectDecisions, loadDecisions, openSection, resetDraft, showSegment } from "./decisions.js";
+import { collectDecisions, loadDecisions, openFeature, openSection, resetDraft, showSegment } from "./decisions.js";
+import { offerUnlocks, pendingUnlocks } from "./unlock-tours.js";
 import { $, F2, HEART, ICON, N, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
 const AUTOSAVE = "deathstrain.autosave.v1";
@@ -123,6 +124,8 @@ async function refreshPlay() {
     const report = await py.game("last_report");
     showReport(report);
     if (yearTourPending) { yearTourPending = false; await refreshGuide(); quarterTour(summary, rows, report, true); }
+    // something bought or built that now works: a short tour of it, after the quarter tour if one is open
+    pendingUnlocks(py, summary).then((list) => offerUnlocks(list, summary, jumpTo)).catch(() => {});
   }
 }
 
@@ -189,6 +192,12 @@ async function runQuarter() {
     yearTourPending = !(summary.status === "ruined" || summary.game_over); // the quarter tour starts when the Play page has drawn
     show(summary.status === "ruined" || summary.game_over ? "history" : "play"); return;
   } catch (e) { busy(null); render(); showError(e.message, "The engine refused those decisions"); }
+}
+
+/** Take the player to where a new feature lives (no confirm: they asked to be shown), with its section and panel open. */
+async function jumpTo(w) {
+  show(w.screen);
+  if (w.screen === "decisions") { await loadDecisions(py); openFeature(w.section, w.group, w.aid); }
 }
 
 async function refreshMarket() {

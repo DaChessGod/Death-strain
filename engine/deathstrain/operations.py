@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from deathstrain.game_state import (
-    BUILDING_RECOGNISED, Decisions, Insurer, OFFICE_SIZES, ROLES, STUDY_TEAMS, TEAMS, UNDERWRITING_LEVELS,
+    AGE_BANDS, BUILDING_RECOGNISED, Decisions, Insurer, OFFICE_SIZES, ROLES, STUDY_TEAMS, TEAMS, UNDERWRITING_LEVELS,
 )
 from deathstrain.state import assumption
 
@@ -249,6 +249,16 @@ def next_awareness(ins: Insurer, dt: float, oa: OpsAssumptions) -> float:
 def marketing_factor(ins: Insurer, dt: float, oa: OpsAssumptions) -> float:
     """1 - exp(-M/M0) with M and M0 both per quarter (so dt does not change the reach)."""
     return float(1.0 - np.exp(-ins.marketing_budget / (oa.marketing_m0 * dt * 4.0)))
+
+
+def marketing_factor_by_age(ins: Insurer, ages: np.ndarray, dt: float, oa: OpsAssumptions) -> np.ndarray:
+    """Direct reach factor of each person: the budget is spread over the age bands by the aim shares, so band b gets
+    M x 5 x share_b (an even aim gives every band exactly marketing_factor). Aiming at one band lifts its reach and
+    starves the others: the factor is concave in spend, so the gain is smaller than the loss only when reach is not
+    yet saturated."""
+    band = np.searchsorted([hi for _, hi in AGE_BANDS], ages, side="right").clip(0, len(AGE_BANDS) - 1)
+    spend = ins.marketing_budget * len(AGE_BANDS) * np.asarray(ins.marketing_age)[band]
+    return 1.0 - np.exp(-spend / (oa.marketing_m0 * dt * 4.0))
 
 
 # ---------------------------------------------------------------------------

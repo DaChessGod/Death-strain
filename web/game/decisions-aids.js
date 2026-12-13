@@ -3,6 +3,7 @@
 // button on each pricing section that opens summarised statistics (with pointers to the page that has the detail).
 import { COLORS, lineChart } from "./charts.js";
 import { costBenchmark, locked } from "./decisions-tabs.js";
+import { costBreakdown } from "./decisions-costs.js";
 import { $, N, P, R } from "./ui.js";
 
 export const aidButton = (id, label = "📊 Data for this decision") => `<div class="aidwrap"><button type="button" class="ghost aidbtn" data-aid="${id}" aria-expanded="false">${label}</button><div class="aid card inner" id="aid-${id}" hidden></div></div>`;
@@ -71,7 +72,7 @@ function rateCardAid(c) {
     <p class="note">Rule of thumb: within about 10% of the rival average sells normally; well below the cheapest rival needs a lower cost base to stay profitable; well above sells little. ${goto("market", "Market page: heatmap and niche finder")}</p>`;
 }
 
-function costsAid(c) { return `${costBenchmark(c.rs, c.rep)}<p class="note">Commission is a share of premium paid to the broker (first year and later years). The survey, once bought, shows what rivals pay in total. ${goto("history", "History: your own quarterly costs")}</p>`; }
+function costsAid(c) { return `${costBreakdown(c)}${costBenchmark(c.rs, c.rep)}<p class="note">Commission is a share of premium paid to the broker (first year and later years). The survey, once bought, shows what rivals pay in total. ${goto("history", "History: your own quarterly costs")}</p>`; }
 
 function basisAid(c) {
   const t = c.tbl, ye = c.rep?.year_end, sel = $("b-table")?.value;

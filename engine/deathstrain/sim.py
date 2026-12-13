@@ -268,6 +268,8 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
         ins.channels_on = dict(d.channels_on)
     if d.marketing_budget is not None:
         ins.marketing_budget = d.marketing_budget
+    if d.marketing_age is not None:
+        ins.marketing_age = tuple(float(x) for x in d.marketing_age)
     if d.brand_budget is not None:
         ins.brand_budget = d.brand_budget
     for idx in d.cancel_treaties:

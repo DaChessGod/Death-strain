@@ -25,7 +25,10 @@ export function tourText({ look, act, note, extra = "" }) {
 
 let active = null;
 
-export function stopTour() { active?.end(false); }
+let afterEnd = null;
+/** Run `fn` once the current tour ends by itself (finished or skipped), not when the page changes under it. Runs at once if none is open. */
+export const afterTour = (fn) => { if (active) afterEnd = fn; else fn(); };
+export function stopTour() { active?.end(false, true); }
 export const tourActive = () => !!active;
 export const relayoutTour = () => active?.layout();
 
@@ -39,12 +42,13 @@ export function startTour({ id, steps, onEnd }) {
   const blocks = [...root.querySelectorAll(".tour-block")];
   let i = 0, lockY = 0, offTask = null;
 
-  const end = (finished) => {
+  const end = (finished, stopped = false) => {
     if (active !== api) return;
     active = null; markSeen(id);
     offTask?.(); window.removeEventListener("resize", layout); document.removeEventListener("keydown", onKey, true);
     window.removeEventListener("scroll", hold); document.removeEventListener("wheel", noScroll, { capture: true }); document.removeEventListener("touchmove", noScroll, { capture: true });
     root.remove(); onEnd?.(finished);
+    const next = afterEnd; afterEnd = null; if (!stopped) next?.();
   };
   const go = (n) => { i = Math.max(0, Math.min(steps.length - 1, n)); render(); };
 
