@@ -107,6 +107,6 @@ export async function openExplain(key) {
   $("drawer-body").innerHTML = `<h3>${x.title}</h3>${sec("What it measures", x.measures)}${sec("How it is calculated", x.how)}${sec("Why it matters", x.why)}${sec("When it gets worse", x.worse)}
     <p class="note" style="margin-top:1rem">Where these numbers come from: <a href="#" id="to-model">Model documentation${MODEL[key]?.tag ? ` (${MODEL[key].tag})` : ""}</a>.</p>`;
   const to = $("to-model");
-  if (to) to.onclick = (e) => { e.preventDefault(); $("drawer").hidden = true; document.dispatchEvent(new CustomEvent("model", { detail: MODEL[key] ?? {} })); };
+  if (to) to.onclick = (e) => { e.preventDefault(); document.dispatchEvent(new CustomEvent("model", { detail: MODEL[key] ?? {} })); };
 }
 export const explainable = (k) => !!E[k];
