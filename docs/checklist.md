@@ -128,7 +128,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [x] D · Test: weighted average reproduces SA85-90 at every age
 
 **`state.py` part 2**
-- [ ] D · `Insurer`, `Decisions`, `Report`, `DebugReport`, `State` dataclasses
+- [x] D · `Insurer`, `Decisions`, `Report`, `DebugReport`, `State` dataclasses (in `game_state.py`, to avoid a circular import with `policies.py`; includes `Operations`, `ProductLine`, `BasisChoice`; tests in `tests/test_game_state.py`)
 
 **`experience.py`** (A/E on the insurer's basis)
 - [ ] D · A/E by count and by amount, by channel, annual and cumulative

@@ -1,0 +1,585 @@
+"""state.py part 2: Insurer, Decisions, Report, DebugReport, State.
+
+Claude-assisted (13 Dec 2026): written to Devon's answers in the "Design and build the
+game state" thread. Logged in docs/AUTHORSHIP.md.
+
+This module only holds data and checks its shape. The rules that fill it in live later:
+pricing and launches in products.py, staff/offices/loans in operations.py, thresholds
+for supervision and ruin in capital.py, the turn order in sim.py.
+
+It is a separate file from state.py because State holds a Policies table, and
+policies.py already imports state.py (importing the other way would be circular).
+
+Conventions (Devon, 13 Dec 2026): ages are age last birthday; money is float rand; time
+is in steps (quarters when dt = 1/4); `step` changes the State in place and
+`State.copy()` gives an independent copy for tests or undo.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from deathstrain.policies import CHANNELS, Policies
+from deathstrain.state import GameConfig, People
+
+# ---------------------------------------------------------------------------
+# Fixed vocabularies
+# ---------------------------------------------------------------------------
+
+INSURER_KINDS = ("human", "naive_bot", "credibility_bot", "start_up_bot", "incumbent_bot")
+STATUSES = ("active", "supervision", "ruined")
+PRODUCT_STATUSES = ("launching", "live")
+MODEL_LEVELS = (0, 1, 2)  # products.md §5: none, profit test, advanced
+PROFIT_CRITERIA = ("margin", "npv", "irr", "payback")
+UNDERWRITING_LEVELS = ("full", "simplified", "none")
+OFFICE_SIZES = ("small", "medium", "large", "head_office")
+ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "actuary_product")
+PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade")
+RESEARCH_REPORTS = (
+    "industry_stats", "mortality_study", "lapse_study", "expense_survey",
+    "lapse_survey",  # why people lapse (price rise, competitor, hardship); feeds lapse-supported pricing
+)
+# Reinsurance (Devon, 13 Dec): proportional, excess of loss, and aggregate versions.
+#   quota_share      cede a fixed share of every policy's premium and claims
+#   surplus          cede the part of each sum insured above a retention (a line), pro rata
+#   xol_per_risk     recover the part of one life's claim above a retention, up to a limit
+#   xol_per_event    recover above a retention when several lives die in one event (catastrophe)
+#   aggregate_xol    recover when total claims in a year pass a retention (stop loss)
+#   aggregate_quota_share  a quota share with an annual cap on what the reinsurer pays
+TREATY_KINDS = (
+    "quota_share", "surplus", "xol_per_risk", "xol_per_event", "aggregate_xol",
+    "aggregate_quota_share",
+)
+PROPORTIONAL_KINDS = ("quota_share", "surplus", "aggregate_quota_share")
+PRICE_AGES = np.arange(18, 66)  # entry age last birthday, 18..65
+PRICE_TERMS = (10, 15, 20)
+LEDGER_LINES = (
+    "salaries_underwriter", "salaries_operations", "salaries_actuary", "medical_evidence",
+    "outsourcing", "rent", "building_upkeep", "head_office", "marketing", "commission_initial",
+    "commission_renewal", "research", "interest", "one_offs", "tax", "reinsurance_premium",
+)
+N_CHANNELS = len(CHANNELS)
+
+
+def _need(cond: bool, msg: str) -> None:
+    if not cond:
+        raise ValueError(msg)
+
+
+# ---------------------------------------------------------------------------
+# Bases and pricing choices
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class BasisChoice:
+    """Table name (or the name of an uploaded table), multiplier m, interest i."""
+
+    table: str
+    multiplier: float = 1.0
+    interest: float = 0.04
+
+    def __post_init__(self) -> None:
+        _need(isinstance(self.table, str) and bool(self.table.strip()), "basis table needs a name")
+        _need(np.isfinite(self.multiplier) and self.multiplier >= 0, "multiplier must be >= 0")
+        _need(np.isfinite(self.interest) and -0.05 < self.interest < 0.3,
+              "interest must be between -5% and 30%")
+
+
+@dataclass(frozen=True)
+class PricingAssumptions:
+    """Per product: what the player assumes when pricing (not what the ledger pays)."""
+
+    initial_expense: float = 0.0  # I, rand per new policy
+    renewal_expense: float = 0.0  # e, rand per policy per year
+    claim_expense: float = 0.0  # f, rand per claim
+    commission_initial: float = 0.0  # c0, share of first premium
+    commission_renewal: float = 0.0  # cr, share of later premiums
+    margin: float = 0.0  # lambda, loading in the equivalence premium
+
+    def __post_init__(self) -> None:
+        for name in ("initial_expense", "renewal_expense", "claim_expense"):
+            _need(getattr(self, name) >= 0, f"{name} must be >= 0")
+        for name in ("commission_initial", "commission_renewal"):
+            _need(0 <= getattr(self, name) <= 1, f"{name} must be between 0 and 1")
+        _need(-0.5 < self.margin < 5, "margin must be between -0.5 and 5")
+
+
+@dataclass(frozen=True)
+class ProfitCriterion:
+    """The player's rule for a good price (products.md §4.1). RDR = risk discount rate."""
+
+    kind: str = "margin"
+    target: float = 0.05  # margin share, NPV in rand, IRR share, or payback years
+    rdr: float = 0.12
+
+    def __post_init__(self) -> None:
+        _need(self.kind in PROFIT_CRITERIA, f"criterion must be one of {PROFIT_CRITERIA}")
+        _need(0 < self.rdr < 1, "risk discount rate must be between 0 and 1")
+
+
+def empty_price_list() -> np.ndarray:
+    """Rate per R1,000 of sum insured: [sex, entry age 18..65, term index]. NaN = not priced."""
+    return np.full((2, PRICE_AGES.size, len(PRICE_TERMS)), np.nan)
+
+
+@dataclass
+class ProductLine:
+    """One product as one insurer runs it."""
+
+    code: str
+    status: str = "live"
+    launch_countdown: int = 0  # steps until live
+    model_level: int = 0
+    marketing_share: float = 0.0
+    consumer_research_step: int = -1  # step bought, -1 = never (products.md §5.1)
+    price_list: np.ndarray = field(default_factory=empty_price_list)
+    assumptions: PricingAssumptions = field(default_factory=PricingAssumptions)
+    criterion: ProfitCriterion = field(default_factory=ProfitCriterion)
+    lapses_in_pricing: bool = False
+
+    def check(self) -> None:
+        _need(self.status in PRODUCT_STATUSES, f"{self.code}: bad status {self.status!r}")
+        _need(self.model_level in MODEL_LEVELS, f"{self.code}: bad model level")
+        _need((self.status == "launching") == (self.launch_countdown > 0),
+              f"{self.code}: launch_countdown > 0 exactly while launching")
+        _need(0 <= self.marketing_share <= 1, f"{self.code}: marketing share must be in [0, 1]")
+        _need(self.price_list.shape == empty_price_list().shape,
+              f"{self.code}: price list must have shape {empty_price_list().shape}")
+        _need(not (self.price_list < 0).any(), f"{self.code}: negative rate in price list")
+
+
+# ---------------------------------------------------------------------------
+# Reinsurance
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Treaty:
+    """One reinsurance treaty. Which fields matter depends on `kind` (see TREATY_KINDS).
+
+    share:       quota share and aggregate quota share, 0 < share <= 1 ceded
+    retention:   surplus (line, rand), the XOLs and aggregate XOL (rand)
+    limit:       most the reinsurer pays per claim/event (XOL) or per year (aggregate kinds)
+    rate:        XOL and aggregate XOL: premium as a share of the insurer's subject premium
+                 (proportional kinds pay the ceded share of premium instead, so rate is unused)
+    commission:  reinsurance commission paid back on ceded premium (proportional kinds)
+    products:    product codes covered; empty = all
+    """
+
+    kind: str
+    share: float = 0.0
+    retention: float = 0.0
+    limit: float = float("inf")
+    rate: float = 0.0
+    commission: float = 0.0
+    products: tuple[str, ...] = ()
+    start_step: int = 0
+    term_steps: int = 4
+
+    def __post_init__(self) -> None:
+        _need(self.kind in TREATY_KINDS, f"treaty kind must be one of {TREATY_KINDS}")
+        _need(self.retention >= 0 and self.limit > 0, "retention >= 0 and limit > 0")
+        _need(0 <= self.rate < 5 and 0 <= self.commission < 1, "bad rate or commission")
+        _need(self.start_step >= 0 and self.term_steps >= 1, "bad treaty timing")
+        if self.kind in ("quota_share", "aggregate_quota_share"):
+            _need(0 < self.share <= 1, "quota share needs 0 < share <= 1")
+        if self.kind == "surplus":
+            _need(self.retention > 0, "surplus needs a retention (the line)")
+        if self.kind in ("xol_per_risk", "xol_per_event", "aggregate_xol"):
+            _need(self.retention > 0 and np.isfinite(self.limit),
+                  "an excess of loss treaty needs a retention and a finite limit")
+        if self.kind == "aggregate_quota_share":
+            _need(np.isfinite(self.limit), "aggregate quota share needs an annual cap (limit)")
+
+    @property
+    def proportional(self) -> bool:
+        return self.kind in PROPORTIONAL_KINDS
+
+    def active_at(self, step: int) -> bool:
+        return self.start_step <= step < self.start_step + self.term_steps
+
+
+# ---------------------------------------------------------------------------
+# Experience, operations, insurer
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Experience:
+    """Actual and expected deaths on the insurer's basis, by channel (broker, direct)."""
+
+    actual_n: np.ndarray = field(default_factory=lambda: np.zeros(N_CHANNELS))
+    expected_n: np.ndarray = field(default_factory=lambda: np.zeros(N_CHANNELS))
+    actual_amt: np.ndarray = field(default_factory=lambda: np.zeros(N_CHANNELS))
+    expected_amt: np.ndarray = field(default_factory=lambda: np.zeros(N_CHANNELS))
+
+    def add(self, other: "Experience") -> None:
+        self.actual_n = self.actual_n + other.actual_n
+        self.expected_n = self.expected_n + other.expected_n
+        self.actual_amt = self.actual_amt + other.actual_amt
+        self.expected_amt = self.expected_amt + other.expected_amt
+
+    def ae_count(self) -> float:
+        e = float(self.expected_n.sum())
+        return float(self.actual_n.sum()) / e if e > 0 else float("nan")
+
+    def ae_amount(self) -> float:
+        e = float(self.expected_amt.sum())
+        return float(self.actual_amt.sum()) / e if e > 0 else float("nan")
+
+    def check(self) -> None:
+        for name in ("actual_n", "expected_n", "actual_amt", "expected_amt"):
+            col = getattr(self, name)
+            _need(col.shape == (N_CHANNELS,) and (col >= 0).all(), f"Experience.{name} bad")
+
+
+@dataclass
+class Operations:
+    """Staff, office, loans, research, projects and the expense ledger (growth.md).
+
+    Holds numbers only; operations.py will own the rules (capacities, costs, timing).
+    """
+
+    staff: dict[str, int] = field(default_factory=lambda: {r: 0 for r in ROLES})
+    hires_arriving: dict[str, int] = field(default_factory=lambda: {r: 0 for r in ROLES})
+    underwriting: dict[str, str] = field(
+        default_factory=lambda: {"broker": "full", "direct": "full"}
+    )
+    office_size: str = "small"
+    office_owned: bool = False
+    office_move_to: str | None = None  # size being moved to, arrives next step
+    building_value: float = 0.0  # rand, only if owned
+    mortgage: float = 0.0
+    sub_loan: float = 0.0
+    sub_loan_steps_left: int = 0
+    standby_limit: float = 0.0
+    broker_agreement_step: int = -1  # step the channel opens, -1 = no agreement
+    research_bought: dict[str, int] = field(default_factory=dict)  # report -> step bought
+    project_queue: list[str] = field(default_factory=list)  # project kinds waiting
+    ledger_history: list[dict[str, float]] = field(default_factory=list)  # last 4 steps
+
+    def check(self) -> None:
+        _need(set(self.staff) == set(ROLES) and set(self.hires_arriving) == set(ROLES),
+              "staff and hires_arriving need exactly the known roles")
+        _need(all(v >= 0 for v in self.staff.values()), "negative headcount")
+        _need(all(v >= 0 for v in self.hires_arriving.values()), "negative hires")
+        _need(set(self.underwriting) == set(CHANNELS), "underwriting level for each channel")
+        _need(all(v in UNDERWRITING_LEVELS for v in self.underwriting.values()),
+              f"underwriting level must be one of {UNDERWRITING_LEVELS}")
+        _need(self.office_size in OFFICE_SIZES, f"office size must be one of {OFFICE_SIZES}")
+        _need(self.office_move_to in (None, *OFFICE_SIZES), "bad office_move_to")
+        for name in ("building_value", "mortgage", "sub_loan", "standby_limit"):
+            _need(getattr(self, name) >= 0, f"{name} must be >= 0")
+        _need(self.mortgage <= self.building_value, "mortgage cannot exceed the building's value")
+        _need(set(self.research_bought) <= set(RESEARCH_REPORTS), "unknown research report")
+        _need(set(self.project_queue) <= set(PROJECT_KINDS), "unknown project kind")
+        _need(len(self.ledger_history) <= 4, "ledger keeps the last 4 steps only")
+        for row in self.ledger_history:
+            _need(set(row) <= set(LEDGER_LINES), "unknown ledger line")
+
+
+# Share of an owned building that counts towards free assets (growth.md §4.2, A-OPS)
+BUILDING_RECOGNISED = 0.5
+SUB_LOAN_CAPITAL_SHARE = 0.5  # of SCR
+
+
+@dataclass
+class Insurer:
+    id: int
+    name: str
+    kind: str = "human"
+    status: str = "active"
+    decisions: "Decisions | None" = None  # last decisions applied
+    pricing_basis: BasisChoice = field(default_factory=lambda: BasisChoice("SA85-90 light"))
+    reserving_basis: BasisChoice = field(default_factory=lambda: BasisChoice("SA85-90 light"))
+    products: dict[str, ProductLine] = field(default_factory=dict)
+    assets: float = 0.0
+    reserves: float = 0.0
+    scr: float = 0.0
+    assessed_loss: float = 0.0  # tax loss carried forward
+    exp_last: Experience = field(default_factory=Experience)
+    exp_cum: Experience = field(default_factory=Experience)
+    credibility: float = 0.0  # Z
+    suggested_m: float = 1.0
+    channels_on: dict[str, bool] = field(default_factory=lambda: {"broker": False, "direct": True})
+    marketing_budget: float = 0.0  # rand per step
+    operations: Operations = field(default_factory=Operations)
+    treaties: list[Treaty] = field(default_factory=list)
+    # results of bought research, filled in by sim.py (e.g. {"lapse_survey": {...}})
+    research_findings: dict[str, object] = field(default_factory=dict)
+
+    @property
+    def free_assets(self) -> float:
+        """growth.md §4.7: assets - 50% of an owned building - V - mortgage
+        - the part of the sub loan above half of SCR - SCR."""
+        ops = self.operations
+        building_haircut = (1 - BUILDING_RECOGNISED) * ops.building_value if ops.office_owned else 0.0
+        sub_deducted = max(0.0, ops.sub_loan - SUB_LOAN_CAPITAL_SHARE * self.scr)
+        return (self.assets - building_haircut - self.reserves - ops.mortgage
+                - sub_deducted - self.scr)
+
+    @property
+    def cover_ratio(self) -> float:
+        """(assets - V) / SCR; infinite when there is no SCR yet."""
+        return (self.assets - self.reserves) / self.scr if self.scr > 0 else float("inf")
+
+    def check(self) -> None:
+        _need(self.kind in INSURER_KINDS, f"{self.name}: bad kind {self.kind!r}")
+        _need(self.status in STATUSES, f"{self.name}: bad status {self.status!r}")
+        _need(self.name.strip() != "", "insurer needs a name")
+        _need(0 <= self.id < 255, "insurer id must fit in uint8")
+        _need(self.reserves >= 0 and self.scr >= 0, f"{self.name}: reserves and SCR must be >= 0")
+        _need(0 <= self.credibility <= 1, f"{self.name}: credibility Z must be in [0, 1]")
+        _need(self.marketing_budget >= 0, f"{self.name}: negative marketing budget")
+        _need(set(self.channels_on) == set(CHANNELS), "channels_on needs broker and direct")
+        shares = sum(p.marketing_share for p in self.products.values())
+        _need(not self.products or abs(shares - 1) < 1e-9 or shares == 0,
+              f"{self.name}: marketing shares must sum to 1 (or all be 0), got {shares}")
+        for p in self.products.values():
+            p.check()
+        self.exp_last.check()
+        self.exp_cum.check()
+        self.operations.check()
+        _need(set(self.research_findings) <= set(RESEARCH_REPORTS), "unknown research finding")
+
+
+# ---------------------------------------------------------------------------
+# Decisions (one per insurer per step; validated further in products.py)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ProductDecision:
+    """Changes to one product. None means leave as it is."""
+
+    price_list: np.ndarray | None = None
+    assumptions: PricingAssumptions | None = None
+    criterion: ProfitCriterion | None = None
+    lapses_in_pricing: bool | None = None
+
+    def __post_init__(self) -> None:
+        if self.price_list is not None:
+            _need(self.price_list.shape == empty_price_list().shape, "price list has wrong shape")
+
+
+@dataclass(frozen=True)
+class Decisions:
+    """Everything an insurer can change in one step. All fields default to 'no change'."""
+
+    products: dict[str, ProductDecision] = field(default_factory=dict)
+    launches: tuple[str, ...] = ()  # product codes to start launching
+    pricing_basis: BasisChoice | None = None  # a Pricing project
+    reserving_basis: BasisChoice | None = None  # a Valuation project
+    channels_on: dict[str, bool] | None = None
+    marketing_budget: float | None = None
+    marketing_split: dict[str, float] | None = None  # product code -> share
+    consumer_research: tuple[str, ...] = ()  # product codes to research
+    # operations levers (growth.md §3)
+    hire: dict[str, int] = field(default_factory=dict)
+    fire: dict[str, int] = field(default_factory=dict)
+    underwriting: dict[str, str] = field(default_factory=dict)
+    move_office_to: str | None = None
+    buy_office: bool = False
+    borrow_mortgage: float = 0.0
+    borrow_sub_loan: float = 0.0
+    standby_limit: float | None = None
+    sign_broker: bool = False
+    buy_research: tuple[str, ...] = ()
+    projects: tuple[str, ...] = ()  # project kinds to queue
+    reinsure: tuple[Treaty, ...] = ()  # new treaties to take out
+    cancel_treaties: tuple[int, ...] = ()  # indexes into Insurer.treaties to end now
+    note: str = ""  # the player's own reasons; kept in history, never read by the engine
+
+    def __post_init__(self) -> None:
+        _need(isinstance(self.note, str) and len(self.note) <= 2000, "note must be text up to 2,000 characters")
+        _need(all(isinstance(t, Treaty) for t in self.reinsure), "reinsure takes Treaty objects")
+        _need(all(r in ROLES for r in (*self.hire, *self.fire)), "unknown role")
+        _need(all(v >= 0 for v in (*self.hire.values(), *self.fire.values())), "negative hire/fire")
+        _need(all(c in CHANNELS and lvl in UNDERWRITING_LEVELS
+                  for c, lvl in self.underwriting.items()), "bad underwriting setting")
+        _need(self.move_office_to in (None, *OFFICE_SIZES), "unknown office size")
+        _need(self.borrow_mortgage >= 0 and self.borrow_sub_loan >= 0, "negative borrowing")
+        _need(set(self.buy_research) <= set(RESEARCH_REPORTS), "unknown research report")
+        _need(set(self.projects) <= set(PROJECT_KINDS), "unknown project kind")
+        if self.marketing_budget is not None:
+            _need(self.marketing_budget >= 0, "marketing budget must be >= 0")
+        if self.marketing_split is not None:
+            _need(all(v >= 0 for v in self.marketing_split.values())
+                  and abs(sum(self.marketing_split.values()) - 1) < 1e-9,
+                  "marketing split must be >= 0 and sum to 1")
+        if self.channels_on is not None:
+            _need(set(self.channels_on) == set(CHANNELS), "channels_on needs broker and direct")
+
+
+# ---------------------------------------------------------------------------
+# Report (observable only) and DebugReport (tests and research only)
+# ---------------------------------------------------------------------------
+
+
+def _by_channel() -> np.ndarray:
+    return np.zeros(N_CHANNELS)
+
+
+@dataclass
+class YearEnd:
+    """Only filled in the last step of a year (Q4 when dt = 1/4)."""
+
+    eds: float = 0.0
+    ads: float = 0.0
+    mortality_profit: float = 0.0
+    ae_count_cum: float = float("nan")
+    ae_amount_cum: float = float("nan")
+    ae_count_interval: tuple[float, float] = (float("nan"), float("nan"))
+    ae_amount_interval: tuple[float, float] = (float("nan"), float("nan"))
+    credibility: float = 0.0
+    suggested_m: float = 1.0
+    tax_paid: float = 0.0
+    return_on_capital: float = float("nan")
+
+
+@dataclass
+class NotableClaim:
+    sum_insured: float
+    age: int  # age last birthday
+    sex: int
+    channel: int
+    duration_steps: int
+
+
+@dataclass
+class Report:
+    """What one insurer sees after one step. Money in rand; counts by channel."""
+
+    step: int
+    insurer: int
+    in_force_start: np.ndarray = field(default_factory=_by_channel)
+    new_business: np.ndarray = field(default_factory=_by_channel)
+    new_by_age_band: dict[str, int] = field(default_factory=dict)  # 18-29, 30-39, 40-49, 50-64
+    deaths: np.ndarray = field(default_factory=_by_channel)
+    lapses: np.ndarray = field(default_factory=_by_channel)
+    expiries: np.ndarray = field(default_factory=_by_channel)
+    in_force_end: np.ndarray = field(default_factory=_by_channel)
+    expected_deaths: np.ndarray = field(default_factory=_by_channel)
+    expected_amount: np.ndarray = field(default_factory=_by_channel)
+    claims_amount: np.ndarray = field(default_factory=_by_channel)
+    ae_count: float = float("nan")
+    ae_amount: float = float("nan")
+    premiums: float = 0.0
+    claims_paid: float = 0.0
+    commission: float = 0.0
+    expenses: float = 0.0
+    overhead: float = 0.0
+    investment_income: float = 0.0
+    reinsurance_premium: float = 0.0
+    reinsurance_recoveries: float = 0.0
+    reinsurance_commission: float = 0.0
+    ledger: dict[str, float] = field(default_factory=dict)  # LEDGER_LINES
+    unit_costs: dict[str, float] = field(default_factory=dict)  # I_hat, e_hat, f_hat, ...
+    marketing_per_direct_policy: float = float("nan")
+    lost_sales: int = 0  # declined for lack of underwriters
+    reserves_start: float = 0.0
+    reserves_end: float = 0.0
+    free_assets_start: float = 0.0
+    free_assets_end: float = 0.0
+    assets: float = 0.0
+    scr: float = 0.0
+    cover_ratio: float = float("inf")
+    status: str = "active"
+    notable_claims: list[NotableClaim] = field(default_factory=list)
+    market_share: float = 0.0
+    rival_premiums: dict[str, dict[str, float]] = field(default_factory=dict)
+    year_end: YearEnd | None = None
+
+
+@dataclass
+class DebugReport:
+    """Hidden truth, for tests and research. Never shown to a player or exported."""
+
+    step: int
+    insurer: int
+    true_mean_q: float = float("nan")
+    true_ae_count: float = float("nan")
+    true_ae_amount: float = float("nan")
+    frailty_mean_book: float = float("nan")
+    frailty_mean_population: float = float("nan")
+
+
+@dataclass
+class YearRecord:
+    """One finished step: decisions, reports and debug reports by insurer name."""
+
+    step: int
+    decisions: dict[str, Decisions] = field(default_factory=dict)
+    reports: dict[str, Report] = field(default_factory=dict)
+    debug: dict[str, DebugReport] = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# State
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class State:
+    """The whole game. `step` (sim.py) changes it in place; use copy() for an independent one."""
+
+    config: GameConfig
+    seed: int
+    people: People
+    policies: Policies
+    insurers: dict[str, Insurer] = field(default_factory=dict)
+    step: int = 0
+    history: list[YearRecord] = field(default_factory=list)
+    dot_sample: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.int32))
+    game_over: bool = False
+    # reserved hooks (game-loop.md §2.1): unused in the demo, here so saves stay compatible
+    short_rate: float | None = None
+    brand: dict[str, float] = field(default_factory=dict)
+    mortality_shock: float = 1.0
+    event_log: list[str] = field(default_factory=list)
+
+    @property
+    def year(self) -> int:
+        return self.step // self.config.steps_per_year
+
+    @property
+    def t(self) -> float:
+        """Time in years since game start."""
+        return self.step * self.config.dt
+
+    @property
+    def is_year_end_step(self) -> bool:
+        return (self.step + 1) % self.config.steps_per_year == 0
+
+    def insurer_by_id(self, insurer_id: int) -> Insurer:
+        for ins in self.insurers.values():
+            if ins.id == insurer_id:
+                return ins
+        raise KeyError(f"no insurer with id {insurer_id}")
+
+    def copy(self) -> "State":
+        return copy.deepcopy(self)
+
+    def check(self) -> None:
+        """Raise ValueError (or TypeError from the tables) on any inconsistency."""
+        self.people.check()
+        self.policies.check()
+        _need(self.step >= 0, "step must be >= 0")
+        ids = [ins.id for ins in self.insurers.values()]
+        _need(len(set(ids)) == len(ids), "insurer ids must be unique")
+        _need(all(k == ins.name for k, ins in self.insurers.items()),
+              "insurers must be keyed by their name")
+        for ins in self.insurers.values():
+            ins.check()
+        if len(self.policies):
+            _need(set(np.unique(self.policies.insurer).tolist()) <= set(ids),
+                  "a policy belongs to an unknown insurer")
+            _need(int(self.policies.person.max()) < len(self.people),
+                  "a policy points past the end of People")
+        _need(self.dot_sample.dtype == np.int32, "dot_sample must be int32")
+        _need(self.mortality_shock > 0, "mortality_shock must be > 0")
+        _need(len(self.history) <= self.step, "more history than steps taken")
