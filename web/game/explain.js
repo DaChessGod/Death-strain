@@ -38,7 +38,7 @@ const E = {
   scr_cover: (c) => ({ title: "SCR cover ratio", measures: "How many times your spare capital covers the capital the regulator would require.",
     how: ["Cover = (assets − reserves) ÷ SCR. SCR = 2.576 × √( Σ q(1−q) × DSAR² ), a one-year 99.5% claims-risk proxy; DSAR is sum insured − reserve per policy.",
       c.r ? `Now: assets ${R(c.r.assets)} − reserves ${R(c.r.reserves_end)}, SCR ${R(c.r.scr)}, so cover = ${f2(c.r.cover_ratio)}.` : ""],
-    why: "It is your safety margin. The target is 1.5: below it you are not comfortable, and at or above it you may pay dividends and launch products.", worse: "Below 1.5: sub loans cost more, launches and dividends are blocked, and the share price is cut. Below 1, or free assets under zero: supervision. Assets under reserves: ruin, which is final." }),
+    why: "It is your safety margin. Early on it can read in the hundreds: with few policies the regulator asks for very little capital, so cover is huge. It falls as the book grows, which is normal. The target is 1.5: below it you are not comfortable, and at or above it you may pay dividends and launch products.", worse: "Below 1.5: sub loans cost more, launches and dividends are blocked, and the share price is cut. Below 1, or free assets under zero: supervision. Assets under reserves: ruin, which is final." }),
   scr: (c) => ({ title: "Solvency capital requirement (SCR)", measures: "Capital needed to survive a bad year of claims with 99.5% confidence.",
     how: ["SCR = 2.576 × √( Σ q(1−q) × DSAR² ) over the policies in force.", c.r ? `Now ${R(c.r.scr)}.` : ""],
     why: "It grows with the book and with the sums at risk, so growth needs capital.", worse: "Rises with big sums insured and thin reserves; reinsurance lowers it." }),

@@ -37,7 +37,7 @@ export function startTour({ id, steps, onEnd }) {
   document.body.append(root);
   const spot = root.querySelector(".tour-spot"), pop = root.querySelector(".tour-pop"), btns = root.querySelector(".tour-btns");
   const blocks = [...root.querySelectorAll(".tour-block")];
-  let i = 0, lockY = 0, offTask = null;
+  let i = 0, lockY = 0, offTask = null, shifted = false;
 
   const end = (finished) => {
     if (active !== api) return;
@@ -59,6 +59,10 @@ export function startTour({ id, steps, onEnd }) {
     // four panels around the hole: they stop clicks and hover on everything except the spotlit element
     rect(blocks[0], 0, 0, innerWidth, y0); rect(blocks[1], 0, y1, innerWidth, innerHeight - y1); rect(blocks[2], 0, y0, x0, y1 - y0); rect(blocks[3], x1, y0, innerWidth - x1, y1 - y0);
     const pw = pop.offsetWidth, ph = pop.offsetHeight, gap = 14, clampX = (x) => Math.min(Math.max(12, x), innerWidth - pw - 12);
+    // neither above nor below has room for the whole card: scroll the target up so the card fits under it, rather than letting the card scroll
+    if (!s.place && !shifted && y1 + gap + ph > innerHeight - 8 && y0 - gap - ph < 8 && (y1 - y0) + gap + ph + 24 <= innerHeight && x1 - x0 > pw * 0.6) {
+      shifted = true; const before = scrollY; scrollBy(0, y0 - 12); lockY = scrollY; if (scrollY !== before) return layout();
+    }
     let left, top;
     if (s.place === "right") { left = clampX(x1 + gap); top = Math.max(12, Math.min(y0, innerHeight - ph - 12)); } // beside a tall target, clear of its read-out
     else if (y1 + gap + ph <= innerHeight - 8) { top = y1 + gap; left = clampX(x0); }       // below
@@ -76,6 +80,7 @@ export function startTour({ id, steps, onEnd }) {
 
   function render() {
     const s = steps[i], last = i === steps.length - 1;
+    shifted = false;
     s.before?.(); // e.g. open a tab or a section so the target exists
     offTask?.(); offTask = null;
     root.querySelector(".tour-step").textContent = `Step ${i + 1} of ${steps.length}`;

@@ -36,7 +36,7 @@ export function guideCard(screen, summary, rows, report) {
       "A/E is still noise at this size. Instead, watch your cover ratio as the book grows, and the share preview when you consider price changes.",
       "Check the profit test for the real value of a policy. NPV needs a model upgrade (Advanced, Research and projects).",
       "Last quarter of the guided year. After it you get a debrief on how things moved. Keep decisions simple so you can see cause and effect."][played - 1];
-    return wrap(`Year 1, after quarter ${played}: what to decide`, `<p>${tip}</p>`);
+    return wrap(`Year 1, after quarter ${played}: what to decide`, `<p>${tip}</p>`, btn("dwhat", "Show me what changed") + btn("dtour", "Tour this page", true));
   }
   if (screen === "play") {
     if (played === 4) return ""; // the debrief takes over

@@ -11,6 +11,7 @@ export function solvency(s) {
   if (c == null) return { tone: "good", word: "No capital requirement yet", text: "You have no policies in force, so no SCR.", frac: 1 };
   if (c < 1) return { tone: "bad", word: "Capital shortfall", text: `SCR cover ${F2(c)} · below 1.0, the regulatory minimum.`, frac: c / 1.5 };
   if (c < 1.5) return { tone: "amber", word: "Below target", text: `SCR cover ${F2(c)} · below the 1.5 target: sub loans cost more and launches are blocked.`, frac: c / 1.5 };
+  if (c >= 10) return { tone: "good", word: "Very healthy", text: `SCR cover ${F2(c)}. This is high only because your book is still small: the capital the regulator asks for (SCR) grows with the policies you sell, while your capital stays put. Expect it to fall as you grow. Target: 1.5 or more.`, frac: 1 };
   return { tone: "good", word: "Healthy", text: `SCR cover ${F2(c)} · above the 1.5 target.`, frac: Math.min(1, c / 3) };
 }
 const TONE = { good: "up", amber: "amber", bad: "dn" };
