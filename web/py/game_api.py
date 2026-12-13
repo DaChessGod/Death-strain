@@ -14,7 +14,11 @@ import math
 import numpy as np
 
 from deathstrain.bots import default_rivals, new_market_game
-from deathstrain.game_state import BasisChoice, Decisions
+from deathstrain.game_state import (
+    OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, TREATY_KINDS, UNDERWRITING_LEVELS,
+    BasisChoice, Decisions, PricingAssumptions, ProductDecision, ProfitCriterion, Treaty,
+)
+from deathstrain.sim import starter_price_list
 from deathstrain.overview import market_overview
 from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
@@ -80,8 +84,18 @@ def new_game(cfg_json: str) -> str:
     return summary()
 
 
+def _price_list(assumptions: PricingAssumptions, basis: BasisChoice):
+    st = G["market"].state
+    return starter_price_list(st.world, basis, assumptions, st.config.dt)
+
+
 def decisions_from(d: dict) -> Decisions:
-    """Player decisions from JSON. Only the fields the screens use so far; unknown names are an error."""
+    """Player decisions from JSON. Unknown names are an error.
+
+    "products": {code: {"assumptions": {...}, "criterion": {...}, "lapses_in_pricing": bool,
+    "price_scale": x}}. Assumptions (or a new pricing_basis) are turned into a new price list with the
+    equivalence premium, as the pricing screen shows; price_scale then multiplies that list.
+    """
     d = dict(d)
     kw = {}
     simple = ("marketing_budget", "marketing_split", "channels_on", "hire", "fire", "underwriting",
@@ -90,15 +104,88 @@ def decisions_from(d: dict) -> Decisions:
     for k in simple:
         if k in d:
             kw[k] = d.pop(k)
-    for k in ("launches", "consumer_research", "buy_research", "projects"):
+    for k in ("launches", "consumer_research", "buy_research", "projects", "cancel_treaties"):
         if k in d:
             kw[k] = tuple(d.pop(k))
     for k in ("pricing_basis", "reserving_basis"):
         if k in d:
             kw[k] = BasisChoice(**d.pop(k))
+    if "reinsure" in d:
+        kw["reinsure"] = tuple(Treaty(**{**{k: v for k, v in t.items() if v is not None}, "products": tuple(t.get("products", ()))})
+                                for t in d.pop("reinsure"))
+    if "products" in d:
+        ins = G["market"].state.insurers[PLAYER]
+        basis = kw.get("pricing_basis") or ins.pricing_basis
+        out = {}
+        for code, pd in d.pop("products").items():
+            pd = dict(pd)
+            line = ins.products[code]
+            a = PricingAssumptions(**pd.pop("assumptions")) if "assumptions" in pd else None
+            scale = pd.pop("price_scale", None)
+            crit = ProfitCriterion(**pd.pop("criterion")) if "criterion" in pd else None
+            lapses = pd.pop("lapses_in_pricing", None)
+            if pd:
+                raise ValueError(f"unsupported product fields: {sorted(pd)}")
+            pl = None
+            if a is not None or scale is not None or "pricing_basis" in kw:
+                pl = _price_list(a or line.assumptions, basis)
+                if scale is not None:
+                    pl = pl * float(scale)
+            out[code] = ProductDecision(price_list=pl, assumptions=a, criterion=crit, lapses_in_pricing=lapses)
+        kw["products"] = out
     if d:
         raise ValueError(f"unsupported decision fields: {sorted(d)}")
     return Decisions(**kw)
+
+
+def price_preview(assumptions_json: str, basis_json: str) -> str:
+    """Sample rates (per R1,000, term 20) for the pricing screen, without changing anything."""
+    a = PricingAssumptions(**json.loads(assumptions_json))
+    b = BasisChoice(**json.loads(basis_json))
+    pl = _price_list(a, b)
+    ages = (25, 35, 45, 55)
+    return _dumps({"ages": ages, "male": [pl[0, age - 18, 2] for age in ages], "female": [pl[1, age - 18, 2] for age in ages]})
+
+
+def setup_view() -> str:
+    """Everything the Decisions screen shows: the player's current set-up and the choices open to them."""
+    st = G["market"].state
+    ins = st.insurers[PLAYER]
+    w = st.world
+    oa = w.ops
+    ops = ins.operations
+    pl = {}
+    for code, line in ins.products.items():
+        p = line.price_list
+        pl[code] = {
+            "status": line.status, "launch_countdown": line.launch_countdown, "model_level": line.model_level,
+            "assumptions": line.assumptions, "criterion": line.criterion, "lapses_in_pricing": line.lapses_in_pricing,
+            "rates_term20": {"ages": (25, 35, 45, 55),
+                             "male": [p[0, a - 18, 2] for a in (25, 35, 45, 55)],
+                             "female": [p[1, a - 18, 2] for a in (25, 35, 45, 55)]},
+        }
+    return _dumps({
+        "first_set_up": ins.decisions is None,  # the first decisions are free and immediate
+        "step": st.step, "status": ins.status,
+        "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
+        "products": pl, "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget,
+        "staff": ops.staff, "hires_arriving": ops.hires_arriving, "underwriting": ops.underwriting,
+        "office": {"size": ops.office_size, "owned": ops.office_owned, "moving_to": ops.office_move_to,
+                   "building_value": ops.building_value},
+        "loans": {"mortgage": ops.mortgage, "sub_loan": ops.sub_loan, "standby_limit": ops.standby_limit},
+        "broker_agreement_step": ops.broker_agreement_step,
+        "research_bought": ops.research_bought, "project_queue": ops.project_queue,
+        "treaties": ins.treaties,
+        "choices": {"roles": ROLES, "office_sizes": OFFICE_SIZES, "underwriting": UNDERWRITING_LEVELS,
+                    "projects": PROJECT_KINDS, "research": RESEARCH_REPORTS, "treaty_kinds": TREATY_KINDS,
+                    "profit_criteria": ["margin", "npv", "irr", "payback"]},
+        "costs": {"salary": {"underwriter": oa.salary_underwriter, "operations": oa.salary_operations,
+                             "actuary_valuation": oa.salary_actuary, "actuary_pricing": oa.salary_actuary,
+                             "actuary_product": oa.salary_actuary},
+                  "offices": oa.offices, "broker_fee": oa.broker_fee, "launch_cover": oa.launch_cover,
+                  "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years},
+        "cover_ratio": ins.cover_ratio, "free_assets": ins.free_assets, "assets": ins.assets,
+    })
 
 
 def step(decisions_json: str = "{}") -> str:
@@ -107,8 +194,8 @@ def step(decisions_json: str = "{}") -> str:
         raise RuntimeError("no game running")
     raw = json.loads(decisions_json or "{}")
     dec = decisions_from(raw)
-    G["history"].append(raw)
     reports = m.play({PLAYER: dec})
+    G["history"].append(raw)
     return _dumps({"summary": json.loads(summary()), "report": reports[PLAYER]})
 
 
@@ -145,6 +232,6 @@ def load_save(save_json: str) -> str:
         raise ValueError("unknown save version")
     G["market"], G["cfg"], G["history"] = _build(sv["config"]), sv["config"], []
     for raw in sv["history"]:
-        G["history"].append(raw)
         G["market"].play({PLAYER: decisions_from(raw)})
+        G["history"].append(raw)
     return summary()

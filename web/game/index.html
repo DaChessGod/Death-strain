@@ -15,6 +15,7 @@
   <nav id="tabs">
     <button class="tab ghost" data-screen="start">Start</button>
     <button class="tab ghost" data-screen="play" disabled>Play</button>
+    <button class="tab ghost" data-screen="decisions" disabled>Decisions</button>
     <button class="tab ghost" data-screen="market" disabled>Market</button>
   </nav>
   <span id="clock" class="note"></span>
@@ -46,6 +47,13 @@
   <p><button id="step">Step one quarter</button> <button id="exportsave" class="ghost">Download save</button></p>
   <h2>Last quarter</h2>
   <pre id="last">Nothing yet.</pre>
+</section>
+
+<section id="decisions" class="screen" hidden>
+  <h2>Decisions for the coming quarter</h2>
+  <div id="decisions-form"></div>
+  <p><button id="run">Run the quarter with these decisions</button>
+     <span class="note" id="run-err"></span></p>
 </section>
 
 <section id="market" class="screen" hidden>

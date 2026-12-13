@@ -28,3 +28,18 @@ def test_unknown_decision_field_rejected():
         assert "unsupported" in str(e)
     else:
         raise AssertionError("expected ValueError")
+
+
+def test_full_decisions_apply_and_show_in_setup_view():
+    game_api.new_game(json.dumps(CFG))
+    v = json.loads(game_api.setup_view())
+    assert v["first_set_up"]
+    a = {**v["products"]["level_term"]["assumptions"], "margin": 0.3}
+    game_api.step(json.dumps({
+        "products": {"level_term": {"assumptions": a}}, "marketing_budget": 300_000, "hire": {"underwriter": 1},
+        "reinsure": [{"kind": "quota_share", "share": 0.3, "commission": 0.2, "limit": None}],
+        "underwriting": {"direct": "simplified"}}))
+    v2 = json.loads(game_api.setup_view())
+    assert not v2["first_set_up"] and v2["marketing_budget"] == 300_000
+    assert v2["treaties"][0]["kind"] == "quota_share" and v2["hires_arriving"]["underwriter"] == 1
+    assert v2["products"]["level_term"]["rates_term20"]["male"][0] > v["products"]["level_term"]["rates_term20"]["male"][0]
