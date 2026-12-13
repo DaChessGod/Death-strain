@@ -48,7 +48,8 @@ export function replayMarketTour() {
       ? `<p>Your analysts have gone through every square and flagged the best gap: adults aged <b>${s.age_band}</b> earning <b>${incomeOf(s.income_band).range}</b>, where few people hold cover and rivals are not undercutting a fair, profitable price.</p>`
       : `<p>Your analysts scan every square of the heatmap for a group that is both under-insured and not already undercut by rivals. Right now none stands out, since rivals have thin books early on. Check back after a few quarters.</p>`)
       + `<p>Treat it as a lead, not an order: ask whether you can serve them profitably.</p>
-      <p><b>It is meant to grow with your company</b> (planned, not built yet): buying industry statistics for finer detail, consumer research on how buyers react to price for each product, and later a research analyst on your payroll who produces reports for you. For now it is a first look from public information, and it is free.</p>` },
+      <p><b>It comes from your industry statistics report.</b> Your first edition is free, but the market keeps moving: the map and this opportunity age until you buy a fresh edition (R150k, under Research on the Decisions page).</p>
+      <p><b>More to come</b> (planned, not built yet): consumer research on how buyers react to price for each product, and later a research analyst on your payroll who produces reports for you.</p>` },
     { target: "#m-pos", title: "Your position", body: `<p>Your share of all policies in force, next to the industry average and the biggest rival. It is empty until you have sold something.</p>` },
     { target: "#m-trend", title: "Market share over time", body: `<p>One point per quarter. The <b>solid line is you</b>; the dashed lines are the industry average and the top rival.</p>
       <p>Climbing above the average means you are winning customers. A flat line means rivals are matching you; a falling one means you are losing business, usually on price or reach.</p>
@@ -62,7 +63,16 @@ export function replayMarketTour() {
   ] });
 }
 
+function statsBanner() {
+  const st = data.stats, fee = "R" + N(st.fee ?? 150000);
+  const buy = `<button class="ghost" data-buy-stats style="padding:.15rem .6rem;margin-left:.5rem">Buy a fresh edition (${fee}) →</button>`;
+  if (!st.available) return `<div class="info" id="m-stats">You have no industry statistics yet, so the heatmap cannot show who is insured. ${buy}</div>`;
+  const months = Math.round(st.age_years * 12);
+  return `<div class="note" id="m-stats" style="margin:.2rem 0 .6rem">Industry statistics: ${months === 0 ? "<b>up to date</b>" : `<b>${months} month${months === 1 ? "" : "s"} old</b>. The map and the key opportunity stay as they were until you buy a fresh edition`} (first edition free, then ${fee} each).${buy}</div>`;
+}
+
 function heat() {
+  if (!data.stats.available) return `<div class="hd"><h3>Market heatmap</h3></div>${statsBanner()}`;
   const m = data, bands = [...new Set(m.segments.map((s) => s.age_band))], gaps = m.segments.filter((s) => s.product === product).map((s) => 1 - (s.insured_share ?? 0));
   const lo = Math.min(...gaps, 0), hi = Math.max(...gaps, 0.0001);
   const cell = (s) => {
@@ -72,7 +82,7 @@ function heat() {
   };
   const opts = [...new Set(m.segments.map((s) => s.product))].map((p) => `<option value="${p}" ${p === product ? "selected" : ""}>${p.replaceAll("_", " ")}</option>`).join("");
   return `<div class="hd"><h3>Market heatmap</h3><label class="note" style="margin-left:auto">Product <select id="mkt-product">${opts}</select></label></div>
-    <div class="scroll-x"><table class="heat"><thead><tr><th>Age</th>${INCOME.map((x) => `<th data-tip="<b>${x.name} a month</b> (${x.hint}).<p class='note'>Personal income including grants. About ${P(x.share, 0)} of adults are in this band.</p>">${x.name}</th>`).join("")}</tr></thead><tbody>
+    ${statsBanner()}<div class="scroll-x"><table class="heat"><thead><tr><th>Age</th>${INCOME.map((x) => `<th data-tip="<b>${x.name} a month</b> (${x.hint}).<p class='note'>Personal income including grants. About ${P(x.share, 0)} of adults are in this band.</p>">${x.name}</th>`).join("")}</tr></thead><tbody>
     ${bands.map((b) => `<tr><td>${b}</td>${[1, 2, 3, 4, 5].map((i) => cell(m.segments.find((s) => s.age_band === b && s.income_band === i && s.product === product))).join("")}</tr>`).join("")}</tbody></table></div>
     <div class="legend" style="margin-top:.6rem"><span><i style="background:rgba(34,184,196,.12)"></i>Well served (many already insured)</span>
       <span><i style="background:rgba(34,184,196,.9)"></i>Gap in the market (few insured)</span><span>★ outlined = under-served: few insured, and rivals not pricing far below a fair price</span></div>
@@ -103,7 +113,7 @@ export function opportunityText(s, overall) {
 function opportunity() {
   const s = data.under_served[0];
   return `<div class="card" id="m-opp"><h3>🎯 <span class="teal">Key opportunity</span></h3>${s
-    ? `${opportunityText(s, data.overall_insured_share)}<p class="note">A fair price is the price at which a policy earns a reasonable profit: an after-tax profit margin of 10% at a 12% risk discount rate (NPV above zero), on the engine's standard expenses. Click the matching cell on the heatmap to price for this group.</p>`
+    ? `${opportunityText(s, data.overall_insured_share)}<p class="note">A fair price is the price at which a policy earns a reasonable profit: an after-tax profit margin of 10% at a 12% risk discount rate (NPV above zero), on the engine's standard expenses. Click the matching cell on the heatmap to price for this group. It comes from your industry statistics, so it is only as fresh as your latest edition.</p>`
     : `<p class="note">No segment is clearly under-served yet. Rivals have thin books early on; check again after a few quarters.</p>`}</div>`;
 }
 
@@ -139,7 +149,7 @@ function draw() {
   const riv = Object.entries(m.rivals).sort((a, b) => b[1].in_force - a[1].in_force).map(([n, r]) =>
     `<tr><td>${n}</td><td>${r.products.map(productName).join(", ")}</td><td>${Object.entries(r.channels).filter(([, on]) => on).map(([c]) => c).join(" + ") || "none"}</td>
      <td>${n0(r.in_force)}</td><td>${f(r.market_share)}</td><td>${Object.values(r.rates)[0]?.map((x) => x.toFixed(2)).join(" / ") ?? "–"}</td></tr>`).join("");
-  $("mkt").innerHTML = `<div class="row cols-main"><div class="card" id="m-heatcard">${heat()}</div><div style="display:flex;flex-direction:column;gap:1rem">${position()}${opportunity()}</div></div>
+  $("mkt").innerHTML = `<div style="display:flex;justify-content:flex-end;margin:-.4rem 0 .5rem"><button class="ghost" data-tour style="padding:.25rem .8rem">🧭 Page tour</button></div><div class="row cols-main"><div class="card" id="m-heatcard">${heat()}</div><div style="display:flex;flex-direction:column;gap:1rem">${position()}${opportunity()}</div></div>
     <div class="row cols2">${trend()}${rates()}</div>
     <div class="card" id="m-rivals"><h3>Rivals</h3><div class="scroll-x"><table><thead><tr>${RIVAL_HEAD(m)}</tr></thead><tbody>${riv}</tbody></table></div>
     <p class="note">Only what the market can see: published rates, channels and policy counts. Hidden risk is never shown. Hover a column heading to see what it means.</p></div>`;
@@ -147,7 +157,10 @@ function draw() {
   const segOf = (td) => data.segments.find((s) => s.age_band === td.dataset.age && String(s.income_band) === td.dataset.inc && s.product === product);
   const read = (td) => { const s = td?.dataset?.age && segOf(td); if (!s) return;
     $("seg-read").innerHTML = `<b>Ages ${s.age_band}, income ${incomeOf(s.income_band).range}</b>: ${N(s.adults)} adults, ${N(s.insured)} insured (<b>${P(s.insured_share)}</b>), ${N(s.adults - s.insured)} uninsured. Average price ${s.avg_price == null ? "none yet" : s.avg_price.toFixed(2) + " per R1,000"}.${s.under_served ? ' <span class="teal">Under-served.</span>' : ""} <span class="teal">Click to price for this group →</span>`; };
+  document.querySelector("[data-tour]").onclick = replayMarketTour;
+  document.querySelectorAll("[data-buy-stats]").forEach((b) => (b.onclick = () => { if (!tourActive()) document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions", section: "projects" } })); }));
   const heatEl = document.querySelector(".heat");
+  if (!heatEl) return;
   heatEl.onmouseover = (e) => read(e.target.closest("td")); heatEl.onfocusin = (e) => read(e.target.closest("td"));
   heatEl.onclick = (e) => { if (tourActive()) return; const td = e.target.closest("td[data-age]"); if (td) document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions", section: "pricing", segment: segOf(td) } })); };
   relayoutTour();
