@@ -22,6 +22,7 @@ from deathstrain.game_state import (
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
 from deathstrain.sim import starter_price_list
+from deathstrain.value import company_values, embedded_value
 from deathstrain.overview import market_overview
 from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
@@ -198,16 +199,40 @@ def setup_view() -> str:
     })
 
 
-def _log(r, state) -> None:
-    """One compact row per quarter, kept for the post-mortem and trend charts."""
+def profit_of(r) -> float:
+    """Operating profit of one quarter before tax: cash result less the change in reserves (as at year end)."""
+    return (r.premiums + r.investment_income - r.claims_paid - r.commission - r.expenses - r.overhead
+            - r.reinsurance_premium + r.reinsurance_recoveries + r.reinsurance_commission - (r.reserves_end - r.reserves_start))
+
+
+def _log(reports, state) -> None:
+    """One compact row per quarter, kept for the post-mortem, trend charts and the dashboard."""
+    r = reports[PLAYER]
     spy = state.config.steps_per_year
     n = state.step - state.start_step
+    vals = company_values(state)
+    live = [k for k, i in state.insurers.items() if i.status != "ruined"]
+    rivals = [k for k in live if k != PLAYER]
+    ev = embedded_value(state, PLAYER)
+    rank = 1 + sum(1 for k in live if k != PLAYER and vals[k] > vals[PLAYER])
     G["log"].append({
         "n": n, "year": (n - 1) // spy + 1, "q": (n - 1) % spy + 1, "assets": r.assets, "reserves": r.reserves_end,
         "scr": r.scr, "free_assets": r.free_assets_end, "cover_ratio": r.cover_ratio, "premiums": r.premiums,
         "claims": r.claims_paid, "expenses": r.expenses + r.overhead, "ae_count": r.ae_count, "status": r.status,
         "in_force": float(sum(r.in_force_end)), "market_share": r.market_share,
+        "profit": profit_of(r), "ev": ev["ev"], "pvfp": ev["pvfp"], "rank": rank, "n_ranked": len(live),
+        "industry_profit": float(np.mean([profit_of(reports[k]) for k in rivals])) if rivals else None,
+        "industry_ev": float(np.mean([vals[k] for k in rivals])) if rivals else None,
+        "top_rival_ev": max((vals[k] for k in rivals), default=None),
+        "industry_share": float(np.mean([reports[k].market_share for k in rivals])) if rivals else None,
+        "top_rival_share": max((reports[k].market_share for k in rivals), default=None),
+        "new_business": float(sum(r.new_business)), "lost_sales": r.lost_sales,
     })
+
+
+def last_report() -> str:
+    r = G["market"].last_reports.get(PLAYER)
+    return _dumps(r)
 
 
 def log() -> str:
@@ -225,7 +250,7 @@ def step(decisions_json: str = "{}") -> str:
                "move_office_to": "large", "note": "starter defaults"}
     dec = decisions_from(raw)
     reports = m.play({PLAYER: dec})
-    _log(reports[PLAYER], m.state)
+    _log(reports, m.state)
     G["history"].append(raw)
     return _dumps({"summary": json.loads(summary()), "report": reports[PLAYER]})
 
@@ -295,6 +320,6 @@ def load_save(save_json: str) -> str:
         raise ValueError("unknown save version")
     G["market"], G["cfg"], G["history"], G["log"] = _build(sv["config"]), sv["config"], [], []
     for raw in sv["history"]:
-        _log(G["market"].play({PLAYER: decisions_from(raw)})[PLAYER], G["market"].state)
+        _log(G["market"].play({PLAYER: decisions_from(raw)}), G["market"].state)
         G["history"].append(raw)
     return summary()

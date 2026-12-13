@@ -4,6 +4,7 @@ import { showHistory } from "./postmortem.js";
 import { runProfit } from "./profit.js";
 import { showMarket } from "./market.js";
 import { closeMaths, showReport } from "./report.js";
+import { renderPlay } from "./play.js";
 import { collectDecisions, loadDecisions, resetDraft } from "./decisions.js";
 import { $, F2, HEART, ICON, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
@@ -58,17 +59,9 @@ function autosavedText() {
 async function refreshPlay() {
   if (!summary) return;
   const rows = await py.game("log");
-  const a = rows.at(-1), b = rows.at(-2);
-  $("play-body").innerHTML = `<div class="row cols4 kpis">
-    <div class="card kpi"><span class="k">Assets</span><b>${Rm(a?.assets ?? summary.cash)}</b><span class="d">${b ? delta(a.assets, b.assets) : ""}</span></div>
-    <div class="card kpi"><span class="k">Free assets</span><b>${Rm(summary.free_assets)}</b><span class="d">${b ? delta(a.free_assets, b.free_assets) : ""}</span></div>
-    <div class="card kpi"><span class="k">Cover ratio</span><b>${F2(summary.cover_ratio)}</b><span class="d">${b ? delta(a.cover_ratio, b.cover_ratio, "abs") : ""}</span></div>
-    <div class="card kpi"><span class="k">Market share</span><b>${pct(summary.market_share)}</b><span class="d">${b ? delta(a.market_share, b.market_share, "pp") : ""}</span></div></div>
-    <div class="card"><div class="hd"><h3>Last quarter</h3><span class="note">Quarters are run from the Decisions screen</span></div>
-    <div id="report"><p class="note">Run a quarter to see the report.</p></div></div>`;
-  if (lastReport) showReport(lastReport);
+  $("play-body").innerHTML = renderPlay(summary, rows);
+  if (rows.length) showReport(await py.game("last_report"));
 }
-let lastReport = null;
 
 function render() {
   updateTabs();
@@ -91,7 +84,7 @@ async function newGame() {
   busy("Building the world and running the incumbents' warm-up years. About 20 seconds at 500,000 lives…");
   try {
     summary = await py.game("new_game", JSON.stringify(cfg));
-    lastReport = null; resetDraft();
+    resetDraft();
     await autosave();
     busy(null); render(); show("market"); return;
   } catch (e) { busy(null); render(); showError(e.message, "Could not start the game"); return; }
@@ -99,7 +92,7 @@ async function newGame() {
 
 async function loadSave(text) {
   busy("Replaying the saved game…");
-  try { summary = await py.game("load_save", text); lastReport = null; resetDraft(); busy(null); render(); show("play"); return; }
+  try { summary = await py.game("load_save", text); resetDraft(); busy(null); render(); show("play"); return; }
   catch (e) { busy(null); render(); showError(e.message, "Could not load that save"); return; }
 }
 
@@ -110,7 +103,7 @@ async function runQuarter() {
   try {
     const before = summary;
     const out = await py.game("step", JSON.stringify(dec));
-    summary = out.summary; lastReport = out.report; resetDraft();
+    summary = out.summary; resetDraft();
     await autosave();
     busy(null); render();
     toast(`<b>Year ${before.year}, Q${before.quarter} done.</b><br>Premiums ${Rm(out.report.premiums)}, cover ${F2(out.report.cover_ratio)}, free assets ${Rm(out.report.free_assets_end)}.`);
