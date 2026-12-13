@@ -16,9 +16,10 @@ Per unit of sum insured, for a policy with k steps elapsed:
   A[k]  present value of the death benefit
   D[k]  present value of 1 a year paid in instalments at the start of each step (annuity-due)
   C[k]  the same, but only for steps from the second policy year (what renewal commission rides on)
-so, in rand, with sum insured S, annual premium G, claim expense f, renewal expense e, renewal
+(renewal expense e and renewal commission cr are paid from the second policy year on, as in spec §4.3; aligned
+13 Dec 2026), so, in rand, with sum insured S, annual premium G, claim expense f, renewal expense e, renewal
 commission cr, the gross premium reserve for the future is
-  V[k] = (S + f) A[k] + e D[k] - G (D[k] - cr C[k]).
+  V[k] = (S + f) A[k] + e C[k] - G (D[k] - cr C[k]).
 The net premium reserve uses P = S A[0] / D[0], f = e = cr = 0. Zeroisation floors each
 policy's reserve at 0 (simple, policy by policy: it is not rebuilt from the earlier years).
 """
@@ -89,11 +90,13 @@ def equivalence_price_list(
     claim_expense: float, commission_initial: float, commission_renewal: float, margin: float,
 ) -> np.ndarray:
     """Rate per R1,000 of sum insured for every [sex, age 18..65, term]: the equivalence premium
-    G = ((1 + margin)(S + f) A0 + I + e D0) / (D0 - c0 - cr C0), computed for sum insured S and
+    G = ((S + f) A0 + I + e C0) / (D0 (1 - margin) - c0 - cr C0), computed for sum insured S and
     expressed per R1,000 (so the rand expenses are spread as if every policy were this size)."""
     A0, D0, C0 = (np.moveaxis(x[:, :, :, 0], 0, -1) for x in (tabs.A, tabs.D, tabs.C))  # (sex, age, term)
-    G = ((1 + margin) * (sum_insured + claim_expense) * A0 + initial_expense + renewal_expense * D0) / (
-        D0 - commission_initial - commission_renewal * C0)
+    # spec §4.3 (aligned 13 Dec 2026): G (D0 (1 - lambda) - c0 - cr C0) = (S + f) A0 + I + e C0, with the
+    # renewal expense and renewal commission from policy year 2 on (C0 is the annuity from year 2)
+    G = ((sum_insured + claim_expense) * A0 + initial_expense + renewal_expense * C0) / (
+        D0 * (1 - margin) - commission_initial - commission_renewal * C0)
     return G / sum_insured * 1000.0
 
 
@@ -117,7 +120,59 @@ def reserves(
         V = S * (A - A0 / D0 * D)
     elif method == "gross":
         G = np.asarray(premium, dtype=float)
-        V = (S + claim_expense) * A + renewal_expense * D - G * (D - commission_renewal * C)
+        V = (S + claim_expense) * A + renewal_expense * C - G * (D - commission_renewal * C)
     else:
         raise ValueError("reserve method must be 'gross' or 'net'")
     return np.maximum(V, 0.0) if zeroise else V
+
+
+def explain_policy(
+    tabs: BasisTables, method: str, zeroise: bool, *, sex: int, entry_age: float, term_steps: int, elapsed: int,
+    sum_insured: float, premium: float, claim_expense: float = 0.0, renewal_expense: float = 0.0,
+    commission_renewal: float = 0.0,
+) -> dict:
+    """Every intermediate value behind one policy's reserve in one step, for the calculation sheet.
+
+    (Claude-assisted, 13 Dec 2026, "Build profit test and experience analysis" thread.) `elapsed` = k, the steps
+    gone; the instalment due at the start of step k is paid, the step's death benefit is paid at its end.
+    Returns the inputs, q (annual and for the step), v, the factors A, D, C at k and k + 1, the reserve before and
+    after the step (before = value at the start of step k, before the instalment), the DSAR S + f - V(k+1), and the
+    one-step recursion check: (V_k + net instalment) = v (q (S + f) + p V_{k+1}); its residual is 0 unless the
+    reserve is floored at 0 (zeroisation) or a net reserve is used with f = e = cr = 0.
+    """
+    ti, ai = int(term_index(np.array([term_steps]), tabs.spy)[0]), int(age_index(np.array([entry_age]))[0])
+    sx, k = int(sex), int(elapsed)
+    K = int(term_steps)
+    if not 0 <= k < K:
+        raise ValueError("elapsed must be at least 0 and below the term (expired policies are not valued)")
+    dt, v = tabs.dt, (1.0 + tabs.i) ** -tabs.dt
+    S = float(sum_insured)
+    if method == "net":
+        f_exp = e_exp = cr = 0.0
+        G = S * tabs.A[ti, sx, ai, 0] / tabs.D[ti, sx, ai, 0]
+    elif method == "gross":
+        f_exp, e_exp, cr, G = claim_expense, renewal_expense, commission_renewal, float(premium)
+    else:
+        raise ValueError("reserve method must be 'gross' or 'net'")
+    A0, A1 = tabs.A[ti, sx, ai, k], tabs.A[ti, sx, ai, k + 1]
+    D0, D1 = tabs.D[ti, sx, ai, k], tabs.D[ti, sx, ai, k + 1]
+    C0, C1 = tabs.C[ti, sx, ai, k], tabs.C[ti, sx, ai, k + 1]
+    V0 = (S + f_exp) * A0 + e_exp * C0 - G * (D0 - cr * C0)
+    V1 = (S + f_exp) * A1 + e_exp * C1 - G * (D1 - cr * C1)
+    V0z, V1z = (max(V0, 0.0), max(V1, 0.0)) if zeroise else (V0, V1)
+    q = float(tabs.q_step[sx, ai, k])
+    instalment = G * dt
+    comm = cr * instalment if k >= tabs.spy else 0.0
+    renewal = e_exp * dt if k >= tabs.spy else 0.0  # renewal expense starts in the second policy year
+    cash = instalment - comm - renewal
+    return {
+        "method": method, "zeroised": zeroise, "step": k, "years_elapsed": k * dt, "interest": tabs.i, "dt": dt,
+        "v_step": v, "q_step": q, "p_step": 1.0 - q, "annual_premium": G, "instalment": instalment,
+        "renewal_commission": comm, "renewal_expense": renewal, "net_cash_in": cash,
+        "sum_insured": S, "claim_expense": f_exp,
+        "A_k": A0, "A_k1": A1, "D_k": D0, "D_k1": D1, "C_k": C0, "C_k1": C1,
+        "reserve_before": V0z, "reserve_after": V1z, "reserve_unfloored_before": V0, "reserve_unfloored_after": V1,
+        "dsar": S + f_exp - V1z,
+        "recursion_lhs": V0 + cash, "recursion_rhs": v * (q * (S + f_exp) + (1.0 - q) * V1),
+        "recursion_residual": V0 + cash - v * (q * (S + f_exp) + (1.0 - q) * V1),
+    }
