@@ -7,9 +7,9 @@ import { findingCard, pinnedFinding, wireFindings } from "./findings.js";
 
 const tipped = (label, html) => `<span tabindex="0" data-tip="${tip(html)}">${label} ${q(html)}</span>`;
 const useField = (use, html) => html.replace("<label ", `<label class="tr-use" data-use="${use}" `);
-let treatyPy = null, treatyNow = 0, quoteSeq = 0, quoteTimer = null, lastQuoteKey = "", lastFinding = null;
-/** Give the Reinsurance panel the worker (to fetch quotes) and the current step (to age pinned findings). */
-export function setTreatyApi(py, step) { treatyPy = py; treatyNow = step; lastQuoteKey = ""; }
+let treatyPy = null, treatyNow = 0, quoteSeq = 0, quoteTimer = null, lastQuoteKey = "", lastFinding = null, allFindings = [];
+/** Give the Decisions page the worker (to fetch quotes), the current step (to age pinned findings) and the findings the player owns. */
+export function setTreatyApi(py, step, findings = []) { treatyPy = py; treatyNow = step; lastQuoteKey = ""; allFindings = findings; }
 const treatyBits = () => ({ kind: $("t-kind").value, share: parseFloat($("t-share").value) || 0, retention: parseFloat($("t-ret").value) || 0, limit: parseFloat($("t-lim").value) || null });
 /** The treaty form from the Decisions draft, with the chosen reinsurer: the engine quotes the terms. */
 export const treatyDecision = () => ($("t-kind").value ? [{ ...treatyBits(), reinsurer: $("t-reinsurer").value || "best" }] : null);
@@ -19,8 +19,10 @@ export function syncTreaty() {
   box.hidden = !t;
   box.querySelectorAll(".tr-use").forEach((el) => { el.style.display = t && t.uses.includes(el.dataset.use) ? "" : "none"; });
   $("tr-what").innerHTML = t ? `<b>${t.name}.</b> ${t.what} Fill in the boxes below.` : "Choose a treaty type to see the boxes it needs.";
-  const pin = pinnedFinding("reinsurance"), slot = $("tr-pins");
-  if (slot) slot.innerHTML = pin ? findingCard(pin, { now: treatyNow, pinned: true }) : "";
+  for (const [name, id] of [["reinsurance", "tr-pins"], ["pricing", "tr-pins-pricing"]]) {
+    const pin = pinnedFinding(name), slot = $(id);
+    if (slot) slot.innerHTML = pin ? findingCard(pin, { now: treatyNow, pinned: true }) : "";
+  }
   const key = JSON.stringify(treatyBits());
   if (!t) { $("tr-finding").innerHTML = ""; lastQuoteKey = ""; return; }
   if (key === lastQuoteKey || !treatyPy) return;
@@ -34,11 +36,13 @@ export function syncTreaty() {
     } catch (e) { if ($("tr-finding")) $("tr-finding").innerHTML = `<p class="note">Quotes are not available: ${e.message ?? e}</p>`; }
   }, 250);
 }
+const openPricingBasis = () => { const g = $("grp-basis"); if (g) { g.open = true; g.scrollIntoView({ block: "center" }); } };
 /** The "Use it" button on a quote: fill the treaty form with that quote's treaty (the player still presses Run quarter). */
 export function wireTreatyFindings(form, onChange) {
   if (form.dataset.fw) return;
   form.dataset.fw = "1";
-  wireFindings(form, () => lastFinding, (pre, slot) => {
+  wireFindings(form, (key) => (lastFinding?.key === key ? lastFinding : allFindings.find((f) => f.key === key)), (pre, slot) => {
+    if (slot === "pricing") { if (pre) { $("b-m").value = pre.multiplier; openPricingBasis(); } onChange(); return; }
     if (slot !== "reinsurance") return;
     if (pre) {
       $("t-kind").value = pre.kind; $("t-share").value = pre.share ?? 0; $("t-ret").value = pre.retention ?? 0; $("t-lim").value = pre.limit ?? 0; $("t-reinsurer").value = pre.reinsurer;
@@ -98,9 +102,12 @@ export const RESEARCH = {
   rate_outlook: { name: "Interest-rate outlook", what: "The rate model's forecast of where asset yields may go: the expected path and a range. The chart appears in the Pricing basis rates panel.", use: "Choosing the interest rate in your pricing basis, and how cautious to be.", effort: "Money only; arrives next quarter.", status: "built" },
   lapse_survey: { name: "Lapse survey", what: "Why people leave: lapses by cause (price rise, a cheaper rival, hardship) and by how long the policy has run.", use: "Deciding whether to allow for lapses in pricing and how much.", effort: "Money only (a larger fee); arrives next quarter.", status: "built" },
   lapse_study: { name: "Industry lapse study", what: "The same industry-wide lapse findings, bought at a lower price when you want only the numbers.", use: "As the lapse survey.", effort: "Money only; arrives next quarter.", status: "built" },
-  mortality_study: { name: "Industry mortality study", what: "How industry mortality compares with the standard tables, by underwriting level and by how long the policy has run.", use: "Choosing a table and multiplier you can trust.", effort: "Money only. The findings page is not built yet, so for now buying it only costs money.", status: "planned" },
+  mortality_study: { name: "Industry pooled mortality data", what: "Every other insurer's policies, two years old: deaths against what your pricing table expects, by age, sex, channel, underwriting level and policy year. Large, but the market's mix is not yours.", use: "Pooled with your own data in your mortality investigation, so your multiplier is not guessed from a thin book.", effort: "Money only; arrives next quarter.", status: "built" },
+  mortality_data_reinsurer: { name: "Reinsurer's pooled data", what: "The books of the other insurers that cede to your reinsurer, up to last quarter. Close to your own mix, so a better guide than the industry. Free once you hold a treaty.", use: "As the industry data, with a higher relevance grade.", effort: "Needs a treaty; arrives next quarter.", status: "built" },
+  mortality_data_rival: { name: "A rival's book (consultant)", what: "One rival's whole book, up to last quarter, anonymised. Current, but only as like yours as that rival is.", use: "As the industry data. Useful when a rival sells to the same people you do.", effort: "Money only; arrives next quarter.", status: "built" },
 };
 const PROJECTS = [
+  ["Own mortality investigation", "Actual against expected deaths in your own book, with intervals, blended with any external data you have bought. Takes one valuation actuary-quarter.", "Valuation team"],
   ["Reprice a product", "Change prices or assumptions after the set-up quarter. Takes one pricing actuary-quarter and waits for a free actuary.", "Pricing team"],
   ["Change the pricing basis", "Switch table, multiplier or interest for pricing. One pricing project.", "Pricing team"],
   ["Model upgrade", "Level 0 to 1 gives the full profit test with NPV, IRR and margin (one pricing project). Level 1 to 2 adds stress tests and capital (two more).", "Pricing team"],
@@ -114,7 +121,7 @@ export function projectsPanel(v) {
     const x = RESEARCH[r] ?? { name: r.replaceAll("_", " "), what: "", use: "", effort: "", status: "built" };
     const own = bought[r] != null;
     const html = `<b>${x.name}</b><p>${x.what}</p><p><b>Useful for:</b> ${x.use}</p><p><b>Effort:</b> ${x.effort} Costs <b>${R(a.fees[r])}</b>.</p>`;
-    return `<label class="res-card${own ? " owned" : ""}" tabindex="0" data-tip="${tip(html)}"><input class="research" value="${r}" type="checkbox">
+    return `<label class="res-card${own ? " owned" : ""}" tabindex="0" data-tip="${tip(html)}"><input class="research" value="${r}" type="checkbox" ${r === "mortality_data_reinsurer" && !v.has_treaty ? "disabled title=\"Needs a treaty first\"" : ""}>
       <span><b>${x.name}</b> ${x.status === "planned" ? `<span class="note">(findings coming later)</span>` : ""}<span class="note">${x.what}</span>
       <span class="res-meta"><b>${R(a.fees[r])}</b> · ${x.effort.split(";")[0]}${own ? " · <b class=\"up\">bought before</b>" : ""}</span></span></label>`;
   }).join("");
@@ -122,10 +129,12 @@ export function projectsPanel(v) {
     <h4>Research reports <span class="note">tick to buy this quarter; hover for what each does and what it costs</span></h4>
     <div class="res-grid">${rows}</div>
     <h4 style="margin-top:1rem">Projects <span class="note">use actuary time, not money</span></h4>
+    <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Own mortality investigation</b><p>Compares your actual deaths with what your pricing table expects, cut by age, sex, channel, underwriting level and policy year, with a range for each. Your data's weight (credibility) grows with expected deaths, so early on the answer leans on pooled external data.</p><p>A valuation actuary-quarter. Buy external data first for a better answer.</p>")}"><input id="pr-mort" type="checkbox"><span><b>Queue an own mortality investigation</b><span class="note">${(v.finding_steps ?? {}).own_mortality_study != null ? "Run before; run it again to update." : "Shows if your prices are right for the deaths you are seeing."} Needs a valuation actuary (not in Q4).</span></span></label>
     <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Model upgrade</b><p>Level 0 to 1 gives the full profit test grid with NPV, IRR and margin, one pricing project. Level 1 to 2 adds stress tests and capital, two more. Needs a pricing actuary.</p>")}"><input id="pr-model" type="checkbox"><span><b>Queue a model upgrade project</b><span class="note">Lifts your profit-test model one level. Needs a pricing actuary; waits in the queue until one is free.</span></span></label>
     <table class="cmp proj"><thead><tr><th>Project</th><th>What it does</th><th>Whose time</th></tr></thead><tbody>${PROJECTS.map(([n, w, t]) => `<tr><td><b>${n}</b></td><td>${w}</td><td>${t}</td></tr>`).join("")}</tbody></table>
     <div class="mkt-grid"><div class="card inner"><div class="note">Capacity this quarter (projects)</div><div class="mini"><span>Valuation team</span><b>${cap("valuation").toFixed(1)}</b></div><div class="mini"><span>Pricing team</span><b>${cap("pricing").toFixed(1)}</b></div><div class="mini"><span>Product team</span><b>${cap("product").toFixed(1)}</b></div><div class="note">Hire actuaries and graduates in Staffing to raise it.</div></div>
       <div class="card inner"><div class="note">Waiting in the queue</div><div class="big">${queue.length}</div><div class="note">${queue.length ? queue.map((x) => x.replaceAll("_", " ")).join(", ") : "Nothing is waiting."}</div></div></div>
+    ${(v.findings ?? []).length ? `<h4 style="margin-top:1rem">Your findings <span class="note">what the reports and studies found, and what it means for you</span></h4>${v.findings.map((f) => findingCard(f, { now: v.step })).join("")}` : ""}
     ${locked([{ name: "In-house research analyst", what: "A hired analyst who produces reports instead of buying them.", how: "planned as a hire on Staffing" }])}`;
 }
 

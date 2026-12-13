@@ -58,6 +58,7 @@ from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
 from deathstrain.reinsurers import Book, net_scr, settle
+from deathstrain.studies import SOURCES, exposure, external_card, external_pool, own_study
 from deathstrain.shareholders import (
     COST_OF_EQUITY, apply_shareholder_levers, board_fires, embedded_value, net_worth, outstanding_years, update_price,
 )
@@ -165,6 +166,18 @@ def new_game(config: GameConfig, seed: int, inputs: WorldInputs, names: tuple[st
 # ---------------------------------------------------------------------------
 
 
+def _own_exposure(state: State, ins: Insurer):
+    pol, spy = state.policies, state.config.steps_per_year
+    q = basis_tables(state.world, ins.pricing_basis, state.config.dt).q_step
+    return q, exposure(pol, pol.insurer == ins.id, q, state.step, spy)
+
+
+def _pool_source(state: State, ins: Insurer, src: str) -> None:
+    q, own = _own_exposure(state, ins)
+    pool = external_pool(state, ins, src, q, own)
+    ins.research_findings[src] = {"data": pool, "card": external_card(pool, own, state.step)}
+
+
 def _finish_project(state: State, ins: Insurer, payload: dict) -> None:
     """Carry out a finished project's change (the payload was checked when it was queued)."""
     what = payload["what"]
@@ -187,6 +200,10 @@ def _finish_project(state: State, ins: Insurer, payload: dict) -> None:
         code = payload["code"]
         if code not in ins.products:
             ins.products[code] = ProductLine(code, status="launching", launch_countdown=state.world.sim.launch_steps)
+    elif what == "own_mortality_study":
+        q, _ = _own_exposure(state, ins)
+        res = own_study(state, ins, q, ins.pricing_basis.multiplier, float(ins.exp_last.expected_n.sum()))
+        ins.research_findings["own_mortality_study"] = {"card": res["finding"], "summary": {k_: v for k_, v in res.items() if k_ != "finding"}}
     elif what == "model_upgrade":
         line = ins.products.get(payload["code"])
         if line is not None and line.model_level < 2:
@@ -215,6 +232,8 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
     for basis in (d.pricing_basis, d.reserving_basis):
         if basis is not None:
             basis_tables(w, basis, dt)  # fails early on an unknown table
+    if "mortality_data_reinsurer" in d.buy_research and not any(t.reinsurer and t.active_at(k) for t in [*ins.treaties, *d.reinsure]):
+        raise ValueError("the reinsurer's data comes with a treaty: take one out first")
     snapshot = (copy.deepcopy(ins.operations), ins.assets)
     try:  # staff, offices, loans: a refused lever changes none of them
         one_offs = apply_levers(ins, d, k, dt, w.ops, rates.price_index(state, k)) + apply_finance(ins, d, k, state.config.steps_per_year, w.ops)
@@ -258,6 +277,8 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
                & (pol.reviewable == 1) & ((k - pol.entry_q.astype(int)) >= w.ops.review_guarantee_years * spy))
         pol.premium[hit] = (pol.premium[hit].astype(float) * (1.0 + pct)).astype(pol.premium.dtype)
         line.last_review_step = k
+    if "own_mortality_study" in d.projects and "own_mortality_study" not in ins.operations.project_queue:
+        queue_project(ins, "own_mortality_study", {"what": "own_mortality_study"}, k)
     if "model_upgrade" in d.projects:
         live = [ln for ln in ins.products.values() if ln.status == "live" and ln.model_level < 2]
         if live:
@@ -450,6 +471,9 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             ins.research_findings["industry_stats"] = market_overview(state, ins.name)
         if bought.get("expense_survey") == k:
             ins.research_findings["expense_survey"] = expense_survey(state, ins.name)
+        for src in SOURCES:  # external mortality data to pool with your own (studies.py)
+            if bought.get(src) == k:
+                _pool_source(state, ins, src)
     exited = before & ~pol.in_force
     expired = exited & (pol.exit_reason == 3)
     lapsed = exited & (pol.exit_reason == 2)
