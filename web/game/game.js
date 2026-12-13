@@ -177,7 +177,22 @@ function updateSizeNote() {
     : "500,000 lives is the design size: a new game takes about 10 seconds (it starts building while you read this page, so often less) and each quarter about 1 second on a typical laptop.";
 }
 
+/** "Live since 18:57 (5 min ago) · 4c3e255": when the deployed version was built, in the viewer's own time zone. */
+async function showBuild() {
+  try {
+    const b = await (await fetch("../build.json", { cache: "no-store" })).json(), t = new Date(b.built);
+    const show = () => {
+      const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
+      const ago = mins < 1 ? "just now" : mins < 60 ? `${mins} min ago` : mins < 2880 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / 1440)} days ago`;
+      const when = t.toLocaleString("en-ZA", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+      $("build").textContent = `Live since ${when} (${ago}) · ${b.commit === "local" ? "local build" : b.commit}`;
+    };
+    show(); setInterval(show, 60000);
+  } catch { $("build").textContent = ""; }
+}
+
 async function main() {
+  showBuild();
   document.querySelectorAll(".nav[data-screen]").forEach((t) => {
     const [, , label] = SCREENS[t.dataset.screen];
     t.innerHTML = ICON[t.dataset.screen] + `<span>${label}</span>`;
