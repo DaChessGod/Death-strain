@@ -9,10 +9,41 @@ const tipped = (label, html) => `<span tabindex="0" data-tip="${tip(html)}">${la
 const useField = (use, html) => html.replace("<label ", `<label class="tr-use" data-use="${use}" `);
 let treatyPy = null, treatyNow = 0, quoteSeq = 0, quoteTimer = null, lastQuoteKey = "", lastFinding = null, allFindings = [];
 /** Give the Decisions page the worker (to fetch quotes), the current step (to age pinned findings) and the findings the player owns. */
-export function setTreatyApi(py, step, findings = []) { treatyPy = py; treatyNow = step; lastQuoteKey = ""; allFindings = findings; }
+export function setTreatyApi(py, step, findings = []) { treatyPy = py; treatyNow = step; lastQuoteKey = ""; lastFinding = null; allFindings = findings; }
 const treatyBits = () => ({ kind: $("t-kind").value, share: parseFloat($("t-share").value) || 0, retention: parseFloat($("t-ret").value) || 0, limit: parseFloat($("t-lim").value) || null });
 /** The treaty form from the Decisions draft, with the chosen reinsurer: the engine quotes the terms. */
 export const treatyDecision = () => ($("t-kind").value ? [{ ...treatyBits(), reinsurer: $("t-reinsurer").value || "best" }] : null);
+
+const money = (x) => (x == null || !isFinite(x) ? "–" : Rm(x));
+const arrow = (a, b, fmt, goodDown = true) => { const same = Math.abs((a ?? 0) - (b ?? 0)) < 1e-9; return `${fmt(a)} → <b${same ? "" : ` class="${(b < a) === goodDown ? "up" : "down"}"`}>${fmt(b)}</b>`; };
+/** The quotes side by side, one column a reinsurer, the chosen one highlighted. Everything is in the finding, so changing reinsurer needs no new call. */
+function quoteCompare(f) {
+  const sel = $("t-reinsurer")?.value || "best", chosen = sel === "best" ? f.best : sel, pr = f.proportional;
+  const ratio = (x) => (x == null ? "–" : x.toFixed(2));
+  const rows = [
+    pr ? ["Commission to you", (i) => P(i.commission, 1)] : ["Rate (share of your premium)", (i) => P(i.rate, 2)],
+    [pr ? "Share of premium ceded" : "Share of sum at risk covered", (i) => P(i.cession, 0)],
+    ...(pr && f.quotes[0].financing ? [["First-year allowance", (i) => `${P(i.financing, 0)} at ${P(i.interest, 1)}`]] : []),
+    ["Premium ceded a year", (i) => money(i.ceded_premium)],
+    ...(pr ? [["Commission paid back a year", (i) => money(i.commission_back)]] : []),
+    ["Expected recoveries a year", (i) => money(i.expected_recoveries)],
+    ["Net cost a year", (i) => `<b>${money(i.net_cost)}</b>`],
+    ["Requirement from your book", (i) => arrow(i.need_before, i.need_after, money)],
+    ["SCR you must hold (minimum applies)", (i) => arrow(i.scr_before, i.scr_after, money)],
+    ["Solvency cover", (i) => arrow(i.cover_before, i.cover_after, ratio, false)],
+    ["Capital freed", (i) => money(i.capital_freed)],
+    ["Counterparty charge", (i) => money(i.counterparty)],
+  ];
+  const head = f.quotes.map((i) => `<th class="${i.reinsurer === chosen ? "sel" : ""}"><button type="button" class="ghost" data-pick-re="${i.reinsurer}">${i.reinsurer}${i.reinsurer === f.best ? " · cheapest" : ""}</button></th>`).join("");
+  const body = rows.map(([lab, fn]) => `<tr><th scope="row">${lab}</th>${f.quotes.map((i) => `<td class="${i.reinsurer === chosen ? "sel" : ""}">${fn(i)}</td>`).join("")}</tr>`).join("");
+  const use = { ...f.use, label: `Pin the ${chosen} quote beside this decision`, prefill: { ...f.use.prefill, reinsurer: chosen } };
+  return `<div class="finding quotes" data-finding="${f.key}"><div class="fc-hd"><b>${f.title}</b><span class="note">click a reinsurer to compare · ${sel === "best" ? "cheapest selected" : chosen + " selected"}</span></div>
+    <table class="cmp fc-tbl qc"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table>
+    <div class="fc-part"><span class="fc-lab">What it means for you</span><p>${f.means}</p></div>
+    <details class="fc-notes"><summary>More about the reinsurers</summary>${f.notes.map((n) => `<p class="note">${n}</p>`).join("")}</details>
+    <div class="fc-use"><button type="button" data-use-finding="${JSON.stringify(use.prefill).replace(/"/g, "&quot;")}" data-decision="reinsurance" data-key="${f.key}">${use.label} →</button></div></div>`;
+}
+const showQuotes = () => { if (lastFinding && $("tr-finding")) $("tr-finding").innerHTML = quoteCompare(lastFinding); };
 export function syncTreaty() {
   const k = $("t-kind")?.value, t = TREATY[k], box = $("tr-fields");
   if (!box) return;
@@ -24,28 +55,29 @@ export function syncTreaty() {
     if (slot) slot.innerHTML = pin ? findingCard(pin, { now: treatyNow, pinned: true }) : "";
   }
   const key = JSON.stringify(treatyBits());
-  if (!t) { $("tr-finding").innerHTML = ""; lastQuoteKey = ""; return; }
-  if (key === lastQuoteKey || !treatyPy) return;
+  if (!t) { $("tr-finding").innerHTML = ""; lastQuoteKey = ""; lastFinding = null; return; }
+  if (key === lastQuoteKey) { showQuotes(); return; }  // only the reinsurer changed: highlight, no new call
   lastQuoteKey = key;
+  $("tr-finding").classList.add("busy");
   clearTimeout(quoteTimer);
   quoteTimer = setTimeout(async () => {
     const my = ++quoteSeq;
     try {
       const f = JSON.parse(await treatyPy.game("reinsurance_quotes", JSON.stringify(treatyBits())));
-      if (my === quoteSeq && f && $("tr-finding")) { lastFinding = f; $("tr-finding").innerHTML = findingCard(f, { now: treatyNow }); }
+      if (my === quoteSeq && f && $("tr-finding")) { lastFinding = f; showQuotes(); $("tr-finding").classList.remove("busy"); }
     } catch (e) { if ($("tr-finding")) $("tr-finding").innerHTML = `<p class="note">Quotes are not available: ${e.message ?? e}</p>`; }
-  }, 250);
+  }, 120);
 }
-const openPricingBasis = () => { const g = $("grp-basis"); if (g) { g.open = true; g.scrollIntoView({ block: "center" }); } };
 /** The "Use it" button on a quote: fill the treaty form with that quote's treaty (the player still presses Run quarter). */
 export function wireTreatyFindings(form, onChange) {
   if (form.dataset.fw) return;
   form.dataset.fw = "1";
+  form.addEventListener("click", (e) => { const b = e.target.closest("[data-pick-re]"); if (b) { $("t-reinsurer").value = b.dataset.pickRe; onChange(); } });
   wireFindings(form, (key) => (lastFinding?.key === key ? lastFinding : allFindings.find((f) => f.key === key)), (pre, slot) => {
     if (slot === "pricing") { if (pre) { $("b-m").value = pre.multiplier; openPricingBasis(); } onChange(); return; }
     if (slot !== "reinsurance") return;
     if (pre) {
-      $("t-kind").value = pre.kind; $("t-share").value = pre.share ?? 0; $("t-ret").value = pre.retention ?? 0; $("t-lim").value = pre.limit ?? 0; $("t-reinsurer").value = pre.reinsurer;
+      $("t-kind").value = pre.kind; $("t-share").value = pre.share ?? 0; if ($("t-share-r")) $("t-share-r").value = pre.share ?? 0; $("t-ret").value = pre.retention ?? 0; $("t-lim").value = pre.limit ?? 0; $("t-reinsurer").value = pre.reinsurer;
       lastQuoteKey = "";
     }
     onChange();
@@ -88,7 +120,7 @@ export const reinsurancePanel = (v) => `<div class="info" style="margin-bottom:.
   </div>
   <div id="tr-what" class="note" style="margin:.5rem 0"></div>
   <div class="grid" id="tr-fields" hidden>
-    ${useField("share", fieldLabel("Share ceded", "Quota shares: the fraction of premium and claims you hand over (0.3 is 30%).", `<span class="inp"><input id="t-share" type="number" step="0.05" value="0.3"><em>fraction</em></span>`))}
+    ${useField("share", fieldLabel("Share ceded", "Quota shares: the fraction of premium and claims you hand over (0.3 is 30%).", `<span class="inp"><input id="t-share-r" type="range" min="0.05" max="1" step="0.05" value="0.3"><input id="t-share" type="number" step="0.05" value="0.3"><em>fraction</em></span>`))}
     ${useField("ret", fieldLabel("Retention", "What you keep: surplus, the cover per policy you hold yourself; excess of loss, the size of claim (or yearly total) before the reinsurer pays.", `<span class="inp"><input id="t-ret" type="number" step="100000" value="0"><em>R</em></span>`))}
     ${useField("lim", fieldLabel("Limit", "The most the reinsurer pays per claim (or per year for aggregate treaties).", `<span class="inp"><input id="t-lim" type="number" step="1000000" value="0"><em>R</em></span>`))}
   </div>
