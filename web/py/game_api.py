@@ -13,6 +13,7 @@ import math
 
 import numpy as np
 
+from deathstrain.market import MarketAssumptions
 from deathstrain.bots import default_rivals, new_market_game
 from deathstrain.game_state import (
     OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, TREATY_KINDS, UNDERWRITING_LEVELS,
@@ -53,11 +54,16 @@ def _dumps(o) -> str:
     return json.dumps(jsonable(o), separators=(",", ":"))
 
 
-def inputs():
+# The engine default is 0.08 (A-MKT-SHOP): a market of about 20,000 policies at 500,000 lives, too few for A/E to mean
+# anything. The game default is 0.4 (about 90,000 policies after a few years); the Start screen can change it.
+DEFAULT_MARKET_ACTIVITY = 0.4
+
+
+def inputs(market_activity: float = DEFAULT_MARKET_ACTIVITY):
     global _inputs
-    if _inputs is None:
-        _inputs = load_world_inputs()
-    return _inputs
+    if _inputs is None or _inputs[0] != market_activity:
+        _inputs = (market_activity, load_world_inputs(market=MarketAssumptions(shop_share=float(market_activity))))
+    return _inputs[1]
 
 
 def options() -> str:
@@ -69,6 +75,7 @@ def options() -> str:
         "n_lives": {"default": 500_000, "min": 10_000, "max": 1_000_000},
         "horizon_years": {"default": 20, "min": 20, "max": 40},
         "dt": [1.0, 0.25],
+        "market_activity": {"default": DEFAULT_MARKET_ACTIVITY, "engine_default": 0.08, "min": 0.04, "max": 1.0},
     })
 
 
@@ -76,7 +83,8 @@ def _build(cfg: dict):
     config = GameConfig(n_lives=int(cfg.get("n_lives", 500_000)), dt=float(cfg.get("dt", 0.25)),
                         horizon_years=int(cfg.get("horizon_years", 20)))
     rivals = default_rivals(int(cfg.get("n_incumbents", 4)), int(cfg.get("n_startups", 8)))
-    return new_market_game(config, int(cfg.get("seed", 1)), inputs(), (PLAYER,), rivals,
+    return new_market_game(config, int(cfg.get("seed", 1)), inputs(float(cfg.get("market_activity", DEFAULT_MARKET_ACTIVITY))),
+                           (PLAYER,), rivals,
                            warmup_years=int(cfg.get("warmup_years", 3)))
 
 
@@ -213,7 +221,8 @@ def step(decisions_json: str = "{}") -> str:
     raw = json.loads(decisions_json or "{}")
     ins = m.state.insurers[PLAYER]
     if not raw and ins.decisions is None:  # stepping with no decisions at set-up: modest marketing so you sell
-        raw = {"marketing_budget": m.state.world.ops.marketing_m0, "note": "starter defaults"}
+        raw = {"marketing_budget": 1_000_000, "sign_broker": True, "channels_on": {"broker": True, "direct": True},
+               "move_office_to": "large", "note": "starter defaults"}
     dec = decisions_from(raw)
     reports = m.play({PLAYER: dec})
     _log(reports[PLAYER], m.state)
