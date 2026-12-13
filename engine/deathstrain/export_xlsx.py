@@ -19,7 +19,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from deathstrain.capital import TAX_RATE, TRUSTEE_TAX_RATE
+from deathstrain.capital import SETOFF_SHARE, TAX_RATE, TRUSTEE_TAX_RATE
 from deathstrain.profit_test import ModelPoint, ProfitAssumptions, metrics, project
 
 YELLOW = PatternFill("solid", fgColor="FFF2CC")
@@ -30,7 +30,7 @@ FIRST = 31  # first row of the by-year table on the Assumptions sheet (year 1)
 # Assumptions sheet cells (column B)
 CELL = {
     "sex": 3, "age": 4, "n": 5, "S": 6, "G": 7, "i": 8, "iA": 9, "r": 10, "I": 11, "e": 12, "f": 13, "c0": 14,
-    "cr": 15, "pen": 16, "sv": 17, "j": 18, "zero": 19, "tax_on": 20, "tax": 21, "trustee": 22, "regime": 23,
+    "cr": 15, "pen": 16, "sv": 17, "j": 18, "zero": 19, "tax_on": 20, "tax": 21, "trustee": 22, "regime": 23, "cap": 24,
 }
 
 
@@ -92,6 +92,7 @@ def write_profit_test_xlsx(path: str, mp: ModelPoint, a: ProfitAssumptions, basi
         ("tax", "Tax rate on profit", TAX_RATE, "risk products"),
         ("trustee", "Trustee tax rate on investment income", TRUSTEE_TAX_RATE, "individual-fund products"),
         ("regime", "Individual-fund product? (1 yes, 0 no)", 1 if mp.product.tax_regime == "individual" else 0, ""),
+        ("cap", "Assessed-loss set-off cap (share of the year's profit)", SETOFF_SHARE, "R1m floor belongs to a whole company"),
     ]
     for key, label, val, note in scalars:
         r = CELL[key]
@@ -188,8 +189,8 @@ def write_profit_test_xlsx(path: str, mp: ModelPoint, a: ProfitAssumptions, basi
             17: f"=M{r}-O{r}+P{r}",
             18: f"=B{r}*Q{r}",
             19: 0 if t == 1 else f"=U{pr}",
-            20: f"=IF(R{r}<=0,0,{_ref('tax')}*(R{r}-MIN(S{r},R{r})))",
-            21: f"=IF(R{r}<=0,S{r}-R{r},S{r}-MIN(S{r},R{r}))",
+            20: f"=IF(R{r}<=0,0,{_ref('tax')}*(R{r}-MIN(S{r},R{r},{_ref('cap')}*R{r})))",
+            21: f"=IF(R{r}<=0,S{r}-R{r},S{r}-MIN(S{r},R{r},{_ref('cap')}*R{r}))",
             22: f"=IF({_ref('regime')}=1,{_ref('trustee')}*B{r}*H{r},T{r})",
             23: f"=R{r}-IF({_ref('tax_on')}=1,V{r},0)",
             24: f"=(1+{_ref('r')})^-A{r}",

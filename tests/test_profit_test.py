@@ -318,14 +318,14 @@ def test_tax_assessed_loss_and_rates():
     a = ProfitAssumptions(**{**a.__dict__, "after_tax": True})
     g = project(mp, a)
     pre = g.pretax_signature
-    # hand: year 1 is a loss (carried), later profits are set off against it, then taxed at 27%
+    # hand: year 1 is a loss (carried), later profits are set off against it, then taxed at 27% (set-off capped at 80% of the year's profit)
     loss, expect = 0.0, []
     for x in pre:
         if x <= 0:
             expect.append(0.0)
             loss -= x
         else:
-            used = min(loss, x)
+            used = min(loss, x, 0.8 * x)
             expect.append(TAX_RATE * (x - used))
             loss -= used
     assert pre[0] < 0 and g.tax == pytest.approx(expect)

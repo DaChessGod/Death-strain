@@ -114,9 +114,10 @@ def test_equivalence_price_gives_zero_value_at_issue():
                       elapsed=np.zeros(3, int), sum_insured=np.full(3, S), premium=G,
                       claim_expense=pa.claim_expense, renewal_expense=pa.renewal_expense,
                       commission_renewal=pa.commission_renewal)
-        A0 = tabs.A[2, sex, ages.astype(int) - 18, 0]
-        # the equivalence price makes V0 = -(I + c0 G + margin (S + f) A0): the first-year costs and the margin
-        expected = -(pa.initial_expense + pa.commission_initial * G + pa.margin * (S + pa.claim_expense) * A0)
+        # spec §4.3: G (D0 (1 - lambda) - c0 - cr C0) = (S + f) A0 + I + e C0, so V0 = -(I + c0 G + lambda G D0):
+        # the first-year costs and the margin (renewal expense and commission start in year 2)
+        D0 = tabs.D[2, sex, ages.astype(int) - 18, 0]
+        expected = -(pa.initial_expense + pa.commission_initial * G + pa.margin * G * D0)
         assert V0 == pytest.approx(expected, rel=1e-9)
 
 
@@ -249,6 +250,11 @@ def test_scr_tax_and_status_rules():
     assert scr_proxy(np.array([0.01, 0.02]), np.array([100.0, 200.0])) == pytest.approx(
         2.576 * np.sqrt(0.01 * 0.99 * 1e4 + 0.02 * 0.98 * 4e4))
     assert tax_due(-100, 50) == (0.0, 150) and tax_due(100, 30) == (pytest.approx(0.27 * 70), 0)
+    # set-off cap: the greater of R1m and 80% of taxable income
+    assert tax_due(100, 1e9) == (0.0, 1e9 - 100)  # profit under R1m: the whole profit can be shielded
+    t5, left = tax_due(5e6, 1e9)  # R5m profit: set-off capped at 80% = R4m, so R1m is taxed
+    assert t5 == pytest.approx(0.27 * 1e6) and left == pytest.approx(1e9 - 4e6)
+    assert tax_due(5e6, 1e6) == (pytest.approx(0.27 * 4e6), 0)  # loss smaller than the cap: all used
     assert status_for(100, 50, 10, "active") == "active" and status_for(100, 50, -1, "active") == "supervision"
     assert status_for(40, 50, -20, "active") == "ruined" and status_for(500, 50, 400, "ruined") == "ruined"
 
