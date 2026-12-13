@@ -269,6 +269,7 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-SALACT` | `operations.OpsAssumptions.salary_actuary` | 1.4e+06 | Placeholder | Actuary cost to company (rand a year) | actuary cost to company |
 | `A-OPS-SALGRAD` | `operations.OpsAssumptions.salary_graduate` | 450000 | Placeholder | Graduate actuary cost to company at the market rate (rand a year) | graduate actuary pay |
 | `A-OPS-SALOPS` | `operations.OpsAssumptions.salary_operations` | 320000 | Placeholder | Operations clerk cost to company (rand a year) | operations clerk cost to company |
+| `A-OPS-SALTRAIN` | `operations.OpsAssumptions.salary_trainee` | ((grad_underwriter, 250000), (grad_operations, 150000)) | Placeholder | Trainee underwriter and clerk cost to company at the market rate (rand a year) | trainee underwriter and clerk pay |
 | `A-OPS-SALUW` | `operations.OpsAssumptions.salary_underwriter` | 550000 | Placeholder | Underwriter cost to company (rand a year) | underwriter cost to company |
 | `A-OPS-SCALEHI` | `operations.OpsAssumptions.scale_book_hi` | 10000 | Placeholder | In-force policies at which the scale gain is at its maximum | economy of scale: book size at the maximum gain |
 | `A-OPS-SCALELO` | `operations.OpsAssumptions.scale_book_lo` | 500 | Placeholder | In-force policies at which the scale gain starts | economy of scale: book size where the gain starts |

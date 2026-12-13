@@ -17,12 +17,26 @@ from dataclasses import dataclass
 import numpy as np
 
 from deathstrain.game_state import (
-    BUILDING_RECOGNISED, Decisions, Insurer, OFFICE_SIZES, ROLES, TEAMS, UNDERWRITING_LEVELS,
+    BUILDING_RECOGNISED, Decisions, Insurer, OFFICE_SIZES, ROLES, STUDY_TEAMS, TEAMS, UNDERWRITING_LEVELS,
 )
 from deathstrain.state import assumption
 
 ACTUARY_ROLES = ("actuary_valuation", "actuary_pricing", "actuary_product")
-GRAD_ROLES = ("grad_valuation", "grad_pricing", "grad_product")
+GRAD_ROLES = ("grad_valuation", "grad_pricing", "grad_product", "grad_underwriter", "grad_operations")
+
+
+def qualified_role(grad: str) -> str:
+    """The role a graduate or trainee becomes: grad_pricing -> actuary_pricing, grad_underwriter -> underwriter."""
+    key = grad.split("_", 1)[1]
+    return f"actuary_{key}" if key in TEAMS else key
+
+
+def effective_staff(ops, oa, role: str) -> float:
+    """Capacity-equivalent head-count of underwriters or operations clerks: qualified staff plus trainees (up to the supervision
+    limit, less their time in training)."""
+    g = ops.staff[f"grad_{role}"]
+    q = ops.staff[role]
+    return q + (oa.grad_output * min(g, oa.grad_per_actuary * q) * oa.study(ops.study[role])[1] if q >= 1 else 0.0)
 PRICING_KINDS = ("reprice", "pricing_basis", "model_upgrade")
 UW_UNITS = {"full": 1.0, "simplified": 0.25, "none": 0.0}  # underwriter time per application
 
@@ -33,6 +47,7 @@ class OpsAssumptions:
     salary_operations: float = assumption(320_000.0, "A-OPS-SALOPS", "Operations clerk cost to company (rand a year)")
     salary_actuary: float = assumption(1_400_000.0, "A-OPS-SALACT", "Actuary cost to company (rand a year)")
     salary_graduate: float = assumption(450_000.0, "A-OPS-SALGRAD", "Graduate actuary cost to company at the market rate (rand a year)")
+    salary_trainee: tuple = assumption((("grad_underwriter", 250_000.0), ("grad_operations", 150_000.0)), "A-OPS-SALTRAIN", "Trainee underwriter and clerk cost to company at the market rate (rand a year)")
     grad_output: float = assumption(0.4, "A-OPS-GRADOUT", "Projects a quarter one graduate adds, as a share of a qualified actuary's one")
     grad_per_actuary: float = assumption(3.0, "A-OPS-GRADSUP", "Graduates one qualified actuary can supervise usefully")
     # study level: (study cost a graduate a year, share of time left for work, chance of qualifying in a year)
@@ -113,7 +128,7 @@ class OpsAssumptions:
     def salary(self, role: str, pay: float = 1.0) -> float:
         """Cost to company a year at the market rate (times `pay`, the player's pay multiple)."""
         base = {"underwriter": self.salary_underwriter, "operations": self.salary_operations}.get(
-            role, self.salary_graduate if role in GRAD_ROLES else self.salary_actuary)
+            role, dict(self.salary_trainee).get(role, self.salary_graduate) if role in GRAD_ROLES else self.salary_actuary)
         return base * pay
 
     def study(self, level: str) -> tuple[float, float, float]:
@@ -198,21 +213,21 @@ def staff_turnover(ins: Insurer, rng, dt: float, oa: OpsAssumptions) -> dict:
     ops = ins.operations
     left, qualified = {}, {}
     for r in ROLES:
-        n = ops.staff[r]
-        team = r.split("_", 1)[1] if r in ACTUARY_ROLES or r in GRAD_ROLES else None
+        n = ops.staff[r] - ops.founders[r]  # founders never leave
+        team = r.split("_", 1)[1] if r in ACTUARY_ROLES or r in GRAD_ROLES else None  # also the study key for trainees
         p = oa.quit_chance(r, ops.pay[r], ops.study.get(team, "off"))
         gone = int(rng.binomial(n, 1.0 - (1.0 - p) ** dt)) if n else 0
         if gone:
             ops.staff[r] -= gone
             left[r] = gone
-    for team in TEAMS:
-        g, level = f"grad_{team}", ops.study[team]
-        chance = oa.study(level)[2]
+    for g in GRAD_ROLES:
+        team = g.split("_", 1)[1]
+        chance = oa.study(ops.study[team])[2]
         n = ops.staff[g]
         passed = int(rng.binomial(n, 1.0 - (1.0 - chance) ** dt)) if n and chance > 0 else 0
         if passed:
             ops.staff[g] -= passed
-            ops.staff[f"actuary_{team}"] += passed
+            ops.staff[qualified_role(g)] += passed
             qualified[team] = passed
     return {"left": left, "qualified": qualified}
 
@@ -259,6 +274,7 @@ def apply_levers(ins: Insurer, d: Decisions, k: int, dt: float, oa: OpsAssumptio
         ops.study[team] = level
     for role, n in d.fire.items():
         ops.staff[role] -= n
+        ops.founders[role] = min(ops.founders[role], ops.staff[role])  # letting a founder go gives up their protection
         one_offs += n * oa.salary(role, ops.pay[role]) * idx * oa.severance_months / 12.0
     if d.move_office_to is not None:
         ops.office_move_to = d.move_office_to
@@ -441,7 +457,7 @@ def underwrite(ins: Insurer, people, t: float, model, who: np.ndarray, chan_name
     n = who.size
     level_of = np.asarray([ins.operations.underwriting[c] for c in chan_names]) if n else np.asarray([])
     units = np.asarray([UW_UNITS[lv] for lv in level_of]) if n else np.zeros(0)
-    capacity = ins.operations.staff["underwriter"] * oa.uw_capacity * dt * capacity_scale
+    capacity = effective_staff(ins.operations, oa, "underwriter") * oa.uw_capacity * dt * capacity_scale
     order = np.argsort(order_u, kind="stable")
     used = np.cumsum(units[order])
     assessed_ok = np.zeros(n, bool)
@@ -481,13 +497,15 @@ def step_ledger(ins: Insurer, k: int, dt: float, oa: OpsAssumptions, *, medical:
     ops, idx = ins.operations, cost_index(k, dt, oa)
     s = ops.staff
     _, _, rent_pd = oa.office(ops.office_size)
-    ops_cap = s["operations"] * oa.ops_capacity * scale
+    ops_cap = effective_staff(ops, oa, "operations") * oa.ops_capacity * scale
     overflow = max(0.0, in_force - ops_cap)
     return {
-        "salaries_underwriter": s["underwriter"] * oa.salary("underwriter", ops.pay["underwriter"]) * idx * dt,
-        "salaries_operations": s["operations"] * oa.salary("operations", ops.pay["operations"]) * idx * dt,
+        "salaries_underwriter": (s["underwriter"] * oa.salary("underwriter", ops.pay["underwriter"]) + s["grad_underwriter"] * (
+            oa.salary("grad_underwriter", ops.pay["grad_underwriter"]) + oa.study(ops.study["underwriter"])[0])) * idx * dt,
+        "salaries_operations": (s["operations"] * oa.salary("operations", ops.pay["operations"]) + s["grad_operations"] * (
+            oa.salary("grad_operations", ops.pay["grad_operations"]) + oa.study(ops.study["operations"])[0])) * idx * dt,
         # actuarial teams: pay at the chosen multiple of the market rate, plus exam costs for graduates (study)
-        "salaries_actuary": (sum(s[r] * oa.salary(r, ops.pay[r]) for r in (*ACTUARY_ROLES, *GRAD_ROLES))
+        "salaries_actuary": (sum(s[r] * oa.salary(r, ops.pay[r]) for r in (*ACTUARY_ROLES, *(f"grad_{t}" for t in TEAMS)))
                              + sum(s[f"grad_{t}"] * oa.study(ops.study[t])[0] for t in TEAMS)) * idx * dt,
         "medical_evidence": medical,
         "outsourcing": overflow * oa.outsource_fee * idx * dt,

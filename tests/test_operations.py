@@ -44,7 +44,7 @@ def go(s, d=None):
 def test_a_new_insurer_starts_with_one_underwriter_one_clerk_one_actuary():
     ops = game().insurers["You"].operations
     assert ops.staff == {"underwriter": 1, "operations": 1, "actuary_valuation": 1, "actuary_pricing": 0, "actuary_product": 0,
-                         "grad_valuation": 0, "grad_pricing": 0, "grad_product": 0}
+                         "grad_valuation": 0, "grad_pricing": 0, "grad_product": 0, "grad_underwriter": 0, "grad_operations": 0}
     assert headcount(ops, OA) == 2 + 3 and ops.office_size == "small"
 
 

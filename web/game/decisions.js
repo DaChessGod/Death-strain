@@ -303,7 +303,7 @@ export function collectDecisions() {
   }
   const pay = {}, study = {};
   for (const r of v.choices.roles) if (Math.abs(num(`pay-${r}`) / 100 - v.staffing.pay[r]) > 1e-9) pay[r] = num(`pay-${r}`) / 100;
-  for (const t of ["valuation", "pricing", "product"]) if ($(`study-${t}`).value !== v.staffing.study[t]) study[t] = $(`study-${t}`).value;
+  for (const t of ["valuation", "pricing", "product", "underwriter", "operations"]) if ($(`study-${t}`).value !== v.staffing.study[t]) study[t] = $(`study-${t}`).value;
   if (Object.keys(pay).length) d.pay = pay;
   if (Object.keys(study).length) d.study = study;
   if (Object.keys(hire).length) d.hire = hire;

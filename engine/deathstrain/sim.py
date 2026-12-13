@@ -49,7 +49,7 @@ from deathstrain.market import new_business, risk_index
 from deathstrain import rates
 from deathstrain.overview import expense_survey, market_overview
 from deathstrain.operations import (
-    PRICING_KINDS, allocate, apply_finance, apply_levers, interest_this_step, next_awareness, settle_finance, staff_turnover, cost_index, queue_project, run_projects, scale_factor, start_of_step,
+    PRICING_KINDS, allocate, apply_finance, apply_levers, interest_this_step, next_awareness, settle_finance, staff_turnover, cost_index, effective_staff, queue_project, run_projects, scale_factor, start_of_step,
     starting_staff, step_ledger, unit_costs,
 )
 from deathstrain.policies import CHANNELS, Policies, selection_factor
@@ -100,6 +100,7 @@ def _new_insurer(world: World, dt: float, ident: int, name: str, kind: str, defa
     ins = Insurer(ident, name, kind, pricing_basis=basis, reserving_basis=basis,
                   products={"level_term": line}, assets=s.start_capital)
     ins.operations.staff = starting_staff()
+    ins.operations.founders = dict(ins.operations.staff)  # the founding team cannot be poached
     ins.shareholding = Shareholding(price=s.start_capital / START_SHARES, ev_history=[s.start_capital],
                                     spare_history=[s.start_capital])
     return ins
@@ -368,7 +369,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         expenses = (led["salaries_underwriter"] + led["salaries_operations"] + led["medical_evidence"] + led["outsourcing"]
                     + led["rent"] + led["building_upkeep"] + led["marketing"] + led["one_offs"])
         overhead = led["salaries_actuary"] + led["head_office"] + led["research"] + led["interest"]
-        ops_cap = ops.staff["operations"] * oa.ops_capacity * scale
+        ops_cap = effective_staff(ops, oa, "operations") * oa.ops_capacity * scale
         use = {"underwriters": nb["uw_units"] / nb["uw_capacity"] if nb["uw_capacity"] > 0 else float("nan"),
                "operations": n_mine / ops_cap if ops_cap > 0 else float("nan")}
         money[ins.id] = dict(mine=mine, newp=newp, premiums=premiums, commission=commission, expenses=expenses,

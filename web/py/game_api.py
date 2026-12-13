@@ -265,7 +265,7 @@ def staffing_view(st, ins) -> dict:
     oa, ops = st.world.ops, ins.operations
     idx = cost_index(st.step, st.config.dt, oa)
     ratios = (0.8, 0.9, 1.0, 1.1, 1.2, 1.4)
-    return {"pay": ops.pay, "study": ops.study, "events": ops.staff_events,
+    return {"founders": ops.founders, "pay": ops.pay, "study": ops.study, "events": ops.staff_events,
             "market_pay": {r: oa.salary(r) * idx for r in ROLES},
             "your_pay": {r: oa.salary(r, ops.pay[r]) * idx for r in ROLES},
             "team_capacity": {t: team_capacity(ops, oa, t) for t in TEAMS},

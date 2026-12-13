@@ -69,3 +69,36 @@ def test_people_leave_more_at_low_pay():
         i.operations.pay["underwriter"] = pay
         gone[pay] = staff_turnover(i, rng, 1.0, OA)["left"].get("underwriter", 0)
     assert gone[0.7] > gone[1.5]
+
+
+def test_founders_never_leave_but_other_staff_can():
+    i = ins_()
+    assert i.operations.founders["underwriter"] == 1 and i.operations.founders["actuary_valuation"] == 1
+    rng = np.random.default_rng(5)
+    i.operations.pay = {r: 0.5 for r in i.operations.pay}  # the worst pay: everyone not protected goes
+    i.operations.staff["underwriter"] = 31
+    for _ in range(40):
+        staff_turnover(i, rng, 1.0, OA)
+    assert i.operations.staff["underwriter"] >= 1 and i.operations.staff["operations"] == 1 and i.operations.staff["actuary_valuation"] == 1
+
+
+def test_letting_a_founder_go_gives_up_the_protection():
+    i = ins_()
+    i.operations.staff["underwriter"] = 2
+    apply_levers(i, Decisions(fire={"underwriter": 2}), 0, 0.25, OA)
+    assert i.operations.founders["underwriter"] == 0
+
+
+def test_trainee_underwriters_and_clerks_add_capacity_and_can_qualify():
+    from deathstrain.operations import effective_staff
+    i = ins_()
+    ops = i.operations
+    assert effective_staff(ops, OA, "underwriter") == 1
+    ops.staff["grad_underwriter"] = 2
+    ops.study["underwriter"] = "off"
+    assert effective_staff(ops, OA, "underwriter") == pytest.approx(1 + 0.4 * 2)
+    ops.study["underwriter"] = "full"
+    rng = np.random.default_rng(3)
+    ops.staff["grad_underwriter"] = 30
+    q = sum(staff_turnover(i, rng, 0.25, OA)["qualified"].get("underwriter", 0) for _ in range(8))
+    assert q > 0 and ops.staff["underwriter"] > 1
