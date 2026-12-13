@@ -43,6 +43,10 @@ BOT_ISSUE_BELOW, BOT_ISSUE_TO = 1.3, 1.8
 Pricer = Callable[[BasisChoice, float], np.ndarray]
 
 
+# Rivals offer the same underwriting menu the player has (Devon, 13 Dec): incumbents check properly and reward it, start-ups go light.
+BOT_MENUS = {"incumbent": {"full": -0.08, "simplified": 0.0}, "startup": {"simplified": 0.0, "none": 0.12}}
+
+
 @dataclass(frozen=True)
 class BotSpec:
     name: str
@@ -249,6 +253,9 @@ def new_market_game(config: GameConfig, seed: int, inputs, players: tuple[str, .
     state = new_game(cfg, seed, inputs, first)
     for ins in state.insurers.values():
         ins.kind = "naive_bot" if ins.name in names else "human"
+    for r in rivals:
+        if r.name in state.insurers:
+            state.insurers[r.name].operations.uw_menu = dict(BOT_MENUS[r.entry])
     # an insurer that is not open yet must not sell: only incumbents exist during the warm-up
     market = Market(state, {r.name: Bot(r) for r in rivals if r.name in state.insurers})
     for _ in range(warm * cfg.steps_per_year):
@@ -257,6 +264,7 @@ def new_market_game(config: GameConfig, seed: int, inputs, players: tuple[str, .
     for r in rivals:
         if r.name not in state.insurers:
             add_insurer(state, r.name, "naive_bot")
+            state.insurers[r.name].operations.uw_menu = dict(BOT_MENUS[r.entry])
             market.bots[r.name] = Bot(r)
     for p in players:
         if p not in state.insurers:

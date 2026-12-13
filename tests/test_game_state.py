@@ -77,7 +77,7 @@ def test_experience_add_and_ae():
     lambda: ProfitCriterion(rdr=0),
     lambda: Decisions(hire={"ceo": 1}),
     lambda: Decisions(fire={"underwriter": -1}),
-    lambda: Decisions(underwriting={"direct": "sometimes"}),
+    lambda: Decisions(uw_menu={"sometimes": 0.0}),
     lambda: Decisions(move_office_to="castle"),
     lambda: Decisions(marketing_split={"a": 0.5, "b": 0.4}),
     lambda: Decisions(buy_research=("tea_leaves",)),

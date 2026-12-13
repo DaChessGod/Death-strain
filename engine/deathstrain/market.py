@@ -29,7 +29,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from deathstrain.game_state import Insurer, State
-from deathstrain.operations import broker_open, marketing_factor, scale_factor, underwrite
+from deathstrain.operations import UW_CODE, broker_open, choose_levels, marketing_factor, scale_factor, underwrite
 from deathstrain.policies import CHANNELS
 from deathstrain.state import assumption, rng_for
 from deathstrain.valuation import age_index, term_index
@@ -123,7 +123,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     uninsured = pol.count_by_person(n) == 0
     eligible = people.alive & uninsured & (age >= 18) & (np.floor(age) <= sim.max_buy_age)
     rng = rng_for(state.seed, k, "demand")
-    u = {name: rng.random(n) for name in ("shop", "reach_b", "reach_d", "choice", "chan", "prod", "sa", "term", "uw")}
+    u = {name: rng.random(n) for name in ("shop", "reach_b", "reach_d", "choice", "chan", "prod", "sa", "term", "uw", "uwc")}
     who = np.flatnonzero(eligible & (u["shop"] < 1 - (1 - ma.shop_share) ** dt))
     if not who.size:
         return out
@@ -170,7 +170,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     if not bought.any():
         return out
 
-    cols = {c: [] for c in ("person", "insurer", "channel", "entry_age", "sex", "term_q", "sum_insured", "product", "premium")}
+    cols = {c: [] for c in ("person", "insurer", "channel", "entry_age", "sex", "term_q", "sum_insured", "product", "premium", "uw")}
     for j, ins in enumerate(open_ins):
         idx = np.flatnonzero(pick == j)
         if not idx.size:
@@ -178,17 +178,20 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
         both = avail[0, idx, j] & avail[1, idx, j]
         broker = np.where(both, u["chan"][who[idx]] < ma.broker_pref, avail[0, idx, j])
         chan = np.where(broker, CHANNELS["broker"], CHANNELS["direct"])
-        uw = underwrite(ins, people, t, w.mortality, who[idx], np.where(broker, "broker", "direct"),
+        levels = choose_levels(ins.operations.uw_menu, risk[who[idx]], u["uwc"][who[idx]], w.ops)
+        uw = underwrite(ins, people, t, w.mortality, who[idx], np.where(broker, "broker", "direct"), levels,
                         u["uw"][who[idx]], scale_factor(int((in_force & (pol.insurer == ins.id)).sum()), w.ops), dt, w.ops)
         out[ins.id].update(lost=uw["lost"], declined=uw["declined"], rated=uw["rated"], medical=uw["medical"],
                            uw_units=uw["units_used"], uw_capacity=uw["capacity"])
-        loading = uw["loading"][uw["accept"]]
+        adj = np.asarray([ins.operations.uw_menu[lv] for lv in levels])  # the price of the level the applicant chose
+        loading = (uw["loading"] * (1.0 + adj))[uw["accept"]]
+        uw_code = np.asarray([UW_CODE[lv] for lv in levels])[uw["accept"]]
         idx, chan = idx[uw["accept"]], chan[uw["accept"]]
         if not idx.size:
             continue
         for c, v in (("person", who[idx]), ("insurer", ins.id), ("channel", chan), ("entry_age", a[idx]),
                      ("sex", sex[idx]), ("term_q", terms[idx] * cfg.steps_per_year), ("sum_insured", sa[idx]),
-                     ("product", prod_index[idx, j]), ("premium", price[idx, j] * sa[idx] / 1000.0 * loading)):
+                     ("product", prod_index[idx, j]), ("premium", price[idx, j] * sa[idx] / 1000.0 * loading), ("uw", uw_code)):
             cols[c].append(np.broadcast_to(v, idx.size))
         out[ins.id]["channel"], out[ins.id]["age"] = chan, a[idx]
     if not cols["person"]:  # everyone was lost or declined (for example no underwriter on the staff)
