@@ -65,6 +65,9 @@ LEDGER_LINES = (
     "outsourcing", "rent", "building_upkeep", "head_office", "marketing", "commission_initial",
     "commission_renewal", "research", "interest", "one_offs", "tax", "reinsurance_premium",
 )
+# Allocation buckets and counts kept beside each step's ledger lines (growth.md §6.2)
+ALLOCATION_KEYS = ("initial", "renewal", "claim", "overhead", "one_off")
+COUNT_KEYS = ("new_policies", "policy_years", "claims")
 N_CHANNELS = len(CHANNELS)
 
 
@@ -264,6 +267,7 @@ class Operations:
     broker_agreement_step: int = -1  # step the channel opens, -1 = no agreement
     research_bought: dict[str, int] = field(default_factory=dict)  # report -> step bought
     project_queue: list[str] = field(default_factory=list)  # project kinds waiting
+    queue_payloads: list[dict] = field(default_factory=list)  # what each queued project does, same order
     ledger_history: list[dict[str, float]] = field(default_factory=list)  # last 4 steps
 
     def check(self) -> None:
@@ -281,9 +285,10 @@ class Operations:
         _need(self.mortgage <= self.building_value, "mortgage cannot exceed the building's value")
         _need(set(self.research_bought) <= set(RESEARCH_REPORTS), "unknown research report")
         _need(set(self.project_queue) <= set(PROJECT_KINDS), "unknown project kind")
+        _need(len(self.project_queue) == len(self.queue_payloads), "one payload per queued project")
         _need(len(self.ledger_history) <= 4, "ledger keeps the last 4 steps only")
         for row in self.ledger_history:
-            _need(set(row) <= set(LEDGER_LINES), "unknown ledger line")
+            _need(set(row) <= set(LEDGER_LINES) | set(ALLOCATION_KEYS) | set(COUNT_KEYS), "unknown ledger line")
 
 
 # Share of an owned building that counts towards free assets (growth.md §4.2, A-OPS)
@@ -487,7 +492,11 @@ class Report:
     ledger: dict[str, float] = field(default_factory=dict)  # LEDGER_LINES
     unit_costs: dict[str, float] = field(default_factory=dict)  # I_hat, e_hat, f_hat, ...
     marketing_per_direct_policy: float = float("nan")
-    lost_sales: int = 0  # declined for lack of underwriters
+    lost_sales: int = 0  # turned away for lack of underwriter time
+    declined: int = 0  # assessed and declined by underwriting
+    capacity_use: dict[str, float] = field(default_factory=dict)  # underwriter and operations use, 0..
+    projects_completed: list[str] = field(default_factory=list)
+    projects_waiting: list[tuple[str, int]] = field(default_factory=list)  # (kind, steps waited)
     reserves_start: float = 0.0
     reserves_end: float = 0.0
     free_assets_start: float = 0.0

@@ -15,11 +15,16 @@ docs/AUTHORSHIP.md.
   F  trait progression, new 18-year-olds, yearly renormalisation of the mortality model, clock
 
 New business is market.py and lapses are lapses.py. Stubs until the real modules exist (A-SIM assumptions in world.py):
-  - expenses: actual cost per new policy, per policy per year, per claim, plus a fixed overhead
-    (operations.py replaces this);
-Decision fields not applied yet (operations.py, projects): hire, fire, underwriting,
-move_office_to, buy_office, borrow_*, standby_limit, sign_broker, projects,
-consumer_research, marketing_split (buy_research: only the lapse survey, via lapses.py). Bases change at once (no Pricing/Valuation project delay yet).
+Expenses are the operations ledger (operations.py, growth.md §6): salaries, medical evidence, outsourcing,
+rent, head office, marketing, research and one-offs. I, e, f in the pricing assumptions are only what the
+player prices with; the ledger is what is paid. A change of price list, assumptions, pricing basis, reserving
+basis or a launch is an actuarial PROJECT: each actuary gives one a quarter (valuation actuaries are
+generalists except in Q4), so with one actuary a second change waits in the queue. An insurer's first
+decisions (its set-up step) apply at once and free.
+Decision fields not applied yet: buy_office, borrow_*, standby_limit (next PR), consumer_research,
+marketing_split, and buy_research other than the lapse survey (fees are charged; the findings come later).
+`projects` accepts "model_upgrade" (raises the lowest model level among live products); the other kinds
+are queued automatically by the changes above.
 
 Pricing uses the pricing basis; A/E and credibility compare with the PRICING basis (m is the
 multiplier the player changes); death strain, reserves and SCR use the RESERVING basis.
@@ -40,6 +45,10 @@ from deathstrain.game_state import (
 from deathstrain.mortality import build_mortality_model
 from deathstrain.lapses import best_market_rates, lapse_and_expire, lapse_survey
 from deathstrain.market import new_business, risk_index
+from deathstrain.operations import (
+    PRICING_KINDS, allocate, apply_levers, cost_index, queue_project, run_projects, scale_factor, start_of_step,
+    starting_staff, step_ledger, unit_costs,
+)
 from deathstrain.policies import CHANNELS, Policies, selection_factor
 from deathstrain.population import draw_population, new_entrants
 from deathstrain.progression import progress_traits
@@ -81,8 +90,10 @@ def _new_insurer(world: World, dt: float, ident: int, name: str, kind: str, defa
                             margin=s.starter_margin)
     line = ProductLine("level_term", marketing_share=1.0, assumptions=pa)
     line.price_list = starter_price_list(world, basis, pa, dt)
-    return Insurer(ident, name, kind, pricing_basis=basis, reserving_basis=basis,
-                   products={"level_term": line}, assets=s.start_capital)
+    ins = Insurer(ident, name, kind, pricing_basis=basis, reserving_basis=basis,
+                  products={"level_term": line}, assets=s.start_capital)
+    ins.operations.staff = starting_staff()
+    return ins
 
 
 def add_insurer(state: State, name: str, kind: str = "naive_bot") -> Insurer:
@@ -104,7 +115,7 @@ def new_game(config: GameConfig, seed: int, inputs: WorldInputs, names: tuple[st
     people = draw_population(config.n_lives, inputs.population, rng_for(seed, 0, "population"))
     model = build_mortality_model(people, inputs.wpp_tables, inputs.e0_targets)
     world = World(model, inputs.population, inputs.progression_rates, inputs.progression, dict(inputs.bases),
-                  inputs.selection, inputs.stub, inputs.sim, market=inputs.market, lapse=inputs.lapse)
+                  inputs.selection, inputs.stub, inputs.sim, market=inputs.market, lapse=inputs.lapse, ops=inputs.ops)
     insurers = {}
     for i, name in enumerate(names):
         if name in insurers:
@@ -122,30 +133,80 @@ def new_game(config: GameConfig, seed: int, inputs: WorldInputs, names: tuple[st
 # ---------------------------------------------------------------------------
 
 
-def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> None:
+def _finish_project(state: State, ins: Insurer, payload: dict) -> None:
+    """Carry out a finished project's change (the payload was checked when it was queued)."""
+    what = payload["what"]
+    if what == "reprice":
+        for code, pd in payload["products"].items():
+            line = ins.products.get(code)
+            if line is None:
+                continue
+            for attr in ("price_list", "assumptions", "criterion", "lapses_in_pricing"):
+                value = getattr(pd, attr)
+                if value is not None:
+                    setattr(line, attr, value.copy() if attr == "price_list" else value)
+        if payload.get("basis") is not None:
+            ins.pricing_basis = payload["basis"]
+    elif what == "pricing_basis":
+        ins.pricing_basis = payload["basis"]
+    elif what == "reserving_basis":
+        ins.reserving_basis = payload["basis"]
+    elif what == "launch":
+        code = payload["code"]
+        if code not in ins.products:
+            ins.products[code] = ProductLine(code, status="launching", launch_countdown=state.world.sim.launch_steps)
+    elif what == "model_upgrade":
+        line = ins.products.get(payload["code"])
+        if line is not None and line.model_level < 2:
+            line.model_level += 1
+
+
+def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
+    """Apply one insurer's decisions for step k. Returns the one-off costs paid this step."""
     if ins.status == "ruined":
-        return
+        return 0.0
+    w, dt = state.world, state.config.dt
+    setup = ins.decisions is None  # the first decisions set the insurer up: no project needed
+    queued_products: dict[str, object] = {}
     for code, pd in d.products.items():
         if code not in ins.products:
             raise ValueError(f"{ins.name} has no product {code!r}")
-        line = ins.products[code]
-        for attr in ("price_list", "assumptions", "criterion", "lapses_in_pricing"):
-            value = getattr(pd, attr)
-            if value is not None:
-                setattr(line, attr, value.copy() if attr == "price_list" else value)
+        if any(getattr(pd, a) is not None for a in ("price_list", "assumptions", "criterion", "lapses_in_pricing")):
+            queued_products[code] = pd
     for code in d.launches:
         if code not in PRODUCT_CODES:
             raise ValueError(f"unknown product {code!r}; known: {PRODUCT_CODES}")
-        if code in ins.products:
+        if code in ins.products or any(p.get("code") == code for p in ins.operations.queue_payloads):
             raise ValueError(f"{ins.name} already has {code!r}")
-        n = state.world.sim.launch_steps
-        ins.products[code] = ProductLine(code, status="launching", launch_countdown=n)
-    if d.pricing_basis is not None:
-        basis_tables(state.world, d.pricing_basis, state.config.dt)  # fails early on an unknown table
-        ins.pricing_basis = d.pricing_basis
-    if d.reserving_basis is not None:
-        basis_tables(state.world, d.reserving_basis, state.config.dt)
-        ins.reserving_basis = d.reserving_basis
+    for basis in (d.pricing_basis, d.reserving_basis):
+        if basis is not None:
+            basis_tables(w, basis, dt)  # fails early on an unknown table
+    if setup:  # free, immediate
+        pay = {"what": "reprice", "products": queued_products, "basis": d.pricing_basis}
+        _finish_project(state, ins, pay)
+        if d.reserving_basis is not None:
+            ins.reserving_basis = d.reserving_basis
+        for code in d.launches:
+            ins.products[code] = ProductLine(code, status="launching", launch_countdown=w.sim.launch_steps)
+    else:
+        if queued_products:  # one reprice project per product; the basis rides on the first
+            for i, (code, pd) in enumerate(queued_products.items()):
+                queue_project(ins, "reprice", {"what": "reprice", "products": {code: pd},
+                                               "basis": d.pricing_basis if i == 0 else None}, k)
+        elif d.pricing_basis is not None:
+            queue_project(ins, "pricing_basis", {"what": "pricing_basis", "basis": d.pricing_basis}, k)
+        if d.reserving_basis is not None:
+            queue_project(ins, "reserving_basis", {"what": "reserving_basis", "basis": d.reserving_basis}, k)
+        for code in d.launches:  # a launch is two product projects
+            queue_project(ins, "launch", {"what": "launch", "code": code, "final": False}, k)
+            queue_project(ins, "launch", {"what": "launch", "code": code}, k)
+    if "model_upgrade" in d.projects:
+        live = [ln for ln in ins.products.values() if ln.status == "live" and ln.model_level < 2]
+        if live:
+            line = min(live, key=lambda ln: ln.model_level)
+            units = 1 if line.model_level == 0 else 2  # products.md §5: level 1 is 1 project, level 2 is 2 more
+            for i in range(units):  # the level goes up when the last project finishes
+                queue_project(ins, "model_upgrade", {"what": "model_upgrade", "code": line.code, "final": i == units - 1}, k)
     if d.channels_on is not None:
         ins.channels_on = dict(d.channels_on)
     if d.marketing_budget is not None:
@@ -155,10 +216,11 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> None:
         ins.treaties[idx] = dataclasses.replace(tr, term_steps=max(1, k - tr.start_step))
     for tr in d.reinsure:
         ins.treaties.append(dataclasses.replace(tr, start_step=max(tr.start_step, k)))
-    for r in d.buy_research:
-        if r == "lapse_survey" and r not in ins.operations.research_bought:
-            ins.operations.research_bought[r] = k
+    one_offs = apply_levers(ins, d, k, dt, w.ops)
+    for r in d.buy_research:  # each purchase is a fresh edition (and a fresh fee)
+        ins.operations.research_bought[r] = k
     ins.decisions = d
+    return one_offs
 
 
 def reference_rates(world: World, dt: float) -> np.ndarray:
@@ -199,8 +261,14 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         for ins in insurers:
             ins.treaty_ytd.clear()
             ins.exp_last = Experience()
+    one_offs: dict[int, float] = {}
+    done_projects: dict[int, tuple] = {}
     for ins in insurers:
-        apply_decisions(state, ins, decisions.get(ins.name, Decisions()), k)
+        start_of_step(ins)
+        one_offs[ins.id] = apply_decisions(state, ins, decisions.get(ins.name, Decisions()), k)
+        done_projects[ins.id] = (
+            run_projects(ins, k, spy, lambda payload, ins=ins: _finish_project(state, ins, payload))
+            if ins.status != "ruined" else ([], []))
     for ins in insurers:  # products finish launching
         for line in ins.products.values():
             if line.status == "launching":
@@ -237,12 +305,22 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             commission += a.commission_initial * float(pol.premium[newp & pm].astype(float).sum())
             commission += a.commission_renewal * float(step_premium[renewal_mask & mine & pm].sum())
         n_new, n_mine = int(newp.sum()), int(mine.sum())
-        sim = w.sim
-        fee = w.lapse.survey_fee if ins.operations.research_bought.get("lapse_survey") == k else 0.0
-        expenses = (sim.initial_expense * n_new + sim.renewal_expense * dt * n_mine + ins.marketing_budget + fee)
-        overhead = sim.overhead * dt
-        money[ins.id] = dict(fee=fee, mine=mine, newp=newp, premiums=premiums, commission=commission, expenses=expenses,
-                             overhead=overhead)
+        ops, oa, nb = ins.operations, w.ops, new[ins.id]
+        comm_init = sum(ins.products[c].assumptions.commission_initial * float(pol.premium[newp & (pol.product == pi) & broker].astype(float).sum())
+                        for pi, c in enumerate(ins.products))
+        comm_ren = commission - comm_init
+        research = sum(oa.research_fee(r, w.lapse.survey_fee) for r, bought in ops.research_bought.items() if bought == k)
+        scale = scale_factor(n_mine, oa)
+        led = step_ledger(ins, k, dt, oa, medical=nb["medical"], in_force=n_mine, scale=scale, commission_initial=comm_init,
+                          commission_renewal=comm_ren, research=research, one_offs=one_offs[ins.id])
+        expenses = (led["salaries_underwriter"] + led["salaries_operations"] + led["medical_evidence"] + led["outsourcing"]
+                    + led["rent"] + led["marketing"] + led["one_offs"])
+        overhead = led["salaries_actuary"] + led["head_office"] + led["research"]
+        ops_cap = ops.staff["operations"] * oa.ops_capacity * scale
+        use = {"underwriters": nb["uw_units"] / nb["uw_capacity"] if nb["uw_capacity"] > 0 else float("nan"),
+               "operations": n_mine / ops_cap if ops_cap > 0 else float("nan")}
+        money[ins.id] = dict(mine=mine, newp=newp, premiums=premiums, commission=commission, expenses=expenses,
+                             overhead=overhead, ledger=led, n_new=n_new, n_mine=n_mine, use=use, nb=nb)
     # --- C: deaths -------------------------------------------------------
     m_sel = selection_factor(len(people), pol, k, dt, w.selection)
     died, expected_all = w.mortality.draw_deaths(people, t, dt, rng_for(state.seed, k, "deaths"), m_sel)
@@ -304,8 +382,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
 
         mn["re_prem"], mn["re_comm"] = res_ins.premium, res_ins.commission
         claims = float(S[died_m].sum())
-        claim_costs = w.sim.claim_expense * int(died_m.sum())
-        expenses = mn["expenses"] + claim_costs
+        expenses = mn["expenses"]  # claims handling is inside the operations salaries
         pre_invest = ins.assets + mn["premiums"] - mn["commission"] - expenses - mn["overhead"] - mn["re_prem"] + mn["re_comm"]
         invest = pre_invest * ((1 + w.sim.asset_yield) ** dt - 1)
         ins.assets = pre_invest + invest - claims + res_ins.recoveries
@@ -332,11 +409,22 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         rep.expenses, rep.overhead, rep.investment_income = expenses, mn["overhead"], invest
         rep.reinsurance_premium, rep.reinsurance_recoveries, rep.reinsurance_commission = mn["re_prem"], res_ins.recoveries, mn["re_comm"]
         rep.eds, rep.ads = eds, ads
-        rep.ledger = {"commission_initial": mn["commission"], "marketing": ins.marketing_budget, "research": money[ins.id]["fee"],
-                      "reinsurance_premium": mn["re_prem"], "one_offs": 0.0}
+        led, ops, oa = dict(mn["ledger"]), ins.operations, w.ops
+        led["reinsurance_premium"] = mn["re_prem"]
+        rep.ledger = led
+        alloc = allocate(led, ops, oa)
+        counts = {"new_policies": float(mn["n_new"]), "policy_years": mn["n_mine"] * dt, "claims": float(died_m.sum())}
+        ops.ledger_history = (ops.ledger_history + [{**{k_: v for k_, v in led.items() if k_ != "reinsurance_premium"}, **alloc, **counts}])[-4:]
+        rep.unit_costs = unit_costs(ops.ledger_history)
+        a0 = next(iter(ins.products.values())).assumptions
+        assumed = a0.initial_expense * counts["new_policies"] + a0.renewal_expense * counts["policy_years"] + a0.claim_expense * counts["claims"]
+        rep.unit_costs["expense_result"] = assumed - alloc["initial"] - alloc["renewal"] - alloc["claim"] - alloc["overhead"] - alloc["one_off"]
+        n_direct = n_ch(newp)[CHANNELS["direct"]]
+        rep.marketing_per_direct_policy = led["marketing"] / n_direct if n_direct > 0 else float("nan")
+        rep.lost_sales, rep.declined, rep.capacity_use = mn["nb"]["lost"], mn["nb"]["declined"], mn["use"]
+        rep.projects_completed, rep.projects_waiting = done_projects[ins.id]
         rep.reserves_start, rep.reserves_end = reserves_start[ins.id], new_reserves
         rep.free_assets_start = free_start[ins.id]
-        rep.lost_sales = 0
         notable = np.flatnonzero(died_m & (S >= w.sim.notable_claim))
         rep.notable_claims = [NotableClaim(float(S[i]), int(np.floor(pol.entry_age[i] + (k - pol.entry_q[i]) * dt)),
                                            int(pol.sex[i]), int(pol.channel[i]), int(k - pol.entry_q[i])) for i in notable[:5]]

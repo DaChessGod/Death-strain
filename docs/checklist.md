@@ -256,12 +256,12 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 
 **Start from scratch and operations** (Devon, 12 Dec; demo version of `growth.md` §8 with his decisions in §9)
 - [ ] D · Rivals: `new_game` runs the incumbent bots for $k$ warm-up years (books, teams, offices); start-up bots and the player start from scratch (`growth.md` §2). Default 4 incumbents + 8 start-ups. The inherited book for the player is dropped
-- [ ] D · `operations.py`: staff by role (underwriter, operations, actuary) with salary and capacity; hires arrive next quarter with a recruitment fee; letting go costs a month's salary; never below 1 actuary
-- [ ] D · Offices: 4 rented sizes, desk cap on headcount, move takes a quarter
-- [ ] D · Marketing budget scales direct reach by $1 - e^{-M/M_0}$; broker agreements (signing fee, live next quarter)
-- [ ] D · Underwriting levels per channel (full, simplified, none): what the insurer sees, declines above the threshold, underwriter time and fees; capacity cap with lost sales; operations overflow outsourced
+- [x] D · `operations.py`: staff by role (underwriter, operations, actuary) with salary and capacity; hires arrive next quarter with a recruitment fee; letting go costs a month's salary; never below 1 actuary
+- [x] D · Offices: 4 rented sizes, desk cap on headcount, move takes a quarter
+- [x] D · Marketing budget scales direct reach by $1 - e^{-M/M_0}$; broker agreements (signing fee, live next quarter)
+- [x] D · Underwriting levels per channel (full, simplified, none): what the insurer sees, declines above the threshold, underwriter time and fees; capacity cap with lost sales; operations overflow outsourced
 - [ ] D · A/E by underwriting level and by duration (first 2 years vs later); early-claims headline
-- [ ] D · Actuarial teams (valuation, pricing, product): 1 project per actuary per quarter; valuation actuaries are generalists in Q1–Q3 and do the year-end valuation in Q4; launch = 2 product projects
+- [x] D · Actuarial teams (valuation, pricing, product): 1 project per actuary per quarter; valuation actuaries are generalists in Q1–Q3 and do the year-end valuation in Q4; launch = 2 product projects
 - [ ] D · Offices: buy instead of rent (50% counts towards free assets, maintenance, sell later)
 - [ ] D · Mortgage (70% of building, 10 years) and subordinated loan (up to 50% of SCR, 5-year bullet, counts as capital); free assets and ruin test updated (`growth.md` §4.7)
 - [ ] D · Loans worth taking (`growth.md` §4.7.1): spread by cover ratio and refused under supervision, covenant at cover 1.2; standby credit facility (commitment fee, auto-draw); property growth 5% a year; return on capital in the report
@@ -270,9 +270,9 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Profit test after tax (after-tax RDR, IRR); endowment priced on $i(1-0.30)$ when the endowment ships
 - [ ] D · Stretch: strain financing (reinsurer funds 80% of a cohort's acquisition costs, repaid from its future premiums)
 - [ ] D · Research menu: industry statistics, industry mortality study, lapse study, expense survey (observable aggregates only)
-- [ ] D · Expense ledger, fixed allocation keys, unit costs $\hat I, \hat e, \hat f$ over the trailing year, expense result; `capital.py` pays the ledger, not $I, e, f$
+- [x] D · Expense ledger, fixed allocation keys, unit costs $\hat I, \hat e, \hat f$ over the trailing year, expense result; `capital.py` pays the ledger, not $I, e, f$
 - [ ] D · Launch gate: cover ratio ≥ 1.5
-- [ ] D · Bots: staffing rule (hire to forecast volume + 10%, move office when full, fixed marketing budget)
+- [x] D · Bots: staffing rule (hire to forecast volume + 10%, move office when full, fixed marketing budget)
 - [ ] D · Tests: ledger sums to the cash paid; unit costs by hand for a toy quarter; capacity caps hold; no underwriting accepts everyone and full underwriting declines the threshold cases; loans keep assets = liabilities + capital; reports have no hidden fields
 - [ ] D · `market_overview(state)`: observable-only aggregates after the warm-up (who sells what, rate cards, insured share and average price by age band × income band × product); test: no hidden fields, shares sum correctly
 - [ ] D · Test: same seed gives the same rival books after the warm-up

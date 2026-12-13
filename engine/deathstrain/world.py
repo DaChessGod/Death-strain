@@ -16,6 +16,7 @@ import numpy as np
 from deathstrain.lapses import LapseAssumptions
 from deathstrain.market import MarketAssumptions
 from deathstrain.mortality import MortalityModel
+from deathstrain.operations import OpsAssumptions
 from deathstrain.policies import SelectionAssumptions, StubAssumptions
 from deathstrain.population import PopulationAssumptions
 from deathstrain.progression import ProgressionAssumptions, ProgressionRates
@@ -32,7 +33,7 @@ class SimAssumptions:
     initial_expense: float = assumption(1_500.0, "A-SIM-INIT", "Actual cost of writing a policy (rand)")
     renewal_expense: float = assumption(350.0, "A-SIM-RENEW", "Actual cost of servicing a policy (rand a year)")
     claim_expense: float = assumption(500.0, "A-SIM-CLAIMEXP", "Actual cost of handling a claim (rand)")
-    overhead: float = assumption(6_000_000.0, "A-SIM-OVERHEAD", "Fixed overhead (rand a year) until operations.py")
+    overhead: float = assumption(6_000_000.0, "A-SIM-OVERHEAD", "Unused since operations.py (head office is A-OPS-HEADOFF)")
     sum_insured_choices: tuple = assumption((250_000.0, 500_000.0, 1_000_000.0, 2_000_000.0), "A-SIM-SA", "Sums insured of new policies")
     sum_insured_probs: tuple = assumption((0.40, 0.35, 0.20, 0.05), "A-SIM-SAP", "Probability of each sum insured")
     term_choices: tuple = assumption((10, 15, 20), "A-SIM-TERMS", "Terms (years) of new policies")
@@ -69,6 +70,7 @@ class WorldInputs:
     sim: SimAssumptions = field(default_factory=SimAssumptions)
     market: MarketAssumptions = field(default_factory=MarketAssumptions)
     lapse: LapseAssumptions = field(default_factory=LapseAssumptions)
+    ops: OpsAssumptions = field(default_factory=OpsAssumptions)
 
 
 @dataclass
@@ -86,3 +88,4 @@ class World:
     table_cache: dict = field(default_factory=dict)  # (table, m, i, dt) -> BasisTables
     market: MarketAssumptions = field(default_factory=MarketAssumptions)
     lapse: LapseAssumptions = field(default_factory=LapseAssumptions)
+    ops: OpsAssumptions = field(default_factory=OpsAssumptions)

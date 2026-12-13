@@ -21,6 +21,7 @@ incumbents' unit-cost advantage; every bot pays the engine's flat costs for now.
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -45,7 +46,7 @@ class BotSpec:
     direct: bool = True
     age_tilt: tuple = ()  # ((lo, hi, factor), ...) on rates at entry ages lo <= age < hi
     reprice_band: float = 0.03  # credibility bots reprice when m moves by more than this
-    marketing_budget: float = 0.0  # rand per step
+    marketing_budget: float = 250_000.0  # rand per step (a quarter): 63% of full direct reach
 
     def __post_init__(self) -> None:
         if self.kind not in ("naive", "credibility") or self.entry not in ("incumbent", "startup"):
@@ -63,6 +64,9 @@ class Bot:
     spec: BotSpec
     m: float | None = None
     history: list = field(default_factory=list)  # its own Reports, newest last
+    staff: dict = field(default_factory=lambda: {"underwriter": 1, "operations": 1})  # its own headcount
+    arriving: dict = field(default_factory=lambda: {"underwriter": 0, "operations": 0})
+    office: str = "small"
 
     def _prices(self, pricer: Pricer) -> np.ndarray:
         rates = pricer(BasisChoice(self.spec.table, self.m), self.spec.margin).copy()
@@ -70,7 +74,41 @@ class Bot:
             rates[:, (PRICE_AGES >= lo) & (PRICE_AGES < hi), :] *= factor
         return rates
 
-    def decide(self, report: Report | None, pricer: Pricer) -> Decisions:
+    def _staffing(self, report: Report, oa, dt: float) -> dict:
+        """Staffing rule (growth.md §8): hire to the forecast volume + 10%, let go of surplus beyond one
+        spare, move to the next office size when the desks run out. The forecast is last step's volume."""
+        for r in self.staff:  # hires made last step have arrived
+            self.staff[r] += self.arriving[r]
+            self.arriving[r] = 0
+        apps = float(report.new_business.sum() + report.lost_sales + report.declined)
+        need = {"underwriter": max(1, math.ceil(1.1 * apps / (oa.uw_capacity * dt))),
+                "operations": max(1, math.ceil(1.1 * float(report.in_force_end.sum()) / oa.ops_capacity))}
+        desks = oa.office(self.office)[0]
+        free = desks - oa.head_office_desks - 1 - sum(self.staff.values()) - sum(self.arriving.values())  # 1 actuary
+        hire, fire, move = {}, {}, None
+        for r, n in need.items():
+            if self.staff[r] > n + 1:
+                fire[r] = self.staff[r] - (n + 1)
+                self.staff[r] -= fire[r]
+                free += fire[r]
+            elif self.staff[r] + self.arriving[r] < n:
+                want = n - self.staff[r] - self.arriving[r]
+                got = min(want, max(free, 0))
+                if got:
+                    hire[r] = got
+                    self.arriving[r] += got
+                    free -= got
+                if got < want:
+                    names = [o[0] for o in oa.offices]
+                    if self.office != names[-1]:
+                        move = names[names.index(self.office) + 1]
+        out = {"hire": hire, "fire": fire}
+        if move is not None and sum(hire.values()) == 0:
+            self.office = move
+            out["move_office_to"] = move
+        return out
+
+    def decide(self, report: Report | None, pricer: Pricer, oa=None, dt: float = 0.25) -> Decisions:
         """The bot's decisions for the coming step, from its own last Report (None at the start)."""
         if report is not None:
             self.history.append(report)
@@ -82,14 +120,16 @@ class Bot:
             return Decisions(
                 products={"level_term": ProductDecision(price_list=self._prices(pricer))},
                 pricing_basis=BasisChoice(sp.table, self.m), reserving_basis=BasisChoice(sp.table, self.m),
-                channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget)
+                channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget,
+                sign_broker=sp.broker)
+        staffing = self._staffing(report, oa, dt) if report is not None and oa is not None else {}
         if sp.kind == "credibility" and report is not None and report.year_end is not None:
             new_m = report.year_end.suggested_m
             if abs(new_m / self.m - 1) > sp.reprice_band:
                 self.m = new_m
                 return Decisions(products={"level_term": ProductDecision(price_list=self._prices(pricer))},
-                                 pricing_basis=BasisChoice(sp.table, self.m))
-        return Decisions()
+                                 pricing_basis=BasisChoice(sp.table, self.m), **staffing)
+        return Decisions(**staffing)
 
 
 from deathstrain.game_state import PRICE_AGES  # noqa: E402  (kept next to its only use)
@@ -154,7 +194,7 @@ class Market:
 
     def play(self, human: dict[str, Decisions] | None = None) -> dict[str, Report]:
         pricer = make_pricer(self.state)
-        decisions = {n: b.decide(self.last_reports.get(n), pricer) for n, b in self.bots.items()
+        decisions = {n: b.decide(self.last_reports.get(n), pricer, self.state.world.ops, self.state.config.dt) for n, b in self.bots.items()
                      if n in self.state.insurers}
         decisions.update(human or {})
         _, self.last_reports = step(self.state, decisions)
