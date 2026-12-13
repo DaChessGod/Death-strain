@@ -565,3 +565,35 @@ def test_brand_budget_costs_money_and_shows_in_the_report():
     s = game()
     r = go(s, Decisions(brand_budget=800_000.0, marketing_budget=200_000.0))
     assert r.ledger["marketing"] == pytest.approx(1_000_000.0) and r.awareness > 0
+
+
+def _book(s, entry_q, reviewable, n=50):
+    s.policies.add(person=np.arange(n), insurer=0, channel=0, entry_q=entry_q, entry_age=40.0, sex=0, term_q=80, sum_insured=1e6,
+                   product=0, premium=2_000.0, uw=0, reviewable=reviewable)
+
+
+def test_reviewable_premiums_rise_only_on_flagged_policies_after_the_guarantee():
+    s = game(years=6)
+    go(s)
+    for _ in range(11):
+        go(s)
+    # at step 12: old reviewable (entered step 0), young reviewable (step 10), old guaranteed (step 0)
+    _book(s, 0, 1); _book(s, 10, 1); _book(s, 0, 0)
+    pol = s.policies
+    ids = np.arange(len(pol))
+    old, young, guar = ids < 50, (ids >= 50) & (ids < 100), ids >= 100
+    go(s, Decisions(review={"level_term": 0.2}))
+    alive = pol.in_force
+    assert np.allclose(pol.premium[old & alive], 2_400.0) and np.allclose(pol.premium[young & alive], 2_000.0)
+    assert np.allclose(pol.premium[guar & alive], 2_000.0)
+    with pytest.raises(ValueError, match="less than a year"):
+        go(s, Decisions(review={"level_term": 0.1}))
+
+
+def test_a_review_cannot_exceed_the_cap_and_the_flag_only_marks_new_sales():
+    with pytest.raises(ValueError):
+        Decisions(review={"level_term": 0.9})
+    s = game(years=6)
+    go(s, Decisions(reviewable={"level_term": True}))
+    assert s.insurers["You"].products["level_term"].reviewable
+    assert (s.policies.reviewable == 0).all()

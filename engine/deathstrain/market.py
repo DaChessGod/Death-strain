@@ -170,7 +170,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     if not bought.any():
         return out
 
-    cols = {c: [] for c in ("person", "insurer", "channel", "entry_age", "sex", "term_q", "sum_insured", "product", "premium", "uw")}
+    cols = {c: [] for c in ("person", "insurer", "channel", "entry_age", "sex", "term_q", "sum_insured", "product", "premium", "uw", "reviewable")}
     for j, ins in enumerate(open_ins):
         idx = np.flatnonzero(pick == j)
         if not idx.size:
@@ -189,9 +189,10 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
         idx, chan = idx[uw["accept"]], chan[uw["accept"]]
         if not idx.size:
             continue
+        rev = np.asarray([1 if line.reviewable else 0 for line in ins.products.values()], dtype=np.uint8)
         for c, v in (("person", who[idx]), ("insurer", ins.id), ("channel", chan), ("entry_age", a[idx]),
                      ("sex", sex[idx]), ("term_q", terms[idx] * cfg.steps_per_year), ("sum_insured", sa[idx]),
-                     ("product", prod_index[idx, j]), ("premium", price[idx, j] * sa[idx] / 1000.0 * loading), ("uw", uw_code)):
+                     ("product", prod_index[idx, j]), ("premium", price[idx, j] * sa[idx] / 1000.0 * loading), ("uw", uw_code), ("reviewable", rev[prod_index[idx, j]])):
             cols[c].append(np.broadcast_to(v, idx.size))
         out[ins.id]["channel"], out[ins.id]["age"] = chan, a[idx]
     if not cols["person"]:  # everyone was lost or declined (for example no underwriter on the staff)
