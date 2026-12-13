@@ -41,7 +41,7 @@ from deathstrain.capital import scr_proxy, status_for, tax_due
 from deathstrain.experience import credibility, suggested_multiplier, wilson_hilferty_interval
 from deathstrain.game_state import (
     BasisChoice, DebugReport, Decisions, Insurer, NotableClaim, PRICE_AGES, PRICE_TERMS, PricingAssumptions,
-    ProductLine, Report, State, YearEnd, YearRecord, Experience,
+    ProductLine, Report, START_SHARES, Shareholding, State, YearEnd, YearRecord, Experience,
 )
 from deathstrain.mortality import build_mortality_model
 from deathstrain.lapses import best_market_rates, lapse_and_expire, lapse_survey
@@ -55,6 +55,9 @@ from deathstrain.policies import CHANNELS, Policies, selection_factor
 from deathstrain.population import draw_population, new_entrants
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
+from deathstrain.shareholders import (
+    COST_OF_EQUITY, apply_shareholder_levers, board_fires, embedded_value, net_worth, outstanding_years, update_price,
+)
 from deathstrain.state import GameConfig, rng_for
 from deathstrain.valuation import (
     BasisTables, age_index, build_basis_tables, equivalence_price_list, reserves, term_index,
@@ -95,7 +98,28 @@ def _new_insurer(world: World, dt: float, ident: int, name: str, kind: str, defa
     ins = Insurer(ident, name, kind, pricing_basis=basis, reserving_basis=basis,
                   products={"level_term": line}, assets=s.start_capital)
     ins.operations.staff = starting_staff()
+    ins.shareholding = Shareholding(price=s.start_capital / START_SHARES, ev_history=[s.start_capital])
     return ins
+
+
+def _v_best(w: World, ins: Insurer, pol: Policies, still: np.ndarray, elapsed_end: np.ndarray, S: np.ndarray,
+            dt: float) -> float:
+    """Gross premium value of the insurer's in-force book at the RDR on the market's best estimate: its pricing
+    table with the credibility-weighted multiplier (suggested_m), not zeroised (shareholders.py)."""
+    if not still.any():
+        return 0.0
+    tabs = basis_tables(w, BasisChoice(ins.pricing_basis.table, ins.suggested_m, COST_OF_EQUITY), dt)
+    total = 0.0
+    for pi, line in enumerate(ins.products.values()):
+        sel = still & (pol.product == pi)
+        if not sel.any():
+            continue
+        a = line.assumptions
+        total += float(reserves(
+            tabs, "gross", False, sex=pol.sex[sel], entry_age=pol.entry_age[sel], term_steps=pol.term_q[sel],
+            elapsed=elapsed_end[sel], sum_insured=S[sel], premium=pol.premium[sel], claim_expense=a.claim_expense,
+            renewal_expense=a.renewal_expense, commission_renewal=a.commission_renewal).sum())
+    return total
 
 
 def add_insurer(state: State, name: str, kind: str = "naive_bot") -> Insurer:
@@ -272,6 +296,14 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             ins.exp_last = Experience()
     one_offs: dict[int, float] = {}
     done_projects: dict[int, tuple] = {}
+    flows: dict[int, tuple[float, float, float]] = {}
+    for ins in insurers:  # dividends and share issues first: the dividend test uses last step's balance sheet
+        d = decisions.get(ins.name, Decisions())
+        if ins.status == "ruined":
+            ins.shareholding.flow_history = (ins.shareholding.flow_history + [(0.0, 0.0)])[-spy:]
+            flows[ins.id] = (0.0, 0.0, 0.0)
+        else:
+            flows[ins.id] = apply_shareholder_levers(ins, d.dividend, d.issue_shares, k, spy)
     for ins in insurers:
         start_of_step(ins)
         one_offs[ins.id] = apply_decisions(state, ins, decisions.get(ins.name, Decisions()), k)
@@ -471,10 +503,24 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             ye.credibility, ye.suggested_m, ye.tax_paid = ins.credibility, ins.suggested_m, tax
             own = ins.assets - ins.reserves - ins.operations.mortgage - ins.operations.sub_loan
             ye.return_on_capital = (pretax - tax) / own if own > 0 else float("nan")  # profit after interest and tax, on own capital
+            ye.profit_after_tax = pretax - tax
             rep.year_end = ye
         ins.status = status_for(ins.assets - ins.operations.mortgage, ins.reserves, ins.free_assets, ins.status)  # ruin ignores the sub loan, not the mortgage
         rep.assets, rep.scr, rep.reserves_end = ins.assets, ins.scr, ins.reserves
         rep.free_assets_end, rep.cover_ratio, rep.status = ins.free_assets, ins.cover_ratio, ins.status
+
+        # embedded value and share price (shareholders.py)
+        v_best = _v_best(w, ins, pol, still, elapsed_end, S, dt)
+        n_years = outstanding_years(pol.term_q[still], elapsed_end[still], S[still], spy)
+        sr = embedded_value(net_worth(ins), ins.reserves, v_best, ins.scr, n_years, w.sim.asset_yield)
+        sr.dividend, sr.raised, sr.new_shares = flows[ins.id]
+        sr.dividend_per_share = sr.dividend / (ins.shareholding.shares - sr.new_shares) if sr.dividend else 0.0
+        sr.issue_price = sr.raised / sr.new_shares if sr.new_shares else 0.0
+        update_price(ins, sr, spy, w.sim.start_capital)
+        if year_end and board_fires(ins):
+            ins.shareholding.fired = True
+        sr.fired = ins.shareholding.fired
+        rep.shares = sr
 
     # published price lists: what every rival can see (observable, nothing hidden)
     published = {i.name: {c: ln.price_list.copy() for c, ln in i.products.items() if ln.status == "live"}
@@ -496,5 +542,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         w.mortality = w.mortality.renormalised(people, t + dt)
     state.history.append(YearRecord(k, {ins.name: ins.decisions or Decisions() for ins in insurers}, reports, debug))
     state.step = k + 1
-    state.game_over = state.step >= cfg.n_steps or all(i.status == "ruined" for i in insurers)
+    humans = [i for i in insurers if i.kind == "human"]
+    state.game_over = (state.step >= cfg.n_steps or all(i.status == "ruined" for i in insurers)
+                       or (bool(humans) and all(i.shareholding.fired or i.status == "ruined" for i in humans)))
     return state, reports

@@ -21,6 +21,7 @@ from deathstrain.game_state import (
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
 from deathstrain.sim import starter_price_list
+from deathstrain.shareholders import issue_price, max_dividend
 from deathstrain.overview import market_overview
 from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
@@ -102,7 +103,7 @@ def decisions_from(d: dict) -> Decisions:
     kw = {}
     simple = ("marketing_budget", "marketing_split", "channels_on", "hire", "fire", "underwriting",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
-              "standby_limit", "sign_broker", "note")
+              "standby_limit", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
         if k in d:
             kw[k] = d.pop(k)
@@ -236,6 +237,12 @@ def summary() -> str:
         "cash": getattr(r, "assets", None), "free_assets": getattr(r, "free_assets_end", None),
         "cover_ratio": getattr(r, "cover_ratio", None), "market_share": getattr(r, "market_share", None),
         "seed": s.seed, "n_insurers": len(s.insurers),
+        # shareholders.py: price, market cap, value created, what a dividend may be now
+        "share_price": ins.shareholding.price, "shares": ins.shareholding.shares,
+        "market_cap": ins.shareholding.price * ins.shareholding.shares,
+        "value_created": getattr(getattr(r, "shares", None), "value_created", None),
+        "dividend_allowed_now": s.step % spy == 0 and len(ins.shareholding.ev_history) >= 2,
+        "max_dividend": max_dividend(ins), "issue_price": issue_price(ins), "fired": ins.shareholding.fired,
     })
 
 
