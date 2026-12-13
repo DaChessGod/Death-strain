@@ -269,13 +269,13 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] D · Tax (`growth.md` §4.8): 27% of year-end taxable profit (interest deductible), assessed loss carried forward with set-off capped at max(R1m, 80% of profit); test: a loss year then a profit year by hand
 - [ ] D · Profit test after tax (after-tax RDR, IRR); endowment priced on $i(1-0.30)$ when the endowment ships
 - [ ] D · Stretch: strain financing (reinsurer funds 80% of a cohort's acquisition costs, repaid from its future premiums)
-- [ ] D · Research menu: industry statistics, industry mortality study, lapse study, expense survey (observable aggregates only)
+- [ ] D · Research menu (fees, industry statistics, expense survey and lapse study done; the mortality study findings are still to build): industry statistics, industry mortality study, lapse study, expense survey (observable aggregates only)
 - [x] D · Expense ledger, fixed allocation keys, unit costs $\hat I, \hat e, \hat f$ over the trailing year, expense result; `capital.py` pays the ledger, not $I, e, f$
 - [x] D · Launch gate: cover ratio ≥ 1.5
 - [x] D · Bots: staffing rule (hire to forecast volume + 10%, move office when full, fixed marketing budget)
 - [ ] D · Tests: ledger sums to the cash paid; unit costs by hand for a toy quarter; capacity caps hold; no underwriting accepts everyone and full underwriting declines the threshold cases; loans keep assets = liabilities + capital; reports have no hidden fields
-- [ ] D · `market_overview(state)`: observable-only aggregates after the warm-up (who sells what, rate cards, insured share and average price by age band × income band × product); test: no hidden fields, shares sum correctly
-- [ ] D · Test: same seed gives the same rival books after the warm-up
+- [x] D · `market_overview(state)`: observable-only aggregates after the warm-up (who sells what, rate cards, insured share and average price by age band × income band × product); test: no hidden fields, shares sum correctly
+- [x] D · Test: same seed gives the same rival books after the warm-up
 
 **`sim.py`** (multi-insurer)
 - [ ] D · Replace the stub with `market.py`; you + 2 bots in one step

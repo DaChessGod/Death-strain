@@ -22,7 +22,7 @@ basis or a launch is an actuarial PROJECT: each actuary gives one a quarter (val
 generalists except in Q4), so with one actuary a second change waits in the queue. An insurer's first
 decisions (its set-up step) apply at once and free.
 Loans, buying and selling an office, the standby facility and the launch gate (cover ratio 1.5) are in. Not applied yet: consumer_research,
-marketing_split, and buy_research other than the lapse survey (fees are charged; the findings come later).
+marketing_split. Research findings: lapse survey and lapse study (industry lapse rates), industry statistics (market_overview), expense survey; the mortality study is paid for but its findings are not built yet.
 `projects` accepts "model_upgrade" (raises the lowest model level among live products); the other kinds
 are queued automatically by the changes above.
 
@@ -46,6 +46,7 @@ from deathstrain.game_state import (
 from deathstrain.mortality import build_mortality_model
 from deathstrain.lapses import best_market_rates, lapse_and_expire, lapse_survey
 from deathstrain.market import new_business, risk_index
+from deathstrain.overview import expense_survey, market_overview
 from deathstrain.operations import (
     PRICING_KINDS, allocate, apply_finance, apply_levers, interest_this_step, settle_finance, cost_index, queue_project, run_projects, scale_factor, start_of_step,
     starting_staff, step_ledger, unit_costs,
@@ -348,9 +349,16 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
     # --- D: exits --------------------------------------------------------
     before = pol.in_force.copy()
     lapse_and_expire(pol, k, dt, spy, rng_for(state.seed, k, "lapses"), w.lapse, risk, best_market_rates(open_ins or insurers))
-    for ins in insurers:  # a bought lapse survey arrives this step, after the year's exits
-        if ins.operations.research_bought.get("lapse_survey") == k:
+    for ins in insurers:  # bought research arrives this step, after the year's exits
+        bought = ins.operations.research_bought
+        if bought.get("lapse_survey") == k:
             ins.research_findings["lapse_survey"] = lapse_survey(pol, k, spy, risk)
+        if bought.get("lapse_study") == k:  # the same industry-wide numbers, as the lapse study
+            ins.research_findings["lapse_study"] = lapse_survey(pol, k, spy, risk)
+        if bought.get("industry_stats") == k:
+            ins.research_findings["industry_stats"] = market_overview(state, ins.name)
+        if bought.get("expense_survey") == k:
+            ins.research_findings["expense_survey"] = expense_survey(state, ins.name)
     exited = before & ~pol.in_force
     expired = exited & (pol.exit_reason == 3)
     lapsed = exited & (pol.exit_reason == 2)
