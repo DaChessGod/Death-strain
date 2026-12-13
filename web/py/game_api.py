@@ -14,6 +14,7 @@ import math
 import numpy as np
 
 from deathstrain.market import MarketAssumptions
+from deathstrain.model_doc import as_json as _model_doc_json
 from deathstrain.bots import default_rivals, new_market_game
 from deathstrain.game_state import (
     OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, TREATY_KINDS, UNDERWRITING_LEVELS,
@@ -79,6 +80,11 @@ def options() -> str:
         "dt": [1.0, 0.25],
         "market_activity": {"default": DEFAULT_MARKET_ACTIVITY, "engine_default": 0.08, "min": 0.04, "max": 1.0},
     })
+
+
+def model_doc() -> str:
+    """The Model page: prose sections and the assumption register, generated from the engine (model_doc.py)."""
+    return _model_doc_json(inputs())
 
 
 def _build(cfg: dict):

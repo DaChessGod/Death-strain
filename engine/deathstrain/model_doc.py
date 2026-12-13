@@ -1,0 +1,500 @@
+"""model_doc.py: the model documentation, generated from the code so it cannot drift.
+
+Claude-assisted (13 Dec 2026): written in the "Write the model documentation page" thread to Devon's
+ask that "someone reviewing this as a portfolio project should be able to understand where the
+numbers originate". Logged in docs/AUTHORSHIP.md.
+
+Two outputs, both built from the live engine objects:
+  sections(inputs)   the prose of the model, as Markdown with HTML <sub>/<sup> for exam notation,
+                     every number read from the code (defaults of the assumption dataclasses and the
+                     module constants), never typed a second time;
+  registry()         every A- tagged assumption: tag, where in the code, current value, description,
+                     status (Data / Derived / Rule / Convention / Assumption / Placeholder) and source.
+
+`render_markdown(inputs)` gives docs/model.md (scripts/build_model_doc.py writes it; a test fails when the
+file is out of date). `as_json(inputs)` feeds the Model page of the game (web/game/model.js).
+The STATUS table is the one hand-kept list: a test fails when a tag in the code has no row here.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import MISSING, fields
+
+import numpy as np
+
+from deathstrain import capital, experience, operations, products, profit_test, shareholders, tables
+from deathstrain.game_state import BasisChoice, ProfitCriterion
+from deathstrain.lapses import LapseAssumptions
+from deathstrain.market import MarketAssumptions
+from deathstrain.mortality import N_NORM_BANDS, MortalityAssumptions
+from deathstrain.operations import OpsAssumptions
+from deathstrain.policies import SelectionAssumptions, StubAssumptions
+from deathstrain.population import PopulationAssumptions
+from deathstrain.progression import ProgressionAssumptions
+from deathstrain.world import SimAssumptions
+
+# ---------------------------------------------------------------------------
+# Status of every tag
+# ---------------------------------------------------------------------------
+
+STATUS_LEGEND = {
+    "Data": "copied or read from a published source",
+    "Derived": "computed from sourced data by a stated method (some cells may be assumed; see the source note)",
+    "Rule": "a statutory or regulatory rule",
+    "Convention": "standard actuarial practice",
+    "Assumption": "a judgement; no source found, or only the order of magnitude is evidenced",
+    "Placeholder": "a game-balance value, to be tuned by play-testing",
+}
+
+_MORT = "Devon's choice (12 Dec 2026), not data; spreads risk between people, the level is set by the calibration"
+_SOA = "SOA table database"
+_TR = "data/traits/traits-sources.md"
+# tag -> (status, source or reason)
+STATUS: dict[str, tuple[str, str]] = {
+    "A-CHK-IMPR": ("Assumption", "No sourced South African improvement rate found (the ASSA 1995-98 assured lives study gives none); used only by scripts/broker_ae_check.py"),
+    "A-EXP-FULL": ("Convention", "Limited-fluctuation full credibility, (1.645/0.05)^2 = 1,082 deaths (Klugman et al. 2009; sources.md)"),
+    "A-LAP-WB": ("Assumption", "sources.md known gap: no lapse rates by channel; ASISA gives only a crude upper bound (about 8.7m lapses on 37m in force, 2025)"),
+    "A-LAP-WD": ("Assumption", "as A-LAP-WB"),
+    "A-LAP-LAMBDA": ("Assumption", "price-sensitive lapse; direction from the spec, size chosen for play"),
+    "A-LAP-ETA": ("Assumption", "adverse lapse selection (healthy lives leave first); direction from the spec, size chosen for play"),
+    "A-LAP-GAPMIN": ("Assumption", "clip on the price gap"),
+    "A-LAP-GAPMAX": ("Assumption", "clip on the price gap"),
+    "A-LAP-FEE": ("Placeholder", "price of the paid lapse survey"),
+    "A-LIT-FRAILTY": ("Data", "literature range for gamma frailty variance, " + _TR + " item 10"),
+    "A-LIT-KAPPA": ("Data", "literature range for the anti-selection correlation, " + _TR + " item 10"),
+    "A-MKT-SHOP": ("Assumption", "share of uninsured adults shopping each year; scales market size. The engine default is shown; the game starts at 0.4 (Start screen: market activity)"),
+    "A-MKT-REACHB": ("Assumption", "broker reach by income band"),
+    "A-MKT-REACHD": ("Assumption", "direct reach by income band"),
+    "A-MKT-OLDAGE": ("Assumption", "age at which direct reach is cut"),
+    "A-MKT-OLDFAC": ("Assumption", "factor on direct reach at old ages"),
+    "A-MKT-B0": ("Assumption", "logit intercept, demand at the reference price"),
+    "A-MKT-BP": ("Assumption", "logit price sensitivity"),
+    "A-MKT-BB": ("Assumption", "brand weight (0 in the demo)"),
+    "A-MKT-KAPPA": ("Assumption", "self-knowledge weight of own hidden risk in the buy decision"),
+    "A-MKT-BPREF": ("Assumption", "broker share when both channels reach the person"),
+    "A-MKT-PMIX": ("Assumption", "demand by product type (level term only in the demo)"),
+    "A-MKT-SA": ("Assumption", "sum insured chosen by income band"),
+    "A-MKT-TERMCUT": ("Assumption", "age cuts for the term-demand groups"),
+    "A-MKT-TERMP": ("Assumption", "term chosen by age group"),
+    "A-MKT-REFMARGIN": ("Placeholder", "loading in the reference price Gbar that buyers compare against"),
+    "A-MORT-INC": ("Assumption", _MORT),
+    "A-MORT-SMK": ("Assumption", _MORT + "; the shape (ratio falling with age) follows the usual smoker-differential pattern"),
+    "A-MORT-SMKGAP": ("Assumption", _MORT + "; the hidden factor that makes the truth differ from any basis"),
+    "A-MORT-BMI": ("Assumption", _MORT),
+    "A-MORT-COND": ("Assumption", _MORT),
+    "A-MORT-HIV": ("Assumption", _MORT),
+    "A-MORT-OCC": ("Assumption", _MORT),
+    "A-MORT-TAPERFROM": ("Assumption", _MORT + "; relative risks fade at old ages"),
+    "A-MORT-TAPERTO": ("Assumption", _MORT),
+    "A-MORT-TAPER": ("Assumption", _MORT),
+    "A-OPS-ALLOC": ("Placeholder", "allocation key, operations cost to renewal"),
+    "A-OPS-BROKERFEE": ("Placeholder", "broker signing fee"),
+    "A-OPS-COVENANT": ("Placeholder", "sub-loan covenant cover"),
+    "A-OPS-COVSURCH": ("Placeholder", "covenant breach surcharge"),
+    "A-OPS-DECLINE": ("Placeholder", "underwriting decline threshold"),
+    "A-OPS-FEEEXP": ("Placeholder", "price of the industry expense survey"),
+    "A-OPS-FEELAPSE": ("Placeholder", "price of the industry lapse study"),
+    "A-OPS-FEEMORT": ("Placeholder", "price of the industry mortality study"),
+    "A-OPS-FEESTAT": ("Placeholder", "price of industry statistics"),
+    "A-OPS-HEADOFF": ("Placeholder", "head office cost"),
+    "A-OPS-HODESKS": ("Placeholder", "desks used by head office"),
+    "A-OPS-INFL": ("Assumption", "yearly escalation of salaries, rent and head office; near South African CPI"),
+    "A-OPS-LAUNCHCOVER": ("Placeholder", "cover ratio needed to launch a product"),
+    "A-OPS-LTV": ("Placeholder", "mortgage as a share of building value"),
+    "A-OPS-M0": ("Placeholder", "marketing scale: reach is 1 - exp(-M/M0)"),
+    "A-OPS-MAINT": ("Placeholder", "building upkeep"),
+    "A-OPS-MEDFULL": ("Placeholder", "medical evidence, full underwriting"),
+    "A-OPS-MEDSIMP": ("Placeholder", "medical evidence, simplified"),
+    "A-OPS-MORTMARGIN": ("Placeholder", "mortgage margin over prime"),
+    "A-OPS-MORTYEARS": ("Placeholder", "mortgage term"),
+    "A-OPS-OFFICES": ("Placeholder", "office sizes, desks, moving cost and rent"),
+    "A-OPS-OPSCAP": ("Placeholder", "policies one operations clerk looks after"),
+    "A-OPS-OUTSRC": ("Placeholder", "outsourcing cost per policy above capacity"),
+    "A-OPS-PRICES": ("Placeholder", "office purchase prices"),
+    "A-OPS-PRIME": ("Assumption", "prime = repo 7.25% + 3.5%, fixed in the demo (growth.md section 5)"),
+    "A-OPS-PROPG": ("Placeholder", "building value growth"),
+    "A-OPS-RECRUIT": ("Placeholder", "recruitment fee"),
+    "A-OPS-SALACT": ("Placeholder", "actuary cost to company"),
+    "A-OPS-SALOPS": ("Placeholder", "operations clerk cost to company"),
+    "A-OPS-SALUW": ("Placeholder", "underwriter cost to company"),
+    "A-OPS-SCALEHI": ("Placeholder", "economy of scale: book size at the maximum gain"),
+    "A-OPS-SCALELO": ("Placeholder", "economy of scale: book size where the gain starts"),
+    "A-OPS-SCALEMAX": ("Placeholder", "economy of scale: best capacity gain per head"),
+    "A-OPS-SELLCOST": ("Placeholder", "selling costs of a building"),
+    "A-OPS-SEVER": ("Placeholder", "severance"),
+    "A-OPS-STANDBYCOVER": ("Placeholder", "cover needed for a standby facility"),
+    "A-OPS-STANDBYFEE": ("Placeholder", "standby commitment fee"),
+    "A-OPS-SUBCAP": ("Placeholder", "largest sub loan as a share of SCR"),
+    "A-OPS-SUBSPREAD": ("Placeholder", "sub loan spread over prime by cover ratio"),
+    "A-OPS-SUBYEARS": ("Placeholder", "sub loan term"),
+    "A-OPS-UWCAP": ("Placeholder", "applications one underwriter assesses"),
+    "A-POP-AGESEX": ("Data", "Stats SA P0302 (2026) Table 10(a), Gauteng 18+; only the 18-19 group is derived (data/population)"),
+    "A-POP-TRAITS": ("Derived", "the nine trait tables below, " + _TR),
+    "A-POP-EDU": ("Derived", "SADHS 2016 shape shifted to Gauteng; 75+ and women 65-74 assumed; " + _TR),
+    "A-POP-INC": ("Derived", "no source publishes Gauteng income by education: 400k-person micro-simulation; " + _TR),
+    "A-POP-OCC": ("Derived", "assumed cross-tab, not-employed share adjusted; " + _TR),
+    "A-POP-SMK": ("Derived", "adjusted to published prevalence; " + _TR),
+    "A-POP-BMI": ("Derived", "adjusted to published prevalence; " + _TR),
+    "A-POP-COND": ("Derived", "scaled to published age x sex totals (heart disease assumed); " + _TR),
+    "A-POP-HIV": ("Derived", "SABSSM VI 2022 x 0.92 for Gauteng; 65+ split assumed; " + _TR),
+    "A-POP-DEP": ("Assumption", "no survey publishes it; negative-binomial with an assumed mean; " + _TR),
+    "A-POP-BOND": ("Derived", "level adjusted, shape assumed; " + _TR),
+    "A-POP-OLDAGE": ("Derived", "survival weights from the table, shaping the open top age group"),
+    "A-POP-FRAILTY": ("Assumption", "inside the literature range A-LIT-FRAILTY (0.09-0.29), at the low end because traits already explain much; " + _TR),
+    "A-POP-KAPPA": ("Assumption", "inside the literature range A-LIT-KAPPA (0 to 0.33); " + _TR),
+    "A-PROD-PRIME": ("Placeholder", "game prime rate, loan rate of decreasing term (growth.md section 5)"),
+    "A-PROG-HIV": ("Assumption", "new infections per year among HIV-negative adults under 50"),
+    "A-PROG-HIVAGE": ("Convention", "15-49 is the usual window for HIV incidence"),
+    "A-PROG-SCALE": ("Assumption", "multiplier on condition incidence read from the trait tables"),
+    "A-PT-FLOOR": ("Convention", "floor reserves at 0 in the profit test"),
+    "A-PT-STRESS": ("Placeholder", "the Level 2 stress set"),
+    "A-PT-SURR": ("Placeholder", "surrender penalty (products.md section 5)"),
+    "A-SEL-BROKER": ("Assumption", "order of magnitude from SA85-90 light select/ultimate ratios (scripts/selection_evidence.py); the round number is assumed"),
+    "A-SEL-DIRECT": ("Assumption", "order of magnitude from SA85-90 heavy select/ultimate ratios; the round number is assumed"),
+    "A-SEL-TAU": ("Assumption", "fade about 2 years in SA85-90 heavy and AF92; AM92 male fades faster (0.5-0.9)"),
+    "A-SIM-CAPITAL": ("Placeholder", "starting capital"),
+    "A-SIM-CLAIMEXP": ("Placeholder", "starter plan: claim expense f"),
+    "A-SIM-INIT": ("Placeholder", "starter plan: initial expense I"),
+    "A-SIM-RENEW": ("Placeholder", "starter plan: renewal expense e"),
+    "A-SIM-LAUNCH": ("Placeholder", "steps from launch to selling"),
+    "A-SIM-MARGIN": ("Placeholder", "starter plan margin"),
+    "A-SIM-MAXAGE": ("Assumption", "oldest buying age"),
+    "A-SIM-NOTABLE": ("Placeholder", "size at which a claim is reported as notable"),
+    "A-SIM-OVERHEAD": ("Placeholder", "unused since operations.py"),
+    "A-SIM-REFSUM": ("Placeholder", "sum insured the starter list is worked out for"),
+    "A-SIM-RESMETH": ("Convention", "gross premium reserves by default, net available (valuation.py)"),
+    "A-SIM-SA": ("Assumption", "sums insured of new policies"),
+    "A-SIM-SAP": ("Assumption", "probabilities of those sums"),
+    "A-SIM-TERMP": ("Assumption", "probabilities of the terms"),
+    "A-SIM-TERMS": ("Assumption", "terms on offer"),
+    "A-SIM-YIELD": ("Assumption", "asset return 8.5% a year, above the 4% pricing rate on purpose: gives the investment spread (see the interest section)"),
+    "A-SIM-ZERO": ("Convention", "reserves floored at 0 policy by policy (zeroisation)"),
+    "A-STUB-AGE": ("Placeholder", "test harness: stub book, oldest buyer"),
+    "A-STUB-BUY": ("Placeholder", "test harness: stub book, buying rate"),
+    "A-STUB-CHAN": ("Placeholder", "test harness: stub book, broker share"),
+    "A-STUB-LAPSE": ("Placeholder", "test harness: stub book, flat lapse rate"),
+    "A-STUB-SA": ("Placeholder", "test harness: stub book, sum insured"),
+    "A-STUB-TERM": ("Placeholder", "test harness: stub book, term"),
+    "A-TAB-FAR": ("Assumption", "how far an uploaded table may sit from the reference before a warning"),
+    "A-TAB-PFEM": ("Assumption", "NO SOURCE FOUND: female share of the 1985-90 data behind SA85-90 (0.25 = a male-dominated insured book)"),
+    "A-TAB-RATIO": ("Assumption", "AF92/AM92 ratio held flat outside the common ages"),
+    "A-TAX-CAP": ("Rule", "assessed-loss set-off capped at the larger of R1m and 80% of taxable income (companies since 2023; growth.md section 4.8)"),
+}
+
+# Words in the code that look like tags but are not (docstring examples, prefixes, a table id)
+NOT_TAGS = {"A-FRA", "A-OPS", "A-SIM", "A-81-1986-395"}
+
+
+# ---------------------------------------------------------------------------
+# The registry: every tag, where it lives and its current value
+# ---------------------------------------------------------------------------
+
+_CLASSES = (
+    ("world", "SimAssumptions", SimAssumptions),
+    ("market", "MarketAssumptions", MarketAssumptions),
+    ("lapses", "LapseAssumptions", LapseAssumptions),
+    ("mortality", "MortalityAssumptions", MortalityAssumptions),
+    ("policies", "SelectionAssumptions", SelectionAssumptions),
+    ("policies", "StubAssumptions", StubAssumptions),
+    ("operations", "OpsAssumptions", OpsAssumptions),
+    ("progression", "ProgressionAssumptions", ProgressionAssumptions),
+    ("population", "PopulationAssumptions", PopulationAssumptions),
+)
+
+# Tagged values that are module constants or data files, not dataclass fields: (tag, where, value, description)
+_EXTRAS = (
+    ("A-CHK-IMPR", "scripts/broker_ae_check.py", 0.01, "Mortality improvement a year applied to SA85-90 in the A/E check (not in the game)"),
+    ("A-EXP-FULL", "experience.N_FULL", experience.N_FULL, "Expected deaths for full credibility"),
+    ("A-LIT-FRAILTY", "data/traits/a_lit_frailty_kappa.csv", "0.09 to 0.29 (central 0.15)", "Literature range for gamma frailty variance"),
+    ("A-LIT-KAPPA", "data/traits/a_lit_frailty_kappa.csv", "0 to 0.33 (central 0.15)", "Literature range for the correlation of risk and buying cover"),
+    ("A-POP-EDU", "data/traits/a_pop_edu.csv", "table", "Education by age band and sex"),
+    ("A-POP-INC", "data/traits/a_pop_inc.csv", "table", "Income band by education"),
+    ("A-POP-OCC", "data/traits/a_pop_occ.csv", "table", "Occupation class by education"),
+    ("A-POP-SMK", "data/traits/a_pop_smk.csv", "table", "Smoker by sex and income band"),
+    ("A-POP-BMI", "data/traits/a_pop_bmi.csv", "table", "BMI band by sex and age band"),
+    ("A-POP-COND", "data/traits/a_pop_cond.csv", "table", "Diabetes, hypertension, heart disease, cancer history"),
+    ("A-POP-HIV", "data/traits/a_pop_hiv.csv", "table", "HIV positive by age band, sex and income band"),
+    ("A-POP-DEP", "data/traits/a_pop_dep.csv", "table", "Dependants by age band and sex"),
+    ("A-POP-BOND", "data/traits/a_pop_bond.csv", "table", "Home loan by income band and age band"),
+    ("A-PROD-PRIME", "products.DEFAULT_LOAN_RATE", products.DEFAULT_LOAN_RATE, "Loan rate of decreasing term (game prime)"),
+    ("A-PT-FLOOR", "profit_test (floor argument)", True, "Negative reserves set to 0"),
+    ("A-PT-STRESS", "profit_test.A_PT_STRESS", "; ".join(f"{lab}" for lab, _ in profit_test.A_PT_STRESS), "The Level 2 stress set"),
+    ("A-PT-SURR", "profit_test.ProfitSetup.surrender_penalty", 0.10, "Surrender value = (1 - penalty) x reserve"),
+    ("A-TAB-FAR", "tables.A_TAB_FAR_RATIO", tables.A_TAB_FAR_RATIO, "Allowed range of an uploaded table's level against the reference"),
+    ("A-TAB-PFEM", "tables.A_TAB_PFEM", tables.A_TAB_PFEM, "Female share behind SA85-90 in ratio borrowing"),
+    ("A-TAB-RATIO", "tables.ratio_borrow_table", "held flat outside common ages", "AF92/AM92 ratio outside the common ages"),
+    ("A-TAX-CAP", "capital.SETOFF_FLOOR, capital.SETOFF_SHARE", f"max(R{capital.SETOFF_FLOOR:,.0f}, {capital.SETOFF_SHARE:.0%})", "Assessed-loss set-off cap"),
+)
+
+
+def _show(v) -> str:
+    if isinstance(v, float):
+        return f"{v:g}"
+    if isinstance(v, (tuple, list)):
+        return "(" + ", ".join(_show(x) for x in v) + ")"
+    if isinstance(v, np.ndarray):
+        return "array"
+    return str(v)
+
+
+def registry() -> list[dict]:
+    """Every A- tagged assumption in the code: tag, where, value, description, status, source."""
+    rows = []
+    for module, cls_name, cls in _CLASSES:
+        for f in fields(cls):
+            if "a_id" not in f.metadata:
+                continue
+            value = f.default if f.default is not MISSING else "table"
+            rows.append({"tag": f.metadata["a_id"], "where": f"{module}.{cls_name}.{f.name}", "value": _show(value),
+                         "description": f.metadata["description"]})
+    for tag, where, value, desc in _EXTRAS:
+        rows.append({"tag": tag, "where": where, "value": _show(value), "description": desc})
+    seen = set()
+    for r in rows:
+        if r["tag"] in seen:
+            raise ValueError(f"tag {r['tag']} is defined twice")
+        seen.add(r["tag"])
+        r["status"], r["source"] = STATUS.get(r["tag"], ("UNCLASSIFIED", "add this tag to model_doc.STATUS"))
+    return sorted(rows, key=lambda r: r["tag"])
+
+
+def _v(tag: str) -> str:
+    """Current value of a tag, as text, for use inside the prose."""
+    for r in registry():
+        if r["tag"] == tag:
+            return r["value"]
+    raise KeyError(tag)
+
+
+# ---------------------------------------------------------------------------
+# The prose. Numbers come from the objects below; the text around them is hand-written.
+# ---------------------------------------------------------------------------
+
+_MA, _LA, _SEL, _SA, _OA = MortalityAssumptions(), LapseAssumptions(), SelectionAssumptions(), SimAssumptions(), OpsAssumptions()
+_I, _RDR = BasisChoice('t').interest, ProfitCriterion().rdr
+_PCT = lambda x, d=0: f"{x * 100:.{d}f}%"  # noqa: E731
+_R = lambda x: "R" + f"{x:,.0f}".replace(",", " ")  # noqa: E731
+
+
+def _mortality(inputs) -> str:
+    cal = ""
+    if inputs is not None:
+        from deathstrain.mortality import calibrate_province
+        from deathstrain.tables import e_complete
+        rows = []
+        for sex, tab, target in zip(("male", "female"), inputs.wpp_tables, inputs.e0_targets):
+            rows.append(f"| {sex} | {e_complete(tab, 'cfm')[0]:.1f} | {target:.1f} | {calibrate_province(tab, target):.3f} |")
+        cal = ("\n| Sex | e&#778;<sub>0</sub> of the WPP 2024 table | Gauteng 2026 target | M<sub>prov</sub> |\n|---|---|---|---|\n" + "\n".join(rows) +
+               "\n\nThe targets are Stats SA's basis, which sits about three years above WPP for men, so M<sub>prov</sub> is below 1: "
+               "it moves the WPP table to Stats SA's level as well as to Gauteng's (`loaders/mortality.py`, `load_gauteng_e0_2026`).\n")
+    return f"""Mortality is the only risk the model simulates person by person. Each of the people in the population has a hidden death probability each step, and the insurers only ever see the deaths.
+
+**Base table (Data).** The UN World Population Prospects 2024 complete life table for South Africa, 2023 (D-03), by sex, extended from age 100+ to 120 by a relational logit (Brass) close to AM92/AF92 (`tables.close_table`). Check: <sub>45</sub>q<sub>15</sub> = 0.327 (M) and 0.213 (F) against about 32% and 20% in the SAMRC Rapid Mortality Surveillance Report 2024 (D-10).
+
+**Individual death probability.** For person *i* of sex *s*, exact age *x*, over a step of length *h* (CFM within the year, `tables.hqu`):
+
+&nbsp;&nbsp;&nbsp;*q*<sub>*i*</sub> = 1 − (1 − <sub>*h*</sub>q<sup>WPP</sup><sub>*x*</sub>)<sup>*M*<sub>*i*</sub></sup>,&nbsp;&nbsp; *M*<sub>*i*</sub> = *T*<sub>*i*</sub> × *M*<sub>prov,*s*</sub> × *Z*<sub>*i*</sub> × *M*<sub>sel,*i*</sub>
+
+so *M* = 1 gives the base table back, and a multiplier acts on the force of mortality (proportional hazards).
+
+**1. Traits, *T*<sub>*i*</sub> (Assumption).** The product of six relative-risk factors: income band (A-MORT-INC {_v('A-MORT-INC')}), BMI band (A-MORT-BMI {_v('A-MORT-BMI')}), occupation class (A-MORT-OCC {_v('A-MORT-OCC')}), HIV (A-MORT-HIV {_v('A-MORT-HIV')}), one factor per condition present (diabetes, hypertension, heart disease, cancer history; A-MORT-COND {_v('A-MORT-COND')}) and smoking. Smoking is age-graded and has a hidden factor: smoker multiplier = 1 + δ (*R*<sub>*x*</sub> − 1) with *R*<sub>*x*</sub> = {_v('A-MORT-SMK')} by age band and δ = {_v('A-MORT-SMKGAP')} (A-MORT-SMKGAP), so the truth differs from any basis a player can choose. Every other excess *f* − 1 is multiplied by a taper τ(*x*) that is 1 up to age {_v('A-MORT-TAPERFROM')}, falls in a straight line to {_v('A-MORT-TAPER')} at age {_v('A-MORT-TAPERTO')} and stays there, so relative risks fade in old age. Not data: these are Devon's choices (12 Dec 2026).
+
+**2. Normalisation.** *T*<sub>*i*</sub> is the raw product divided by the average raw product of the living in the same cell ({N_NORM_BANDS} age cells × sex), computed on the starting population and refreshed once a game year. The traits therefore only spread risk between people; they do not change the average level.
+
+**3. Calibration to Gauteng, *M*<sub>prov</sub> (Derived).** One multiplier per sex on adult mortality (ages 18 and over; children are never simulated), found by bisection so that the complete expectation of life of the scaled table equals the Gauteng 2026 target (Stats SA P0302, Figures 11 and 12: the Gauteng 2021-2026 average moved to 2026 by the national change; `data/population/gauteng_e0_by_sex.csv`).
+{cal}
+**4. Hidden frailty, *Z*<sub>*i*</sub> (Assumption inside literature).** Gamma, mean 1, variance σ² = {_v('A-POP-FRAILTY')} (A-POP-FRAILTY), fixed for life. This is the residual after sex, age and the traits above, so it sits at the low end of the all-cause literature range {_v('A-LIT-FRAILTY')} (A-LIT-FRAILTY). A hidden *propensity* to buy cover is correlated with it at κ = {_v('A-POP-KAPPA')} (A-POP-KAPPA; literature {_v('A-LIT-KAPPA')}); this is where anti-selection comes from.
+
+**5. Selection effect, *M*<sub>sel</sub> (Assumption, order of magnitude evidenced).** A new policyholder is healthier than the population: *M*<sub>sel</sub> = 1 − *d* e<sup>−*s*/τ</sup>, *s* years since entry, *d* = {_PCT(_SEL.broker_discount)} broker (A-SEL-BROKER) and {_PCT(_SEL.direct_discount)} direct (A-SEL-DIRECT), τ = {_SEL.tau_years:g} years (A-SEL-TAU). The strongest cut applies to someone holding several policies. The round numbers are assumptions, but their size comes from the select/ultimate ratios of SA85-90 (light for broker, heavy for direct) and AM92/AF92 (`scripts/selection_evidence.py`): a duration-0 cut of about 0.3 (heavy) and 0.08 (light), fading with τ near 2.
+
+**6. Progression.** HIV incidence {_v('A-PROG-HIV')} a year among HIV-negative adults under {_v('A-PROG-HIVAGE')} (A-PROG-HIV, A-PROG-HIVAGE); condition incidence is read from the trait tables (×{_v('A-PROG-SCALE')}, A-PROG-SCALE).
+
+**What is *not* in the true mortality.** There is no improvement over calendar time: the base table is static for the whole game. A mortality improvement of {_PCT(0.01)} a year (A-CHK-IMPR) appears only in the A/E check below.
+
+**Check against SA85-90.** `scripts/broker_ae_check.py` runs a broker-style book (income bands 4-5, HIV-negative, full engine mortality) and compares actual with expected deaths on the SA85-90 select tables. With SA85-90 improved by 1% a year from 1987.5 (A-CHK-IMPR, an assumption: no sourced South African rate was found) the recorded result (13 Dec 2026, `docs/AUTHORSHIP.md`) is A/E 1.16 for men, 0.84 for women and 1.01 overall against light; male A/E would be 1 at about 0.7% a year. Base mortality was kept and SA85-90 is treated as a rough guide, not a target. Re-run the script to refresh these numbers.
+"""
+
+
+def _reserving() -> str:
+    return f"""A **basis** is a table, a multiplier *m* on its mortality, and an interest rate *i* (`game_state.BasisChoice`; default interest {_PCT(_I)}). Each insurer chooses a *pricing* basis and a separate *reserving* basis for each product. Tables on offer: SA85-90 light, heavy and combined (unisex, select period 3 years, Data from the SOA database, ASSA) and AM92/AF92 (select period 2 years, Data, SOA table 2360 and 2361, ages 17-18 typed from *Formulae and Tables*). The AM92 table reproduces the *Formulae and Tables* values (for example ä<sub>40</sub> = 20.005 and A<sub>40</sub> = 0.23056 at 4%; `scripts/build_tables.py check`). A table's annual *q* becomes a step probability <sub>*h*</sub>q = 1 − (1 − *q*)<sup>*h*</sup> (`tables.q_path`: select, then ultimate).
+
+**Timing (valuation.py).** The premium and the renewal expense are paid at the start of a step and a death benefit at the end of the step in which the policy dies. Per unit of sum insured, for a policy with *k* steps elapsed, A<sub>*k*</sub> is the present value of the death benefit, ä<sub>*k*</sub> the present value of 1 a year paid at the start of each step, and C<sub>*k*</sub> the same annuity from the second policy year on (what renewal items ride on).
+
+**Equivalence premium (pricing).** With sum insured *S*, claim expense *f*, initial expense *I*, renewal expense *e* (from year 2), initial and renewal commission *c*<sub>0</sub> and *c*<sub>r</sub>, and margin λ:
+
+&nbsp;&nbsp;&nbsp;*G* ( ä<sub>0</sub> (1 − λ) − *c*<sub>0</sub> − *c*<sub>r</sub> C<sub>0</sub> ) = (*S* + *f*) A<sub>0</sub> + *I* + *e* C<sub>0</sub>
+
+**Gross premium reserve (default, A-SIM-RESMETH = {_SA.reserve_method}).** With the premium *G* actually charged,
+
+&nbsp;&nbsp;&nbsp;V<sub>*k*</sub> = (*S* + *f*) A<sub>*k*</sub> + *e* C<sub>*k*</sub> − *G* ( ä<sub>*k*</sub> − *c*<sub>r</sub> C<sub>*k*</sub> )
+
+**Net premium reserve (the other option; the profit test also uses net reserves).** No expenses, no lapses: V<sub>*k*</sub> = *S* ( A<sub>*k*</sub> − (A<sub>0</sub> / ä<sub>0</sub>) ä<sub>*k*</sub> ), i.e. the premium *P* = *S* A<sub>0</sub> / ä<sub>0</sub> makes V<sub>0</sub> = 0.
+
+**Zeroisation (A-SIM-ZERO = {_SA.zeroise}).** Each policy's reserve is floored at 0, policy by policy, so a negative reserve is not a source of capital. It is simple, not rebuilt from earlier years.
+
+**Death strain.** DSAR = max(0, *S* − V) is what a death costs beyond the reserve held. Expected death strain EDS = Σ *q* DSAR over the policies in force, actual ADS = the DSAR of those who died. Mortality profit = EDS − ADS.
+
+**Experience.** A/E = actual ÷ expected deaths on the reserving basis. The 95% interval for A/E uses the Wilson-Hilferty approximation to the Poisson limits of the actual deaths (an exact Garwood interval is also available in `experience.py`). Credibility is limited fluctuation, *Z* = min(1, √(*n* / {experience.N_FULL:,})) with *n* expected deaths ({experience.N_FULL:,} = (1.645/0.05)<sup>2</sup>, A-EXP-FULL, Convention; Klugman et al. 2009). The suggested multiplier is *m*′ = *m* ( *Z* A/E + 1 − *Z* ).
+
+**Ratio borrowing.** SA85-90 is unisex, and the game's built-in SA85-90 bases use the same table for both sexes. `tables.ratio_borrow` is the tool that splits a unisex rate into two sexes using the ratio *R*<sub>*x*</sub> = *q*<sup>AF92</sup><sub>*x*</sub> / *q*<sup>AM92</sup><sub>*x*</sub>: *q*<sub>0</sub> = *q*<sup>SA</sup> / (1 + *p* (*R* − 1)), *q*<sub>1</sub> = *R* *q*<sub>0</sub>, so that *q*<sup>SA</sup> = *p* *q*<sub>1</sub> + (1 − *p*) *q*<sub>0</sub> at every entry age and duration. *p*, the female share of the data behind SA85-90, is {_v('A-TAB-PFEM')} (A-TAB-PFEM): NO SOURCE FOUND, an assumption. The ratio is held at the first or last common age outside the ages both tables share (A-TAB-RATIO).
+"""
+
+
+def _expenses() -> str:
+    return f"""There are two kinds of expense and the gap between them is the lesson.
+
+**Assumed expenses (pricing).** The player sets *I* (initial, rand per policy), *e* (renewal, rand per policy a year), *f* (per claim), *c*<sub>0</sub> and *c*<sub>r</sub> (commission) and λ (margin) per product. The starter plan is *I* = {_R(_SA.initial_expense)} (A-SIM-INIT), *e* = {_R(_SA.renewal_expense)} (A-SIM-RENEW), *f* = {_R(_SA.claim_expense)} (A-SIM-CLAIMEXP), *c*<sub>0</sub> = 50%, *c*<sub>r</sub> = 5% (set in `sim._new_insurer`) and λ = {_PCT(_SA.starter_margin)} (A-SIM-MARGIN). All Placeholders; sources.md lists South African expense levels as a known data gap.
+
+**Actual expenses (the ledger, operations.py).** What the company really spends each step: salaries (underwriter {_R(_OA.salary_underwriter)}, operations clerk {_R(_OA.salary_operations)}, actuary {_R(_OA.salary_actuary)} a year, A-OPS-SAL*), medical evidence ({_R(_OA.medical_full)} full, {_R(_OA.medical_simplified)} simplified), outsourcing above capacity ({_R(_OA.outsource_fee)} a policy a year), rent or building upkeep, head office ({_R(_OA.head_office)} a year), marketing, commission and one-offs. Wages, rent and head office escalate at {_PCT(_OA.inflation, 1)} a year (A-OPS-INFL). Underwriting and operations capacity are {_OA.uw_capacity:,.0f} applications and {_OA.ops_capacity:,.0f} in-force policies per head a year.
+
+**Allocation keys (growth.md section 6.2).** Initial = underwriters + medical evidence + marketing + underwriters' rent; renewal = {_PCT(_OA.ops_renewal_share)} of operations cost (A-OPS-ALLOC), claim = the other {_PCT(1 - _OA.ops_renewal_share)}; overhead = actuaries, head office, research, remaining rent, building upkeep and interest. The experience analysis reports unit costs Î = initial ÷ new policies, ê = renewal ÷ policy-years, f̂ = claim ÷ claims, so a player can see where the assumed *I*, *e*, *f* are wrong.
+
+**Economies of scale.** Capacity per head rises with the in-force book *N* on a log scale: 1 + {_PCT(_OA.scale_max)} × min(1, ln(*N* / {_OA.scale_book_lo:,.0f}) / ln({_OA.scale_book_hi:,.0f} / {_OA.scale_book_lo:,.0f})) (A-OPS-SCALEMAX, SCALELO, SCALEHI), so a larger book spreads fixed cost over more policies and needs fewer staff per policy.
+
+Every value in this section is a Placeholder for play-testing (growth.md section 5) except inflation, which is an Assumption near CPI.
+"""
+
+
+def _lapses() -> str:
+    return f"""Lapses are **selective**: they depend on price and on health, not just on duration (lapses.py, spec section 6).
+
+&nbsp;&nbsp;&nbsp;*w*<sub>*i*</sub> = *w*<sub>*d*</sub>(channel) × exp( λ<sub>L</sub> *g*<sub>*i*</sub> − η *r*<sub>*i*</sub> ), capped at 0.95, step probability 1 − (1 − *w*<sub>*i*</sub>)<sup>*h*</sup>
+
+- **Base rate** *w*<sub>*d*</sub> by policy year 1, 2, 3+: broker {_v('A-LAP-WB')} (A-LAP-WB), direct {_v('A-LAP-WD')} (A-LAP-WD). An Assumption: no lapse rates by channel are published; ASISA's 2025 figures (about 8.7m risk-policy lapses against about 37m in force) give only a crude upper bound.
+- **Price gap** *g*<sub>*i*</sub> = ln(rate paid ÷ cheapest rate on the market today for the same sex, age and term), clipped to [{_LA.gap_min:g}, {_LA.gap_max:g}] (A-LAP-GAPMIN, A-LAP-GAPMAX). A level premium never rises; the "increase" a policyholder feels is a rival undercutting. λ<sub>L</sub> = {_LA.price_sensitivity:g} (A-LAP-LAMBDA).
+- **Adverse lapse selection**: *r*<sub>*i*</sub> = ln(*q*<sub>*i*</sub> ÷ *q* of the average person of that sex and age); η = {_LA.health_eta:g} (A-LAP-ETA) makes healthier people lapse more, so the book that remains is worse than assumed.
+- Expiry comes first. A lapsed person is uninsured again and can shop in a later step. The lapse survey (A-LAP-FEE = {_R(_LA.survey_fee)}) reports what the whole industry saw over the last year.
+- The profit test uses the lapse rates *the player assumes*, not these; the gap is deliberate.
+"""
+
+
+def _interest() -> str:
+    return f"""Four different rates are in play. Keeping them apart is the point.
+
+| Rate | Value | Used for | Status |
+|---|---|---|---|
+| Pricing and reserving *i* | {_PCT(_I)} (`BasisChoice.interest`, editable per product) | the equivalence premium and the reserve | default of the basis; the player may change it |
+| Asset yield *i*<sub>A</sub> | {_PCT(_SA.asset_yield, 1)} a year (A-SIM-YIELD) | investment income on assets, and the profit test's earned rate | Assumption |
+| Risk discount rate (RDR) | {_PCT(_RDR)} (`ProfitCriterion.rdr`; = the cost of equity in `shareholders`) | NPV and the embedded value | Assumption: asset yield + 3.5% |
+| Prime | {_PCT(_OA.prime, 2)} (A-OPS-PRIME) | loan rate of decreasing term; mortgage and sub-loan rates are prime plus a spread | Assumption: repo 7.25% + 3.5%, fixed |
+
+Investment income each step is (assets after the step's premiums, commission, expenses and reinsurance) × ((1 + *i*<sub>A</sub>)<sup>*h*</sup> − 1) (`sim.py`). Reserves are discounted at {_PCT(_I)} but assets earn {_PCT(_SA.asset_yield, 1)}, so the spread (about {_PCT(_SA.asset_yield - _I, 1)}) is a source of profit that grows with the reserves held. That is intentional: the more advanced products hold more reserves and are meant to make more money. It is a demonstration assumption, not an estimate of South African bond yields.
+"""
+
+
+def _tax() -> str:
+    return f"""Tax is taken from the profit signature in the profit test and from the ledger in the simulation.
+
+- **Risk business and the company:** {_PCT(capital.TAX_RATE)} of each year's taxable profit (Rule: the South African corporate rate). Taxable profit = premiums + investment income − claims − commission − expenses − reinsurance net − increase in reserves.
+- **Assessed loss.** A loss is carried forward. In a profitable year the set-off is capped at max(R{capital.SETOFF_FLOOR:,.0f}, {_PCT(capital.SETOFF_SHARE)} × that year's taxable profit) (A-TAX-CAP, Rule: the cap for companies since 2023; growth.md section 4.8), so early new-business strain shields later profit, but not completely. For a single model point in the profit test the R1m floor is 0, because it belongs to a whole company.
+- **Individual policyholder fund (endowments):** {_PCT(capital.TRUSTEE_TAX_RATE)} of the investment return (the trustee principle of section 29A of the Income Tax Act), so such products are priced on a net-of-tax rate *i*(1 − {capital.TRUSTEE_TAX_RATE:g}).
+- **Not modelled:** deferred tax, capital gains, the loss-absorbing effect of tax in the SCR, withholding tax on dividends.
+- **Source check.** The rates and the 2023 set-off rule were recorded in growth.md section 4.8 from the legislation; re-verify against SARS before relying on them.
+
+`capital.tax_due(taxable_profit, assessed_loss)` returns (tax, new assessed loss).
+"""
+
+
+def _capital() -> str:
+    return f"""**SCR proxy.** One-year claims risk only, by the normal approximation to the claim count at the 99.5% level (*z* = {capital.SCR_Z}):
+
+&nbsp;&nbsp;&nbsp;SCR = *z* √( Σ *q*<sub>*i*</sub> (1 − *q*<sub>*i*</sub>) DSAR<sub>*i*</sub><sup>2</sup> )
+
+over the policies in force at the start of the step (`capital.scr_proxy`). For *n* identical policies the risk per policy falls like 1/√*n*, which is diversification (`scr_per_policy`). This is a simple proxy, not the SAM standard formula (which shocks mortality rates): it has no market, lapse, expense, catastrophe or counterparty risk and no diversification between risks, and it uses the insurer's own *q*.
+
+**Cover and status.**
+
+- Cover ratio = (assets − reserves) ÷ SCR. Target cover is {shareholders.TARGET_COVER}: green at 1.5 or more, amber from 1 to 1.5, red below 1.
+- Free assets = assets − half an owned building's value − reserves − mortgage − the part of the sub loan above half the SCR − SCR. Free assets below 0 puts the insurer under **supervision**; assets (less any mortgage) below reserves is **ruin**, which is final (`capital.status_for`).
+- A product launch needs a cover ratio of at least {_v('A-OPS-LAUNCHCOVER')} (A-OPS-LAUNCHCOVER) and no supervision. A sub loan is capped at {_PCT(_OA.sub_cap)} of the SCR (A-OPS-SUBCAP); its spread over prime is {_v('A-OPS-SUBSPREAD')} by cover (A-OPS-SUBSPREAD).
+
+**Capital in the profit test.** For a book of *N* identical policies the capital view is SCR/*N* per policy; return on capital = NPV ÷ PV of the capital held.
+"""
+
+
+def _shares() -> str:
+    c = shareholders
+    return f"""Everything is deterministic, so a price can be checked by hand. Full derivation: the docstring of `shareholders.py`.
+
+**Embedded value.** Net worth NW = assets − reserves − mortgage − sub loan. The best-estimate reserve V<sub>BE</sub> is the gross premium value of the in-force book on the insurer's pricing table with the multiplier the market can see (the credibility-weighted suggested multiplier) at the RDR, not zeroised.
+
+- PVFP before costs = (1 − *t*)(V<sub>held</sub> − V<sub>BE</sub>), with *t* = {_PCT(capital.TAX_RATE)}.
+- Cost of reserves = (1 − *t*)(RDR − *i*<sub>A</sub>) V<sub>held</sub> *a*, because reserves earn *i*<sub>A</sub>, not the RDR.
+- Cost of capital = (RDR − *i*<sub>A</sub>(1 − *t*)) SCR *a*, because the SCR is shareholders' money locked up.
+- *a* = Σ<sub>*s*=1..*n*</sub> (1 − (*s* − 1)/*n*) *v*<sup>*s*</sup> at the RDR: both run off in a straight line over *n* years, the sum-insured-weighted mean outstanding term of the book.
+- VIF = PVFP − cost of reserves − cost of capital; **EV = NW + VIF**.
+
+The shape is the traditional embedded value that JSE life insurers (Sanlam, Old Mutual, Momentum) publish. Their RDRs sit a few points above the bond yield; here the asset yield {_PCT(_SA.asset_yield, 1)} + 3.5% = {_PCT(_RDR)}.
+
+**Share price.**
+
+- Spare capital SC = max(0, NW − {c.TARGET_COVER} SCR), worth 1:1 (it could be paid out). Business EV = EV − SC.
+- RoEV = EV earnings over the last year ÷ EV a year ago, where earnings = EV<sub>now</sub> + dividends − capital raised − EV<sub>year ago</sub>. The *business* RoEV removes what the spare capital earned after tax.
+- Payout = dividends ÷ earnings; growth *g* = clip(business RoEV (1 − payout), 0, {_PCT(c.GROWTH_CAP)}).
+- Justified P/EV = (business RoEV − *g*) / (CoE − *g*) with CoE = {_PCT(c.COST_OF_EQUITY)} (the Gordon model), clipped to {c.PEV_FLOOR}–{c.PEV_CAP}, the range listed South African life insurers have traded in.
+- Solvency factor: 1 at cover ≥ {c.TARGET_COVER}, 0.8 + 0.4 (cover − 1) from 1 to {c.TARGET_COVER}, {c.SUPERVISION_FACTOR} under supervision, 0 when ruined.
+- Fair value = (SC + business EV × P/EV) × solvency factor, floored at 0; fair price = fair value ÷ shares. The price moves {_PCT(c.PRICE_SPEED)} of the way to it each step. **Market cap = price × shares.**
+
+**Corporate actions.** Dividends are paid in the first step of a year, only if free assets stay ≥ 0 and cover stays ≥ {c.DIVIDEND_MIN_COVER}. Share issues are at {_PCT(1 - c.ISSUE_DISCOUNT)} of the price with {_PCT(c.ISSUE_COSTS)} costs (JSE rights offers are usually priced at a discount of 10% or more; costs about 2-3% of the amount raised). The board fires a human player at a year end under supervision with the price below {_PCT(c.BOARD_DROP)} of its 2-year high.
+
+**Status.** The formulas follow practice; the constants (P/EV range, growth cap, price speed, issue terms) are modelling choices, not calibrated to data. The grounding for each is recorded in the `shareholders.py` docstring.
+"""
+
+
+def _reading() -> str:
+    return """**Where a number comes from.** Every assumption in the code carries an ID such as `A-MORT-INC` (`state.assumption()`), and the table at the end of this page lists all of them with the file and field, the current value, a status and a source. Values on this page are read from the code when the page is built, so they cannot drift; a test fails if the page is out of date or if a tag in the code is missing from the table.
+
+**Status of a value.**
+
+| Status | Meaning |
+|---|---|
+""" + "\n".join(f"| {k} | {v} |" for k, v in STATUS_LEGEND.items()) + """
+
+**Honest summary.** What is sourced: the base mortality tables (WPP 2024, SA85-90, AM92/AF92), the Gauteng age-sex structure and life expectancy (Stats SA), the trait distributions (adjusted published tables), the tax rates and rules, and the limited-fluctuation credibility standard. What is not: the mortality relative risks, channel selection sizes, lapse rates, all market behaviour, all expense levels, and the asset yield. Those are judgements, tagged as such, and the game lets the player find out how wrong they are, which is the point of the project.
+
+**Notation.** Exam notation as in the *Formulae and Tables for Actuarial Examinations*: *q*<sub>*x*</sub>, <sub>*t*</sub>*p*<sub>*x*</sub>, A<sub>*x*</sub>, ä<sub>*x*</sub>, the select table *q*<sub>[*x*]+*t*</sub>, e&#778;<sub>0</sub> for the complete expectation of life.
+"""
+
+
+SECTIONS = (
+    ("reading", "How to read this page", lambda inputs: _reading()),
+    ("mortality", "Mortality", _mortality),
+    ("reserving", "Reserving and pricing bases", lambda inputs: _reserving()),
+    ("expenses", "Expenses and economies of scale", lambda inputs: _expenses()),
+    ("lapses", "Lapses", lambda inputs: _lapses()),
+    ("interest", "Interest rates", lambda inputs: _interest()),
+    ("tax", "Taxation", lambda inputs: _tax()),
+    ("capital", "Capital and solvency", lambda inputs: _capital()),
+    ("shares", "Embedded value and the share price", lambda inputs: _shares()),
+)
+
+SOURCES_NOTE = ("Sources are listed in `sources.md` (project files) and `data/README.md`, `data/traits/traits-sources.md`; "
+                "who wrote what is in `docs/AUTHORSHIP.md`.")
+
+
+def sections(inputs=None) -> list[dict]:
+    """[{id, title, md}]: the prose of the model. `inputs` (WorldInputs) adds the calibration numbers."""
+    return [{"id": i, "title": t, "md": f(inputs).strip()} for i, t, f in SECTIONS]
+
+
+def render_markdown(inputs=None) -> str:
+    out = ["# Death Strain: model documentation",
+           "",
+           "*Generated by `scripts/build_model_doc.py` from the engine; do not edit by hand. "
+           "The Model page in the game shows the same text.*",
+           "",
+           SOURCES_NOTE, ""]
+    for s in sections(inputs):
+        out += [f"## {s['title']}", "", s["md"], ""]
+    out += ["## Assumption register", "",
+            "Every tagged assumption in the engine: where it lives, its value in this build, its status and its source.", "",
+            "| Tag | Where | Value | Status | What it is | Source or reason |", "|---|---|---|---|---|---|"]
+    for r in registry():
+        cell = lambda s: str(s).replace("|", "/").replace("\n", " ")  # noqa: E731
+        out.append(f"| `{r['tag']}` | `{r['where']}` | {cell(r['value'])} | {r['status']} | {cell(r['description'])} | {cell(r['source'])} |")
+    return "\n".join(out) + "\n"
+
+
+def as_json(inputs=None) -> str:
+    return json.dumps({"sections": sections(inputs), "registry": registry(), "legend": STATUS_LEGEND, "note": SOURCES_NOTE})

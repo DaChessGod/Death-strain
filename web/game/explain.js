@@ -79,6 +79,19 @@ const E = {
   claims_ratio: () => ({ title: "Claims ratio", measures: "Claims as a share of premium over the policy's life.", how: ["(deaths + maturities + surrenders) ÷ premiums, undiscounted."], why: "It shows how much of the premium goes to claims.", worse: "Above about 85% leaves little for expenses and profit." }),
 };
 
+/** Where each metric is documented on the Model page: {section id, assumption tag}. Section ids and tags come from model_doc.py. */
+export const MODEL = {
+  market_cap: { section: "shares" }, value_created: { section: "shares" }, ev: { section: "shares" },
+  policies: { section: "lapses", tag: "A-LAP-LAMBDA" }, premium: { section: "reserving", tag: "A-SIM-MARGIN" },
+  profit: { section: "reserving", tag: "A-SIM-RESMETH" }, ae: { section: "mortality", tag: "A-SEL-TAU" },
+  scr_cover: { section: "capital", tag: "A-SIM-CAPITAL" }, scr: { section: "capital", tag: "A-SIM-CAPITAL" }, free_assets: { section: "capital", tag: "A-SIM-CAPITAL" },
+  reserves: { section: "reserving", tag: "A-SIM-RESMETH" }, strain: { section: "reserving", tag: "A-SIM-RESMETH" },
+  market_share: { section: "register", tag: "A-MKT-SHOP" }, lost_sales: { section: "register", tag: "A-MKT-SHOP" }, share_of_sales: { section: "register", tag: "A-MKT-SHOP" },
+  margin: { section: "reserving", tag: "A-SIM-MARGIN" }, marketing: { section: "register", tag: "A-MKT-REACHD" },
+  npv: { section: "interest", tag: "A-SIM-YIELD" }, irr: { section: "interest", tag: "A-SIM-YIELD" }, payback: { section: "interest", tag: "A-SIM-YIELD" },
+  margin_pct: { section: "reserving", tag: "A-SIM-MARGIN" }, g_star: { section: "reserving", tag: "A-PT-FLOOR" }, claims_ratio: { section: "lapses", tag: "A-PT-SURR" },
+};
+
 let loader = null;
 export function setExplainLoader(fn) { loader = fn; }
 
@@ -92,6 +105,8 @@ export async function openExplain(key) {
   try { c = (await loader?.()) ?? {}; } catch { c = {}; }
   const x = f(c);
   $("drawer-body").innerHTML = `<h3>${x.title}</h3>${sec("What it measures", x.measures)}${sec("How it is calculated", x.how)}${sec("Why it matters", x.why)}${sec("When it gets worse", x.worse)}
-    <p class="note" style="margin-top:1rem">Where these numbers come from: <a href="#" data-goto-screen="model">Model documentation</a>.</p>`;
+    <p class="note" style="margin-top:1rem">Where these numbers come from: <a href="#" id="to-model">Model documentation${MODEL[key]?.tag ? ` (${MODEL[key].tag})` : ""}</a>.</p>`;
+  const to = $("to-model");
+  if (to) to.onclick = (e) => { e.preventDefault(); $("drawer").hidden = true; document.dispatchEvent(new CustomEvent("model", { detail: MODEL[key] ?? {} })); };
 }
 export const explainable = (k) => !!E[k];

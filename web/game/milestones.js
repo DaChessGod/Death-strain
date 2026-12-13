@@ -21,8 +21,8 @@ export function milestonesCard(rows) {
   if (!rows.length) return "";
   const got = MILESTONES.map((m) => ({ m, i: first(rows, (r, i) => m.f(r, i, rows)) }));
   const chip = ({ m, i }) => i >= 0
-    ? `<span class="badge on" title="${m.d} Reached in Y${rows[i].year} Q${rows[i].q}."><b>✓</b> ${m.t} <em>Y${rows[i].year}Q${rows[i].q}</em></span>`
-    : `<span class="badge" title="${m.d}">${m.t}</span>`;
+    ? `<span class="ms on" title="${m.d} Reached in Y${rows[i].year} Q${rows[i].q}."><b>✓</b> ${m.t} <em>Y${rows[i].year}Q${rows[i].q}</em></span>`
+    : `<span class="ms" title="${m.d}">${m.t}</span>`;
   const n = got.filter((g) => g.i >= 0).length;
   return `<div class="card"><div class="hd"><h3>Milestones</h3><span class="note">${n} of ${MILESTONES.length}</span></div><div class="badges">${got.map(chip).join("")}</div></div>`;
 }

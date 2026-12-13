@@ -3,6 +3,7 @@ import { PyWorker } from "../lib/py-worker.js";
 import { showHistory } from "./postmortem.js";
 import { openProfit, runProfit, staleProfit } from "./profit.js";
 import { showMarket } from "./market.js";
+import { showModel } from "./model.js";
 import { closeMaths, showReport } from "./report.js";
 import { openExplain, setExplainLoader } from "./explain.js";
 import { renderPlay, solvency } from "./play.js";
@@ -18,7 +19,7 @@ const SCREENS = {
   profit: ["Profit test", "See how a policy performs, and what it is worth", "Profit test"],
   market: ["Market", "Find your niche and grow your share", "Market"],
   history: ["History", "How the company got here", "History"],
-  model: ["Model", "Where the numbers come from", "Model"],
+  model: ["Model", "Where every number comes from: assumptions, sources and formulas", "Model"],
 };
 
 let py, summary = null, savedAt = null, current = "start";
@@ -34,6 +35,7 @@ function show(screen) {
   if (screen === "play") refreshPlay();
   if (screen === "profit") openProfit(py).catch((e) => showError(e.message));
   if (screen === "market") refreshMarket().catch((e) => { console.error(e.stack); showError(e.message); });
+  if (screen === "model") showModel(py).catch((e) => showError(e.message));
   if (screen === "history") showHistory(py, summary).catch((e) => showError(e.message));
   // The draft is kept: the form is only rebuilt when a quarter has run (or "Reset to current").
   if (screen === "decisions") loadDecisions(py).catch((e) => showError(e.message, "Could not load the Decisions screen"));
@@ -47,7 +49,7 @@ function busy(msg) {
 
 function updateTabs() {
   for (const t of document.querySelectorAll(".nav[data-screen]")) {
-    const need = t.dataset.screen !== "start" && t.dataset.screen !== "model";
+    const need = t.dataset.screen !== "start" && t.dataset.screen !== "model"; // the Model page needs no game
     t.dataset.locked = need && !summary ? "1" : "0";
     t.disabled = need && !summary;
   }
@@ -166,6 +168,8 @@ async function main() {
   $("logo-ico").innerHTML = HEART; $("exportsave").innerHTML = ICON.save + "<span>Download save</span>"; $("help").innerHTML = ICON.help + "<span>Guide</span>";
   setInterval(() => { if (savedAt) $("autosaved").innerHTML = autosavedText(); }, 20000);
   $("decisions").addEventListener("click", (e) => { if (e.target.closest("[data-act=run]")) runQuarter(); });
+  // Metric explainers link here: document.dispatchEvent(new CustomEvent("model", { detail: { section: "tax", tag: "A-TAX-CAP" } }))
+  document.addEventListener("model", async (e) => { show("model"); await showModel(py, e.detail ?? {}); });
   document.addEventListener("goto", async (e) => { show(e.detail.screen); await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); if (e.detail.segment) showSegment(e.detail.segment); });
   // sidebar: full or icon-only, remembered
   const side = (on) => { document.body.classList.toggle("collapsed", on); $("collapse").innerHTML = ICON.collapse + `<span>${on ? "Expand" : "Collapse"}</span>`; try { localStorage.setItem("deathstrain.side", on ? "1" : "0"); } catch {} };
