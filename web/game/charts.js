@@ -1,5 +1,6 @@
 // Claude-written. Hand-rolled SVG charts (no library, so the site works offline): line, waterfall, donut, sparkline.
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const narrow = () => typeof matchMedia === "function" && matchMedia("(max-width: 768px)").matches;
 export const COLORS = { you: "#e0414f", industry: "#8e9bb8", blue: "#4f8cf0", teal: "#22b8c4", good: "#2fbf8a", warn: "#e5a93a", bad: "#e0414f", grid: "#223050" };
 
 function nice(lo, hi, n = 4) {
@@ -14,7 +15,7 @@ function nice(lo, hi, n = 4) {
 const ticksLen = (series, fmt) => { const v = series.flatMap((s) => s.values).filter((x) => x != null && isFinite(x)); return v.length ? [String(fmt(Math.min(...v))).length, String(fmt(Math.max(...v))).length] : [4]; };
 
 /** series: [{name, color, values (null = gap), dashed, fill}]; labels: x labels; markers: [{i, label}] vertical event lines. */
-export function lineChart({ series, labels, fmt = (v) => v, height = 200, markers = [], title = "", width = 620 }) {
+export function lineChart({ series, labels, fmt = (v) => v, height = 200, markers = [], title = "", width = narrow() ? 360 : 620 }) {
   const W = width, H = height, L = Math.max(52, 6.5 * Math.max(...ticksLen(series, fmt)) + 10), Rr = 12, T = 10, B = 24;
   const all = series.flatMap((s) => s.values).filter((v) => v != null && isFinite(v));
   if (!all.length || labels.length < 2) return `<p class="note">Needs two or more quarters of play.</p>`;
@@ -37,7 +38,7 @@ export function lineChart({ series, labels, fmt = (v) => v, height = 200, marker
 
 /** steps: [{label, value, total?}]; positive green, negative red; total bars start from zero. */
 export function waterfall({ steps, fmt = (v) => v, height = 240 }) {
-  const W = 620, H = height, L = 14, T = 22, B = 30;
+  const W = narrow() ? 380 : 620, H = height, L = 14, T = 22, B = 30;
   let run = 0; const bars = [];
   for (const s of steps) {
     if (s.total) { bars.push({ ...s, a: 0, b: s.value }); run = s.value; }

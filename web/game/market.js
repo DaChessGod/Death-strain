@@ -20,7 +20,7 @@ function heat() {
   const cell = (s) => {
     if (!s) return `<td></td>`;
     const gap = 1 - (s.insured_share ?? 0), a = 0.08 + 0.85 * ((gap - lo) / (hi - lo || 1));
-    return `<td class="${s.under_served ? "niche" : ""}" style="background:rgba(34,184,196,${a.toFixed(2)})" title="${N(s.adults)} adults, ${N(s.insured)} insured (${P(s.insured_share)}), average price ${s.avg_price == null ? "none yet" : s.avg_price.toFixed(2)} per R1,000${s.under_served ? " · under-served" : ""}">${P(s.insured_share, 0)}${s.under_served ? " ★" : ""}</td>`;
+    return `<td tabindex="0" data-age="${s.age_band}" data-inc="${s.income_band}" class="${s.under_served ? "niche" : ""}" style="background:rgba(34,184,196,${a.toFixed(2)})" title="${N(s.adults)} adults, ${N(s.insured)} insured (${P(s.insured_share)}), average price ${s.avg_price == null ? "none yet" : s.avg_price.toFixed(2)} per R1,000${s.under_served ? " · under-served" : ""}">${P(s.insured_share, 0)}${s.under_served ? " ★" : ""}</td>`;
   };
   const opts = [...new Set(m.segments.map((s) => s.product))].map((p) => `<option value="${p}" ${p === product ? "selected" : ""}>${p.replaceAll("_", " ")}</option>`).join("");
   return `<div class="hd"><h3>Market heatmap</h3><label class="note" style="margin-left:auto">Product <select id="mkt-product">${opts}</select></label></div>
@@ -28,6 +28,7 @@ function heat() {
     ${bands.map((b) => `<tr><td>${b}</td>${[1, 2, 3, 4, 5].map((i) => cell(m.segments.find((s) => s.age_band === b && s.income_band === i && s.product === product))).join("")}</tr>`).join("")}</tbody></table></div>
     <div class="legend" style="margin-top:.6rem"><span><i style="background:rgba(34,184,196,.12)"></i>Well served (many already insured)</span>
       <span><i style="background:rgba(34,184,196,.9)"></i>Gap in the market (few insured)</span><span>★ outlined = under-served and dear</span></div>
+    <div id="seg-read" class="seg-read note">Hover or focus a cell for exact figures. Click it to price for that segment.</div>
     <p class="note">Cells show the share of adults already insured. Income is the population's income quintile, 1 lowest to 5 highest.</p>`;
 }
 
@@ -74,4 +75,11 @@ function draw() {
     <div class="card"><h3>Rivals</h3><div class="scroll-x"><table><thead><tr><th>Insurer</th><th>Products</th><th>Channels</th><th>Policies</th><th>Share</th><th>Rate per R1,000, ages ${m.rate_ages.join(" / ")}, 20 years</th></tr></thead><tbody>${riv}</tbody></table></div>
     <p class="note">Only what the market can see: published rates, channels and policy counts. Hidden risk is never shown.</p></div>`;
   $("mkt-product").onchange = (e) => { product = e.target.value; draw(); };
+  const segOf = (td) => data.segments.find((s) => s.age_band === td.dataset.age && String(s.income_band) === td.dataset.inc && s.product === product);
+  const read = (td) => { const s = td?.dataset?.age && segOf(td); if (!s) return;
+    $("seg-read").innerHTML = `<b>Ages ${s.age_band}, income ${s.income_band}</b>: ${N(s.adults)} adults, ${N(s.insured)} insured (<b>${P(s.insured_share)}</b>), ${N(s.adults - s.insured)} uninsured. Average price ${s.avg_price == null ? "none yet" : s.avg_price.toFixed(2) + " per R1,000"}.${s.under_served ? ' <span class="teal">Under-served.</span>' : ""} <span class="teal">Click to price for this group →</span>`; };
+  const heatEl = document.querySelector(".heat");
+  heatEl.onmouseover = (e) => read(e.target.closest("td")); heatEl.onfocusin = (e) => read(e.target.closest("td"));
+  heatEl.onclick = (e) => { const td = e.target.closest("td[data-age]"); if (td) document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions", section: "pricing", segment: segOf(td) } })); };
+  heatEl.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); heatEl.onclick(e); } };
 }

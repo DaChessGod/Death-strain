@@ -4,6 +4,8 @@ import { $, F2, N, P, R, Rm, showError } from "./ui.js";
 
 const num = (id) => parseFloat($(id).value);
 const opt = (list, sel) => list.map((v) => `<option ${v === sel ? "selected" : ""}>${v}</option>`).join("");
+/** An input with its unit shown beside it (R, %, years...). */
+const U = (input, unit) => `<span class="inp">${input}<em>${unit}</em></span>`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const CORE = [["pricing", "Pricing"], ["marketing", "Marketing"], ["distribution", "Distribution"], ["underwriting", "Underwriting"], ["staffing", "Staffing"]];
@@ -36,11 +38,21 @@ export async function loadDecisions(pyWorker, force = false) {
   const v = view, ch = v.choices, line = v.products.level_term;
   const a = line.assumptions, c = line.criterion, pb = v.pricing_basis, rb = v.reserving_basis, sh = v.shares;
   const staff = ch.roles.map((r) => `<tr><td>${r.replaceAll("_", " ")}</td><td>${v.staff[r]}${v.hires_arriving[r] ? ` (+${v.hires_arriving[r]} arriving)` : ""}</td>
-      <td>${R(v.costs.salary[r])}</td><td><input id="hire-${r}" type="number" min="0" value="0"></td><td><input id="fire-${r}" type="number" min="0" value="0"></td></tr>`).join("");
+      <td>${R(v.costs.salary[r])}</td><td>${U(`<input id="hire-${r}" type="number" min="0" value="0">`, "people")}</td><td>${U(`<input id="fire-${r}" type="number" min="0" value="0">`, "people")}</td></tr>`).join("");
   const panel = (id, body) => `<div class="panel" data-sec="${id}" hidden><div class="hd"><h3>${SEC_TITLE[id]}</h3></div>${body}</div>`;
   const nav = (list) => list.map(([id, t]) => `<button class="subnav" data-sec="${id}">${t}</button>`).join("");
   $("decisions-form").innerHTML = `
   ${v.first_set_up ? `<p class="info" style="margin-bottom:1rem"><b>Set-up quarter.</b> Price, basis and launch changes are free and immediate now. After this they are actuarial projects that wait for a free actuary. Running with no changes applies a starter plan.</p>` : ""}
+  <div class="card levers"><div class="hd"><h3>Key levers</h3><span class="note">the three that move results most</span>
+    <label class="note" style="margin-left:auto">Starter presets <select id="preset"><option value="">Choose…</option><option value="starter">Recommended starter</option><option value="cautious">Cautious</option><option value="growth">Aggressive growth</option></select></label></div>
+    <div class="lev-grid">
+      <div class="lev"><label for="p-margin-r" data-explain="margin">Margin (loading)</label><div class="lev-row"><input id="p-margin-r" type="range" min="0" max="0.5" step="0.01" value="${a.margin}">
+        ${U(`<input id="p-margin" type="number" step="0.01" value="${a.margin}" style="width:5rem">`, "× premium")}</div><div class="note" id="margin-pct"></div></div>
+      <div class="lev"><label for="m-budget" data-explain="marketing">Marketing budget</label><div class="lev-row">${U(`<input id="m-budget" type="number" step="100000" value="${v.marketing_budget}" style="width:9rem">`, "R a quarter")}</div></div>
+      <div class="lev"><label>Distribution channels</label><div class="lev-row">
+        <label class="inline"><input id="ch-broker" type="checkbox" ${v.channels_on.broker ? "checked" : ""}> Broker ${v.broker_agreement_step < 0 ? "(needs agreement)" : ""}</label>
+        <label class="inline"><input id="ch-direct" type="checkbox" ${v.channels_on.direct ? "checked" : ""}> Direct</label></div></div>
+    </div></div>
   <div class="dec-layout">
     <nav class="dec-nav card">
       <div class="subhead">Core decisions</div>${nav(CORE)}
@@ -49,56 +61,55 @@ export async function loadDecisions(pyWorker, force = false) {
     </nav>
     <div class="dec-main card">
       ${panel("pricing", `
-        <p class="note">Set your premium level and the basis behind it.</p>
+        <div id="seg-banner"></div>
         <div class="slider"><label for="p-scale-r">Premium level vs the rate card you would otherwise charge</label>
           <div style="display:flex;gap:.8rem;align-items:center"><input id="p-scale-r" type="range" min="0.7" max="1.4" step="0.01" value="1" style="flex:1;padding:0">
-          <input id="p-scale" type="number" step="0.01" value="1" style="width:5.5rem"></div>
-          <div class="note">Current: 100% of rate card. Cheaper than your basis sells more; dearer sells less.</div></div>
-        <div class="grid" style="margin-top:.8rem">
-          <label>Margin (loading) <input id="p-margin" type="number" step="0.01" value="${a.margin}"></label>
-          <label>Initial expense per policy (R) <input id="p-I" type="number" value="${a.initial_expense}"></label>
-          <label>Renewal expense per policy a year (R) <input id="p-e" type="number" value="${a.renewal_expense}"></label>
-          <label>Claim expense (R) <input id="p-f" type="number" value="${a.claim_expense}"></label>
-          <label>Initial commission <input id="p-c0" type="number" step="0.01" value="${a.commission_initial}"></label>
-          <label>Renewal commission <input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}"></label>
+          ${U(`<input id="p-scale" type="number" step="0.01" value="1" style="width:5.5rem">`, "× rate card")}</div>
+          <div class="note">Current: 1.00 × rate card. Below 1 sells more; above 1 sells less. The margin (key levers above) sets the rate card itself.</div></div>
+        <details class="grp"><summary>Expenses and commission <span class="note">per-policy cost assumptions</span></summary><div class="grid">
+          <label>Initial expense per policy ${U(`<input id="p-I" type="number" value="${a.initial_expense}">`, "R")}</label>
+          <label>Renewal expense per policy ${U(`<input id="p-e" type="number" value="${a.renewal_expense}">`, "R a year")}</label>
+          <label>Claim expense ${U(`<input id="p-f" type="number" value="${a.claim_expense}">`, "R per claim")}</label>
+          <label>Initial commission ${U(`<input id="p-c0" type="number" step="0.01" value="${a.commission_initial}">`, "× premium")}</label>
+          <label>Renewal commission ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label></div></details>
+        <details class="grp"><summary>Pricing basis <span class="note">mortality table, multiplier, interest</span></summary><div class="grid">
           <label>Pricing table <select id="b-table">${opt(v.bases, pb.table)}</select></label>
-          <label>Multiplier m <input id="b-m" type="number" step="0.01" value="${pb.multiplier}"></label>
-          <label>Interest i <input id="b-i" type="number" step="0.005" value="${pb.interest}"></label>
-          <label>Profit test rule <select id="c-kind">${opt(ch.profit_criteria, c.kind)}</select></label>
-          <label>Target <input id="c-target" type="number" step="0.01" value="${c.target}"></label>
-          <label class="inline"><input id="p-lapses" type="checkbox" ${line.lapses_in_pricing ? "checked" : ""}> Allow for lapses in pricing</label>
-        </div>`)}
-      ${panel("marketing", `<div class="grid"><label>Marketing budget (R a quarter) <input id="m-budget" type="number" step="10000" value="${v.marketing_budget}"></label></div>`)}
-      ${panel("distribution", `<div class="grid">
-        <label class="inline"><input id="ch-broker" type="checkbox" ${v.channels_on.broker ? "checked" : ""}> Broker channel on ${v.broker_agreement_step < 0 ? `(needs an agreement, ${R(v.costs.broker_fee)})` : ""}</label>
-        <label class="inline"><input id="ch-direct" type="checkbox" ${v.channels_on.direct ? "checked" : ""}> Direct channel on</label>
-        <label class="inline"><input id="sign-broker" type="checkbox"> Sign a broker agreement</label></div>`)}
+          <label>Multiplier m ${U(`<input id="b-m" type="number" step="0.01" value="${pb.multiplier}">`, "× table")}</label>
+          <label>Interest i ${U(`<input id="b-i" type="number" step="0.005" value="${pb.interest}">`, "a year")}</label></div></details>
+        <details class="grp"><summary>Profit-test rule <span class="note">the standard a price must meet</span></summary><div class="grid">
+          <label>Rule <select id="c-kind">${opt(ch.profit_criteria, c.kind)}</select></label>
+          <label>Target ${U(`<input id="c-target" type="number" step="0.01" value="${c.target}">`, "fraction")}</label>
+          <label class="inline"><input id="p-lapses" type="checkbox" ${line.lapses_in_pricing ? "checked" : ""}> Allow for lapses in pricing</label></div></details>`)}
+      ${panel("marketing", `<p>The budget and channels are the <b>key levers</b> at the top of this screen, because they move sales the most. Today: ${R(v.marketing_budget)} a quarter.</p>
+        <p class="note">Marketing reaches shoppers on the direct channel. Spending far beyond what your underwriters can process only turns buyers away.</p>`)}
+      ${panel("distribution", `<div class="grid"><label class="inline"><input id="sign-broker" type="checkbox"> Sign a broker agreement ${U("", R(v.costs.broker_fee) + " one-off")}</label></div>
+        <p class="note">Turn the broker and direct channels on or off in the key levers above. Broker status: ${v.broker_agreement_step < 0 ? "no agreement yet" : "agreement signed"}.</p>`)}
       ${panel("underwriting", `<div class="grid">
         <label>Underwriting, broker <select id="uw-broker">${opt(ch.underwriting, v.underwriting.broker)}</select></label>
         <label>Underwriting, direct <select id="uw-direct">${opt(ch.underwriting, v.underwriting.direct)}</select></label></div>`)}
       ${panel("staffing", `<table><thead><tr><th>Role</th><th>Now</th><th>Cost a year</th><th>Hire</th><th>Let go</th></tr></thead><tbody>${staff}</tbody></table>`)}
       ${panel("reserving", `<div class="grid">
         <label>Table <select id="r-table">${opt(v.bases, rb.table)}</select></label>
-        <label>Multiplier m <input id="r-m" type="number" step="0.01" value="${rb.multiplier}"></label>
-        <label>Interest i <input id="r-i" type="number" step="0.005" value="${rb.interest}"></label></div>`)}
+        <label>Multiplier m ${U(`<input id="r-m" type="number" step="0.01" value="${rb.multiplier}">`, "× table")}</label>
+        <label>Interest i ${U(`<input id="r-i" type="number" step="0.005" value="${rb.interest}">`, "a year")}</label></div>`)}
       ${panel("reinsurance", `<div class="grid">
         <label>New treaty <select id="t-kind"><option value="">none</option>${opt(ch.treaty_kinds)}</select></label>
-        <label>Share ceded <input id="t-share" type="number" step="0.05" value="0.3"></label>
-        <label>Retention (R) <input id="t-ret" type="number" step="100000" value="0"></label>
-        <label>Limit (R) <input id="t-lim" type="number" step="1000000" value="0"></label>
-        <label>Rate (XOL) <input id="t-rate" type="number" step="0.005" value="0"></label>
-        <label>Commission <input id="t-com" type="number" step="0.01" value="0.2"></label></div>
+        <label>Share ceded ${U(`<input id="t-share" type="number" step="0.05" value="0.3">`, "fraction")}</label>
+        <label>Retention ${U(`<input id="t-ret" type="number" step="100000" value="0">`, "R")}</label>
+        <label>Limit ${U(`<input id="t-lim" type="number" step="1000000" value="0">`, "R")}</label>
+        <label>Rate (XOL) ${U(`<input id="t-rate" type="number" step="0.005" value="0">`, "of limit")}</label>
+        <label>Commission ${U(`<input id="t-com" type="number" step="0.01" value="0.2">`, "× premium")}</label></div>
         <p class="note">In force: ${v.treaties.map((t) => t.kind).join(", ") || "none"}</p>`)}
       ${panel("projects", `<div class="grid">
         <label class="inline"><input id="pr-model" type="checkbox"> Model upgrade project</label>
         ${ch.research.map((r) => `<label class="inline"><input class="research" value="${r}" type="checkbox"> Buy ${r.replaceAll("_", " ")}</label>`).join("")}</div>
         <p class="note">Queue now: ${v.project_queue.join(", ") || "empty"}</p>`)}
       ${panel("financing", `<div class="grid">
-        <label>Mortgage (needs a bought office; owed ${R(v.loans.mortgage)}) <input id="l-mort" type="number" step="100000" value="0"></label>
-        <label>Subordinated loan (owed ${R(v.loans.sub_loan)}) <input id="l-sub" type="number" step="100000" value="0"></label>
-        <label>Standby facility limit <input id="l-standby" type="number" step="100000" value="${v.loans.standby_limit}"></label>
-        <label>Dividend (R${sh.dividend_allowed_now ? `, up to ${N(sh.max_dividend)}` : ", only in the first quarter of a year"}) <input id="s-div" type="number" step="100000" value="0" ${sh.dividend_allowed_now ? "" : "disabled"}></label>
-        <label>Raise capital by issuing shares (R; price ${F2(sh.issue_price)} a share) <input id="s-issue" type="number" step="1000000" value="0"></label></div>`)}
+        <label>Mortgage (needs a bought office; owed ${R(v.loans.mortgage)}) ${U(`<input id="l-mort" type="number" step="100000" value="0">`, "R")}</label>
+        <label>Subordinated loan (owed ${R(v.loans.sub_loan)}) ${U(`<input id="l-sub" type="number" step="100000" value="0">`, "R")}</label>
+        <label>Standby facility limit ${U(`<input id="l-standby" type="number" step="100000" value="${v.loans.standby_limit}">`, "R")}</label>
+        <label>Dividend (R${sh.dividend_allowed_now ? `, up to ${N(sh.max_dividend)}` : ", only in the first quarter of a year"}) ${U(`<input id="s-div" type="number" step="100000" value="0" ${sh.dividend_allowed_now ? "" : "disabled"}>`, "R")}</label>
+        <label>Raise capital by issuing shares (R; price ${F2(sh.issue_price)} a share) ${U(`<input id="s-issue" type="number" step="1000000" value="0">`, "R")}</label></div>`)}
       ${panel("office", `<div class="grid">
         <label>Office now: ${v.office.size}${v.office.owned ? " (owned)" : " (rented)"}. Move to <select id="o-move"><option value="">stay</option>${opt(ch.office_sizes)}</select></label>
         <label class="inline"><input id="o-buy" type="checkbox"> Buy the office</label>
@@ -115,19 +126,44 @@ export async function loadDecisions(pyWorker, force = false) {
     <button class="ghost" data-act="reset">Reset to current</button>
     <button data-act="run" id="run-btn">Run quarter →</button></div>`;
   const f = $("decisions-form");
-  f.oninput = f.onchange = (e) => { syncScale(e); touched(); };
+  f.oninput = f.onchange = (e) => { syncScale(e); if (e.target.id === "preset") { applyPreset(e.target.value); e.target.value = ""; } touched(); };
   f.onclick = (e) => {
     if (e.target.closest("[data-act=reset]")) { loadDecisions(py, true); return; }
     const sub = e.target.closest(".subnav"); if (sub) openSection(sub.dataset.sec);
     if (e.target.closest("#adv-toggle")) toggleAdv();
   };
   openSection(section);
+  syncScale();
   touched();
 }
 
 function syncScale(e) {
-  if (e?.target?.id === "p-scale-r") $("p-scale").value = $("p-scale-r").value;
-  if (e?.target?.id === "p-scale") $("p-scale-r").value = $("p-scale").value;
+  const pair = [["p-scale-r", "p-scale"], ["p-margin-r", "p-margin"]];
+  for (const [r, n] of pair) {
+    if (e?.target?.id === r) $(n).value = $(r).value;
+    if (e?.target?.id === n) $(r).value = $(n).value;
+  }
+  if ($("margin-pct")) $("margin-pct").textContent = `= ${(num("p-margin") * 100).toFixed(0)}% loading on the equivalence premium`;
+}
+
+const PRESETS = {
+  starter: { margin: 0.15, budget: 1_000_000, broker: true, direct: true, sign: true, office: "large", note: "Recommended starter: a 15% margin, R1m marketing, both channels with a broker agreement, a larger office." },
+  cautious: { margin: 0.2, budget: 500_000, broker: false, direct: true, sign: false, office: "", note: "Cautious: a higher margin, modest marketing, direct only. Grows slowly and keeps capital." },
+  growth: { margin: 0.08, budget: 3_000_000, broker: true, direct: true, sign: true, office: "large", note: "Aggressive growth: thin margin, heavy marketing, both channels. Sells fast; watch capital and A/E." },
+};
+function applyPreset(name) {
+  const p = PRESETS[name]; if (!p) return;
+  $("p-margin").value = p.margin; $("m-budget").value = p.budget; $("ch-broker").checked = p.broker; $("ch-direct").checked = p.direct;
+  if (view.broker_agreement_step < 0) $("sign-broker").checked = p.sign && p.broker;
+  if (p.office && view.office.size !== p.office) $("o-move").value = p.office;
+  $("d-note").value = p.note.split(":")[0];
+  syncScale({ target: $("p-margin") });
+}
+
+/** Called from the Market heatmap: show which segment the player is pricing for. */
+export function showSegment(seg) {
+  if (!$("seg-banner") || !seg) return;
+  $("seg-banner").innerHTML = `<div class="info" style="margin-bottom:.8rem">🎯 <b>Pricing for ages ${seg.age_band}, income ${seg.income_band}</b>: ${P(seg.insured_share)} insured, ${N(seg.adults)} adults${seg.avg_price == null ? "" : `, average price ${seg.avg_price.toFixed(2)} per R1,000`}. Use the price level or margin, and watch the share of new sales in the impact preview.</div>`;
 }
 
 function toggleAdv(force) {
@@ -202,17 +238,17 @@ async function refreshImpact(d, err) {
   if (my !== seq || !body.isConnected) return;
   if (r.refused) { body.innerHTML = `<div class="error"><b>The engine would refuse this.</b><br>${r.refused.replace(/</g, "&lt;")}</div>`; return; }
   const pp = r.profit_point, b = pp?.before, a = pp?.after, s = r.share, c = r.cover;
-  const row = (k, v, hint = "") => `<tr><td>${k}${hint ? `<div class="note" style="font-size:.72rem">${hint}</div>` : ""}</td><td>${v}</td></tr>`;
+  const row = (k, v, hint = "", x = "") => `<tr><td${x ? ` data-explain="${x}"` : ""}>${k}${hint ? `<div class="note" style="font-size:.72rem">${hint}</div>` : ""}</td><td>${v}</td></tr>`;
   const lvl = b?.level ?? 0;
   body.className = "";
   body.innerHTML = `<table class="impact"><tbody>
     ${r.rates ? `<tr><td colspan="2" style="text-align:left">Rate per R1,000, 20-year term, ages ${r.rates.ages.join(" / ")}<br><span class="flat">${rate(r.rates.before)}</span> → <b>${rate(r.rates.after)}</b></td></tr>` : ""}
-    ${s?.before != null ? row("Share of new sales", chg(s.before, s.after, (x) => P(x)), "if rivals keep their rates") : ""}
+    ${s?.before != null ? row("Share of new sales", chg(s.before, s.after, (x) => P(x)), "if rivals keep their rates", "share_of_sales") : ""}
     ${a?.available ? row("Profit per policy (NPV)", lvl >= 1 ? chg(b.npv, a.npv, R) : `<span class="note">Needs a model upgrade (level 1)</span>`, `model policy: male 40, 20 years, R500k`) : ""}
     ${a?.available && lvl >= 1 ? row("IRR", chg(b.irr, a.irr, (x) => P(x))) + row("Profit margin", chg(b.margin, a.margin, (x) => P(x))) : ""}
     ${a?.available ? row("Profit after tax, undiscounted", chg(b.profit_after_tax, a.profit_after_tax, R)) : ""}
-    ${row("SCR cover", chg(c.before.cover_ratio, c.after.cover_ratio, (x) => (x == null ? "–" : F2(x))))}
-    ${row("Free assets", chg(c.before.free_assets, c.after.free_assets, Rm))}
+    ${row("SCR cover", chg(c.before.cover_ratio, c.after.cover_ratio, (x) => (x == null ? "–" : F2(x))), "", "scr_cover")}
+    ${row("Free assets", chg(c.before.free_assets, c.after.free_assets, Rm), "", "free_assets")}
     ${r.one_offs ? row("One-off costs now", `<b>${R(r.one_offs)}</b>`) : ""}
     ${r.extra_running_cost ? row("Running cost each quarter", `<b class="${r.extra_running_cost > 0 ? "dn" : "up"}">${r.extra_running_cost > 0 ? "+" : ""}${R(r.extra_running_cost)}</b>`) : ""}
     </tbody></table>

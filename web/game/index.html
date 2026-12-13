@@ -19,10 +19,12 @@
       <button class="nav" data-screen="profit" disabled></button>
       <button class="nav" data-screen="market" disabled></button>
       <button class="nav" data-screen="history" disabled></button>
+      <button class="nav" data-screen="model"></button>
     </nav>
     <div class="side-gap"></div>
     <button class="nav minor" id="help"></button>
     <button class="nav minor" id="exportsave" disabled></button>
+    <button class="nav minor" id="collapse" aria-label="Collapse the sidebar"></button>
   </aside>
 
   <main id="main">
@@ -30,6 +32,7 @@
       <div><h1 id="title">New game</h1><div class="sub" id="subtitle"></div></div>
       <div class="right"><span id="clock" class="chip" hidden></span><span id="autosaved"></span></div>
     </div>
+    <div id="strip" class="strip" hidden></div>
     <div id="banner"></div>
     <div id="guide" style="margin-bottom:1rem"></div>
 
@@ -49,13 +52,15 @@
           </div>
           <p class="note">Market activity is the share of uninsured adults shopping each year.</p>
           <p class="note" id="size-note"></p>
-          <p><button id="go">Start game</button>
-             <button id="import" class="ghost">Load save file…</button><input id="file" type="file" accept=".json" hidden>
-             <button id="resume" class="ghost" hidden>Resume autosave</button></p>
+
         </div>
         <div class="card"><h3>Rivals</h3>
           <table id="rivals"><thead><tr><th>Insurer</th><th>Entry</th><th>Pricing</th><th>Margin</th></tr></thead><tbody></tbody></table></div>
       </div>
+      <div class="card actions" style="display:flex;gap:.8rem;align-items:center;margin-top:1rem;position:sticky;bottom:.5rem;flex-wrap:wrap">
+        <button class="ghost" id="import">Load save file…</button><input id="file" type="file" accept=".json" hidden>
+        <button id="resume" class="ghost" hidden>Resume autosave</button><span style="margin-left:auto"></span>
+        <button id="go">Start game →</button></div>
     </section>
 
     <section id="play" class="screen" hidden>
@@ -80,6 +85,7 @@
     </section>
 
     <section id="history" class="screen" hidden><div id="history-body"></div></section>
+    <section id="model" class="screen" hidden><div id="model-body"></div></section>
     <section id="market" class="screen" hidden><div id="mkt"></div></section>
   </main>
 </div>

@@ -31,7 +31,10 @@ export const ICON = {
   profit: I('<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/>'),
   market: I('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
   history: I('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  model: I('<path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5M8 12h8M8 16h8"/>'),
   save: I('<path d="M5 3h12l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>'),
+  model: I('<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/>'),
+  collapse: I('<path d="M15 6l-6 6 6 6"/><path d="M4 4v16"/>'),
   help: I('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/>'),
 };
 export const HEART = `<svg viewBox="0 0 34 24" fill="none" stroke="#e0414f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 13h7l3-9 5 17 4-11 2 3h11"/></svg>`;
