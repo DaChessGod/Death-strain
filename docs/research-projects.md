@@ -88,7 +88,9 @@ The complement is the pooled external data (R2) **adjusted for mix**. The hidden
 
 Stages 1, 2 and 4 carry most of the actuarial value; with the demo around 25 Jan I would treat 1 to 4 and decreasing term as the demo target and the rest as after-demo unless time allows.
 
-## 8. Questions for Devon
+## 8. Devon's answers (13 Dec, 22:04): 1 yes, reinsurance lowers the SCR as it does in real life (SAM: net of reinsurance plus counterparty default charge); 2 Cox; 3 build everything as soon as possible, stages in order.
+
+### Original questions
 
 1. Is it right that reinsurance should lower the SCR (stage 1)? It changes the capital balance: players will be able to grow faster.
 2. For the Cox model, age as the time scale with left truncation (the textbook survival-analysis set-up) or a Poisson GLM with the table as offset (simpler, closer to how A/E is shown)? I recommend Cox as you asked; the GLM can sit behind it as a check.
