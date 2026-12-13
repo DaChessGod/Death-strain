@@ -78,6 +78,7 @@ export function showReport(report) {
     ${row("Assets", rand(r.assets))}${row("Free assets", rand(r.free_assets_end), "cover")}
     ${row("Cover ratio", r.cover_ratio == null ? "–" : f2(r.cover_ratio), "cover")}${row("Market share", pc(r.market_share))}
   </tbody></table></div>
+  ${r.lost_sales > 0 ? `<p class="warn">You turned away ${n0(r.lost_sales)} applicants for lack of underwriter time. Hire underwriters (and desks) or move to simplified underwriting.</p>` : ""}
   ${r.year_end ? `<h3>Year end</h3><p>Cumulative A/E ${f2(r.year_end.ae_count_cum)} (interval ${f2(r.year_end.ae_count_interval?.[0])} to ${f2(r.year_end.ae_count_interval?.[1])}),
      credibility ${f2(r.year_end.credibility)}, suggested multiplier ${f2(r.year_end.suggested_m)}, mortality profit ${rand(r.year_end.mortality_profit)}, tax ${rand(r.year_end.tax_paid)}.</p>` : ""}
   <p class="note">Status: ${r.status}. Projects done: ${(r.projects_completed ?? []).join(", ") || "none"}. Waiting: ${(r.projects_waiting ?? []).map((p) => `${p[0]} (${p[1]})`).join(", ") || "none"}.</p>`;

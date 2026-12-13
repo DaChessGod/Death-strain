@@ -54,4 +54,4 @@ def test_market_profit_test_and_log():
     game_api.step("{}")
     game_api.step("{}")
     rows = json.loads(game_api.log())
-    assert [r["n"] for r in rows] == [1, 2] and rows[0]["premiums"] > 0  # starter marketing default sells
+    assert [r["n"] for r in rows] == [1, 2] and rows[0]["premiums"] > 0  # starter plan sells

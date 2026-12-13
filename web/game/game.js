@@ -56,7 +56,7 @@ async function autosave() {
 async function newGame() {
   const cfg = {
     n_lives: +$("n_lives").value, horizon_years: +$("horizon").value, dt: +$("dt").value, seed: +$("seed").value,
-    n_incumbents: +$("n_inc").value, n_startups: +$("n_start").value,
+    market_activity: +$("activity").value, n_incumbents: +$("n_inc").value, n_startups: +$("n_start").value,
   };
   busy("Building the world and running the incumbents' warm-up years. About 20 seconds at 500,000 lives…");
   try {
