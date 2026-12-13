@@ -62,7 +62,7 @@ export function debrief(summary, rows, report) {
   if (ye) why.push(`<b>Experience:</b> cumulative A/E is ${F2(ye.ae_count_cum)}, but credibility is only ${F2(ye.credibility)}. ${ye.credibility < 0.3 ? "With so few deaths expected, treat this as noise and do not re-price on it yet." : "There is enough experience to start acting on it."}`);
   why.push(`<b>Capital:</b> cover went from ${F2(a.cover_ratio)} to ${F2(b.cover_ratio)}. ${b.cover_ratio < 1.5 ? "You are below the 1.5 target: growth now needs capital." : "Still comfortably above the 1.5 target, so you can afford to grow faster."}`);
   if (sh) why.push(`<b>Value:</b> market cap is ${Rm(b.market_cap)}. It follows embedded value (${Rm(sh.ev)}): net worth of ${Rm(sh.net_worth)} plus the value of the business in force. Selling at a profit adds to the second part; start-up costs eat the first. You rank #${b.rank} of ${b.n_ranked}.`);
-  return `<div class="card guide"><div class="hd"><h3>🏁 Your first year, in review</h3><span class="note">Guided first year · debrief</span></div>
+  return `<div class="card guide" id="debrief"><div class="hd"><h3>🏁 Your first year, in review</h3><span class="note">Guided first year · debrief</span></div>
     <div class="row cols-main"><div><table><thead><tr><th></th><th>Quarter 1</th><th>Quarter 4</th></tr></thead><tbody>
       ${row("Policies in force", a.in_force, b.in_force, N)}${row("Premium in the quarter", a.premiums, b.premiums, Rm)}${row("Operating profit", a.profit, b.profit, Rm)}
       ${row("A/E by count", a.ae_count, b.ae_count, F2)}${row("SCR cover", a.cover_ratio, b.cover_ratio, F2)}${row("Market share", a.market_share, b.market_share, P)}

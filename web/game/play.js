@@ -34,24 +34,25 @@ export function renderPlay(summary, rows) {
   }
   const sv = solvency(summary), spark = (f) => (rows.length > 1 ? `<div class="spark">${sparkline(rows.map((r) => r[f]), COLORS.teal, 56, 22)}</div>` : "");
   const KEY = { in_force: "policies", premiums: "premium", profit: "profit", ae_count: "ae", cover_ratio: "scr_cover", free_assets: "free_assets", market_share: "market_share" };
-  const tile = (k, v, d, f) => `<div class="card kpi" data-explain="${KEY[f]}"><span class="k">${k}</span><b>${v}</b><span class="d">${d}</span>${f ? spark(f) : ""}</div>`;
+  const tile = (k, v, d, f) => `<div class="card kpi" id="t-${f}" data-explain="${KEY[f]}"><span class="k">${k}</span><b>${v}</b><span class="d">${d}</span>${f ? spark(f) : ""}</div>`;
   const d = (f, kind = "pct", up = true) => (b ? delta(a[f], b[f], kind, up) : `<span class="flat">first quarter</span>`);
   const caps = rows.map((r) => r.market_cap), labels = rows.map((r) => `Y${r.year}Q${r.q}`);
   return `
+  <div style="display:flex;justify-content:flex-end;margin:-.4rem 0 .5rem"><button class="ghost" data-year-tour style="padding:.25rem .8rem">🧭 Quarter tour</button></div>
   <div class="row cols-main">
-    <div class="card kpi hero" data-explain="market_cap">
+    <div class="card kpi hero" id="pl-hero" data-explain="market_cap">
       <span class="k">Market cap · your rank by value created</span>
       <b>${Rm(a.market_cap)} <span class="pill ${a.rank === 1 ? "up" : "flat"}" style="font-size:.8rem;vertical-align:middle">#${a.rank} of ${a.n_ranked}</span></b>
       <span class="d">${d("market_cap")} · share price ${F2(a.share_price)} · value created ${Rm(a.value_created)}${a.top_rival_cap == null ? "" : ` · top rival ${Rm(a.top_rival_cap)}`}</span>
       <div style="position:absolute;right:1rem;top:1rem">${sparkline(caps)}</div>
       <p class="note" style="margin-top:.5rem">Share price times shares. Embedded value ${Rm(a.ev)} is free assets plus the value of the in-force book. The winner is whoever has created the most value: market cap plus dividends paid, less capital raised and starting capital.</p>
     </div>
-    <div class="card" data-explain="scr_cover"><div class="hd"><h3>Solvency</h3></div>
+    <div class="card" id="pl-solv" data-explain="scr_cover"><div class="hd"><h3>Solvency</h3></div>
       <div class="kpi"><b class="${TONE[sv.tone]}" style="font-size:1.3rem">${sv.word}</b></div>
       <p class="note">${sv.text}</p>
       <div class="progress" style="height:8px"><i style="width:${Math.max(4, sv.frac * 100)}%;margin:0;animation:none;background:${BAR[sv.tone]}"></i></div></div>
   </div>
-  <div class="row tiles">
+  <div class="row tiles" id="pl-tiles">
     ${tile("Policies in force", N(a.in_force), d("in_force"), "in_force")}
     ${tile("Premium this quarter", Rm(a.premiums), d("premiums"), "premiums")}
     ${tile("Profit this quarter", Rm(a.profit), d("profit"), "profit")}
@@ -62,11 +63,11 @@ export function renderPlay(summary, rows) {
   </div>
   <p class="note" style="margin:-.4rem 0 .4rem">Arrows show the change since last quarter.</p>
   <div class="row cols-main">
-    <div class="card"><div class="hd"><h3>Profit trend</h3><span class="note">operating profit per quarter, before tax</span></div>
+    <div class="card" id="pl-profit"><div class="hd"><h3>Profit trend</h3><span class="note">operating profit per quarter, before tax</span></div>
       ${lineChart({ labels, fmt: Rm, title: "Profit trend", series: [
         { name: "Your company", color: COLORS.you, values: rows.map((r) => r.profit), fill: true },
         { name: "Industry average", color: COLORS.industry, values: rows.map((r) => r.industry_profit), dashed: true }] })}</div>
-    <div class="card"><div class="hd"><h3>Market cap vs rivals</h3></div>
+    <div class="card" id="pl-cap"><div class="hd"><h3>Market cap vs rivals</h3></div>
       ${lineChart({ labels, fmt: Rm, height: 230, width: 340, title: "Market cap", series: [
         { name: "You", color: COLORS.you, values: caps },
         { name: "Industry average", color: COLORS.industry, values: rows.map((r) => r.industry_cap), dashed: true },
@@ -74,6 +75,6 @@ export function renderPlay(summary, rows) {
   </div>
   ${milestonesCard(rows)}
   ${a.lost_sales > 0 ? `<p class="warn"><b>You turned away ${N(a.lost_sales)} applicants</b> for lack of underwriter time. Hire underwriters (and desks) or move to simplified underwriting.</p>` : ""}
-  <div class="card"><div class="hd"><h3>Last quarter's report</h3><span class="note">Quarters are run from the Decisions screen</span></div>
+  <div class="card" id="pl-report"><div class="hd"><h3>Last quarter's report</h3><span class="note">Quarters are run from the Decisions screen</span></div>
     <div id="report"><p class="note">Run a quarter to see the report.</p></div></div>`;
 }

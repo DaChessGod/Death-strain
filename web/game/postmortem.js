@@ -33,7 +33,7 @@ export async function showHistory(py, summary) {
   const head = ruined ? `<h3>Post-mortem: ruined in year ${ruined.year}, quarter ${ruined.q}</h3>`
     : supervised ? `<h3>Under supervision since year ${supervised.year}, quarter ${supervised.q}</h3>`
     : summary.game_over ? "<h3>Game over</h3>" : "<h3>History</h3>";
-  $("history-body").innerHTML = `${head}
+  $("history-body").innerHTML = `<div style="display:flex;justify-content:flex-end"><button class="ghost" data-hist-tour style="padding:.25rem .8rem">🧭 History tour</button></div>${head}
     <table><tbody><tr><td>Quarters played</td><td>${rows.length}</td></tr><tr><td>Premiums, whole game</td><td>${R(prem)}</td></tr>
     <tr><td>Claims paid</td><td>${R(claims)}</td></tr><tr><td>Expenses and overhead</td><td>${R(exp)}</td></tr>
     <tr><td>Policies in force now</td><td>${Math.round(last.in_force).toLocaleString("en-ZA")}</td></tr></tbody></table>
