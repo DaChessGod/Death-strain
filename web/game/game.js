@@ -1,5 +1,6 @@
 // Claude-written. Game shell: talks to web/py/game_api.py through PyWorker.game().
 import { PyWorker } from "../lib/py-worker.js";
+import { showMarket } from "./market.js";
 import { closeMaths, showReport } from "./report.js";
 import { collectDecisions, loadDecisions } from "./decisions.js";
 
@@ -58,7 +59,7 @@ async function newGame() {
   try {
     summary = await py.game("new_game", JSON.stringify(cfg));
     await autosave();
-    render(); show("play");
+    render(); show("market");
   } catch (e) { alert("Could not start: " + e.message); }
   busy(null); render();
 }
@@ -85,9 +86,7 @@ async function stepOnce(withDecisions) {
 }
 
 async function refreshMarket() {
-  $("mkt").textContent = "Loading…";
-  const m = await py.game("market_view", 5);
-  $("mkt").textContent = JSON.stringify(m, null, 1);
+  await showMarket(py);
 }
 
 function updateSizeNote() {

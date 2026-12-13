@@ -17,3 +17,5 @@ button.maths { padding: 0 .4rem; font-size: .75rem; margin-left: .4rem; }
 #drawer { position: fixed; top: 0; right: 0; bottom: 0; width: 380px; background: var(--bg); border-left: 1px solid var(--line);
   padding: 1rem 1.25rem; overflow-y: auto; box-shadow: -4px 0 12px rgba(0,0,0,.12); }
 #drawer[hidden] { display: none; }
+.heat td { text-align: center; color: #fff; text-shadow: 0 0 2px rgba(0,0,0,.6); min-width: 5rem; }
+.heat td.niche { outline: 3px solid #e0a020; outline-offset: -3px; }

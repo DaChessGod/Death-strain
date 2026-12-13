@@ -193,6 +193,9 @@ def step(decisions_json: str = "{}") -> str:
     if m is None:
         raise RuntimeError("no game running")
     raw = json.loads(decisions_json or "{}")
+    ins = m.state.insurers[PLAYER]
+    if not raw and ins.decisions is None:  # stepping with no decisions at set-up: modest marketing so you sell
+        raw = {"marketing_budget": m.state.world.ops.marketing_m0, "note": "starter defaults"}
     dec = decisions_from(raw)
     reports = m.play({PLAYER: dec})
     G["history"].append(raw)
@@ -218,7 +221,14 @@ def summary() -> str:
 
 
 def market_view(top: int = 5) -> str:
-    return _dumps(market_overview(G["market"].state, PLAYER, None, int(top)))
+    """Niche finder and market overview for the screen: rate cards cut to sample ages (term 20)."""
+    ov = market_overview(G["market"].state, PLAYER, None, int(top))
+    ages = (25, 35, 45, 55)
+    for r in ov["rivals"].values():
+        card = r.pop("rate_card")
+        r["rates"] = {c: [float(pl[0, a - 18, 2]) for a in ages] for c, pl in card.items()}
+    ov["rate_ages"] = ages
+    return _dumps(ov)
 
 
 def save() -> str:
