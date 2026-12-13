@@ -19,7 +19,7 @@ export async function runProfit(py) {
     <tr><td>Interest earned</td><td>${R(s.interest)}</td></tr><tr><td>Profit before tax</td><td>${R(s.profit)}</td></tr>
     <tr><td>Tax</td><td>${R(s.tax)}</td></tr><tr><td>Profit after tax</td><td>${R(s.profit_after_tax)}</td></tr>
     <tr><td>Claims ratio</td><td>${P(s.claims_ratio)}</td></tr></tbody></table>
-    <div class="bar">${Object.entries(s.shares).map(([k, v]) => v > 0 ? `<span class="seg seg-${k}" style="flex:${v}" title="${NAMES[k]} ${P(v)}">${NAMES[k]} ${P(v)}</span>` : "").join("")}</div>`;
+    <div class="stackbar">${Object.entries(s.shares).map(([k, v]) => v > 0 ? `<span class="seg seg-${k}" style="flex:${v}" title="${NAMES[k]} ${P(v)}">${NAMES[k]} ${P(v)}</span>` : "").join("")}</div>`;
   if (r.metrics) {
     const m = r.metrics;
     h += `<h3>Measures at your risk discount rate</h3><table><tbody>

@@ -6,8 +6,13 @@ const opt = (list, sel) => list.map((v) => `<option ${v === sel ? "selected" : "
 
 let view = null, py = null;
 
-export async function loadDecisions(pyWorker) {
+/** Forget the draft: the next visit to Decisions rebuilds the form from the engine's current set-up. */
+export function resetDraft() { view = null; }
+
+/** Builds the form once per quarter. Visiting other tabs and coming back keeps what was typed. */
+export async function loadDecisions(pyWorker, force = false) {
   py = pyWorker;
+  if (view && !force) return;
   view = await py.game("setup_view");
   const v = view, ch = v.choices, line = v.products.level_term;
   const a = line.assumptions, c = line.criterion, pb = v.pricing_basis, rb = v.reserving_basis;
@@ -63,9 +68,25 @@ export async function loadDecisions(pyWorker) {
     <label>Rate (XOL) <input id="t-rate" type="number" step="0.005" value="0"></label>
     <label>Commission <input id="t-com" type="number" step="0.01" value="0.2"></label></div>
     <p class="note">In force: ${v.treaties.map((t) => t.kind).join(", ") || "none"}</p></fieldset>
-  <label>Your note (kept in the history) <input id="d-note" type="text" maxlength="2000" style="width:100%"></label>`;
+  <label>Your note (kept in the history) <input id="d-note" type="text" maxlength="2000" style="width:100%"></label>
+  <div class="card actions" style="display:flex;gap:1rem;align-items:center;margin-top:1rem;position:sticky;bottom:.5rem">
+    <span class="note" id="change-sum"></span><span style="margin-left:auto"></span>
+    <button class="ghost" data-act="reset">Reset to current</button>
+    <button data-act="run" id="run-btn">Run quarter →</button></div>`;
+  $("decisions-form").oninput = $("decisions-form").onchange = updateSummary;
+  $("decisions-form").onclick = (e) => { if (e.target.closest("[data-act=reset]")) loadDecisions(py, true); };
+  updateSummary();
   for (const id of ["p-margin", "p-I", "p-e", "p-f", "p-c0", "p-cr", "b-table", "b-m", "b-i"]) $(id).oninput = refreshPreview;
   refreshPreview();
+}
+
+function countChanges() {
+  try { const d = collectDecisions(); return Object.keys(d).filter((k) => k !== "note").length; } catch { return 0; }
+}
+function updateSummary() {
+  const n = countChanges();
+  $("change-sum").textContent = n ? `${n} change${n > 1 ? "s" : ""} will apply when you run the quarter.` : view.first_set_up ? "No changes: the starter plan will be applied." : "No changes: carry on as you are.";
+  $("run-btn").textContent = n ? `Run quarter (${n} change${n > 1 ? "s" : ""}) →` : "Run quarter →";
 }
 
 const assumptionsNow = () => ({ initial_expense: num("p-I"), renewal_expense: num("p-e"), claim_expense: num("p-f"),
