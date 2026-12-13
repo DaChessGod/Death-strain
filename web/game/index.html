@@ -42,20 +42,20 @@
         <div class="card">
           <h3>New game</h3>
           <div class="grid">
-            <label>Lives in the population <input id="n_lives" type="number" min="10000" max="1000000" step="10000" value="500000"></label>
-            <label>Years to play <input id="horizon" type="number" min="20" max="40" value="20"></label>
-            <label>Time step <select id="dt"><option value="0.25">Quarterly</option><option value="1">Yearly</option></select></label>
-            <label>Seed <input id="seed" type="number" value="1"></label>
-            <label>Market activity <input id="activity" type="number" min="0.04" max="1" step="0.02" value="0.4"></label>
-            <label>Incumbent rivals <input id="n_inc" type="number" min="0" max="12" value="4"></label>
-            <label>Start-up rivals <input id="n_start" type="number" min="0" max="12" value="8"></label>
+            <label data-tip="<b>How many people live in the simulated world</b>, children and adults. More lives means more buyers and smoother, less random results, but a slower game. <p>500,000 is the design size: about 20 seconds to start and 2 seconds a quarter. Below about 100,000 there are so few deaths that results get noisy.</p>" tabindex="0"><span>Lives in the population</span> <input id="n_lives" type="number" min="10000" max="1000000" step="10000" value="500000"></label>
+            <label data-tip="<b>How long the simulated world runs.</b> When the years are up the game ends and you get the history and post-mortem. Term policies only pay out over their life (10 to 20 years), so a longer game shows whether your early decisions paid off." tabindex="0"><span>Years to play</span> <input id="horizon" type="number" min="20" max="40" value="20"></label>
+            <label data-tip="<b>How often you make decisions.</b><p><b>Quarterly</b>: four turns a year, so you can react quickly. The guided first year assumes this.</p><p><b>Yearly</b>: one turn a year. The same game takes a quarter of the turns, but you cannot change course within a year.</p>" tabindex="0"><span>Time step</span> <select id="dt"><option value="0.25">Quarterly</option><option value="1">Yearly</option></select></label>
+            <label data-tip="<b>The starting number for the game's dice.</b> The same seed and the same decisions give exactly the same deaths, shoppers and rival moves, so you can replay a game or compare two strategies fairly. Change it for a different world." tabindex="0"><span>Seed</span> <input id="seed" type="number" value="1"></label>
+            <label data-tip="<b>The share of uninsured adults who shop for cover each year.</b><p>Higher: a busier market where books grow faster and your experience data (A/E) becomes meaningful sooner. Lower: a slow market where every sale counts and results stay noisy for years.</p><p class='note'>The default 0.4 means 40% shop each year.</p>" tabindex="0"><span>Market activity</span> <input id="activity" type="number" min="0.04" max="1" step="0.02" value="0.4"></label>
+            <label data-tip="<b>Established insurers that are already trading when you arrive.</b> They run alone for 3 years first, so on day one they hold books of policies and have a price history.<p>They are the tough part of the market: most of the early buyers are already theirs, and each has its own margin and sales channels. For now they pay the same unit costs as you, so they have no scale advantage.</p><p class='note'>Set to 0 for a market of start-ups only.</p>" tabindex="0"><span>Incumbent rivals</span> <input id="n_inc" type="number" min="0" max="12" value="4"></label>
+            <label data-tip="<b>New insurers that open on the same day as you, from the same standing start</b>: no book and the same starting position as your company.<p>They vary in how they price (some undercut with thin margins, some charge more) and in how they sell. More start-ups means a crowded start, with everyone chasing the same first customers.</p><p class='note'>Set both rival counts to 0 and you have the market to yourself.</p>" tabindex="0"><span>Start-up rivals</span> <input id="n_start" type="number" min="0" max="12" value="8"></label>
           </div>
           <p class="note">Market activity is the share of uninsured adults shopping each year.</p>
           <p class="note" id="size-note"></p>
 
         </div>
         <div class="card"><h3>Rivals</h3>
-          <table id="rivals"><thead><tr><th>Insurer</th><th>Entry</th><th>Pricing</th><th>Margin</th></tr></thead><tbody></tbody></table></div>
+          <table id="rivals"><thead><tr><th tabindex="0" data-tip="The rival's name.">Insurer</th><th tabindex="0" data-tip="<b>When it opens.</b> <i>Incumbents</i> traded alone for 3 years before you arrive and have books. <i>Start-ups</i> open on the same day as you.">Entry</th><th tabindex="0" data-tip="<b>How it sets prices.</b> Hover a rival's pricing for what its style means.">Pricing</th><th tabindex="0" data-tip="<b>The profit loading in its prices</b>: roughly the share of each premium it builds in as margin over expected claims and costs. A lower margin means cheaper prices, and less cushion if claims run high.">Margin</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="card actions" style="display:flex;gap:.8rem;align-items:center;margin-top:1rem;position:sticky;bottom:.5rem;flex-wrap:wrap">
         <button class="ghost" id="import">Load save file…</button><input id="file" type="file" accept=".json" hidden>
