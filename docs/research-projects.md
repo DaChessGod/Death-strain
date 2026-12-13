@@ -96,7 +96,7 @@ Stages 1, 2 and 4 carry most of the actuarial value; with the demo around 25 Jan
 2. For the Cox model, age as the time scale with left truncation (the textbook survival-analysis set-up) or a Poisson GLM with the table as offset (simpler, closer to how A/E is shown)? I recommend Cox as you asked; the GLM can sit behind it as a check.
 3. Demo scope: stages 1 to 4 plus decreasing term before 25 Jan, the rest after?
 
-## 9. Keeping research a decision all game (proposal, 13 Dec 22:50, for Devon)
+## 9. Keeping research a decision all game (approved by Devon, 13 Dec 22:46: all four gates)
 
 Problem: with R50m, a R150k report is pocket change, so a player could buy everything in quarter 1. Money alone can't fix that without making fees absurd. Real insurers are limited by **people and data**, not report fees, so the gates should be those.
 
