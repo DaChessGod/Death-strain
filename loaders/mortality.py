@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from deathstrain.tables import LifeTable, close_table
+from deathstrain.tables import LifeTable, SelectTable, close_table
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 SEXES = ("male", "female")  # index = People.sex
@@ -82,3 +82,20 @@ def load_gauteng_e0_2026(path: Path = DATA / "population" / "gauteng_e0_by_sex.c
         years = [value[f"{y} (national)"] for y in range(2022, 2027)]
         out[sex] = value["2026 (national)"] + (value["2021-2026"] - sum(years) / len(years))
     return out
+
+
+def load_ultimate_table(stem: str, name: str, folder: Path = DATA / "tables") -> LifeTable:
+    """An `age, q_x` file such as stem="am92" (reads am92_ultimate.csv) as a LifeTable."""
+    raw = np.loadtxt(folder / f"{stem}_ultimate.csv", delimiter=",", skiprows=1)
+    return LifeTable(qx_table=raw[:, 1], ages=raw[:, 0].astype(int), name=name)
+
+
+def load_select_table(stem: str, name: str, folder: Path = DATA / "tables") -> SelectTable:
+    """Select-and-ultimate table from `<stem>_select.csv` (entry_age, q_sel_0, q_sel_1, ...)
+    and `<stem>_ultimate.csv`, e.g. stem="am92" or "sa8590_light". Claude-assisted (13 Dec 2026).
+    """
+    raw = np.loadtxt(folder / f"{stem}_select.csv", delimiter=",", skiprows=1)
+    return SelectTable(
+        select_q=raw[:, 1:], entry_ages=raw[:, 0].astype(int),
+        ultimate=load_ultimate_table(stem, f"{name} ultimate", folder), name=name,
+    )
