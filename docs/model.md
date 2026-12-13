@@ -237,6 +237,8 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-COVENANT` | `operations.OpsAssumptions.covenant_cover` | 1.2 | Placeholder | Cover ratio below which the sub loan spread rises | sub-loan covenant cover |
 | `A-OPS-COVSURCH` | `operations.OpsAssumptions.covenant_surcharge` | 0.03 | Placeholder | Extra spread while the covenant is breached | covenant breach surcharge |
 | `A-OPS-DECLINE` | `operations.OpsAssumptions.decline_threshold` | 3 | Placeholder | Decline when the visible-trait mortality multiplier is above this | underwriting decline threshold |
+| `A-OPS-EXPGAIN` | `operations.OpsAssumptions.exp_gain` | 0.4 | Placeholder | Most extra output experience can give a worker (0.4 = +40%) | largest output gain from experience |
+| `A-OPS-EXPTAU` | `operations.OpsAssumptions.exp_tau` | 3 | Placeholder | Years of average time in the job to earn 63% of that gain: output = 1 + gain x (1 - exp(-years / tau)) | years to earn most of the experience gain |
 | `A-OPS-FEEEXP` | `operations.OpsAssumptions.fee_expense_survey` | 100000 | Placeholder | Industry expense survey (rand) | price of the industry expense survey |
 | `A-OPS-FEELAPSE` | `operations.OpsAssumptions.fee_lapse_study` | 150000 | Placeholder | Industry lapse study (rand) | price of the industry lapse study |
 | `A-OPS-FEEMORT` | `operations.OpsAssumptions.fee_mortality_study` | 300000 | Placeholder | Industry mortality study (rand) | price of the industry mortality study |
@@ -255,11 +257,11 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-MEDSIMP` | `operations.OpsAssumptions.medical_simplified` | 100 | Placeholder | Evidence per simplified application (rand) | medical evidence, simplified |
 | `A-OPS-MORTMARGIN` | `operations.OpsAssumptions.mortgage_margin` | 0.015 | Placeholder | Mortgage rate over prime | mortgage margin over prime |
 | `A-OPS-MORTYEARS` | `operations.OpsAssumptions.mortgage_years` | 10 | Placeholder | Mortgage term (equal principal each step) | mortgage term |
-| `A-OPS-OFFICES` | `operations.OpsAssumptions.offices` | ((small, 6, 0, 3000), (medium, 15, 600000, 2800), (large, 40, 1.5e+06, 2500), (head_office, 100, 4e+06, 2200)) | Placeholder | Office sizes: (name, desks, moving cost, rent per desk per month) | office sizes, desks, moving cost and rent |
+| `A-OPS-OFFICES` | `operations.OpsAssumptions.offices` | ((small, 10, 0, 3000), (medium, 25, 600000, 2800), (large, 60, 1.5e+06, 2500), (head_office, 150, 4e+06, 2200)) | Placeholder | Office sizes: (name, desks, moving cost, rent per desk per month) | office sizes, desks, moving cost and rent |
 | `A-OPS-OPSCAP` | `operations.OpsAssumptions.ops_capacity` | 1500 | Placeholder | In-force policies one operations clerk looks after | policies one operations clerk looks after |
 | `A-OPS-OUTSRC` | `operations.OpsAssumptions.outsource_fee` | 400 | Placeholder | Outsourcing cost per policy above capacity (rand a year, R100 a quarter) | outsourcing cost per policy above capacity |
 | `A-OPS-PAYSENS` | `operations.OpsAssumptions.pay_sensitivity` | 6 | Placeholder | Leaving chance is multiplied by exp(-this x (pay / market - 1)), never below 1% a year | how much pay above market reduces leaving |
-| `A-OPS-PRICES` | `operations.OpsAssumptions.purchase_prices` | ((medium, 5e+06), (large, 1.2e+07), (head_office, 2.8e+07)) | Placeholder | Purchase price of each office size that can be bought | office purchase prices |
+| `A-OPS-PRICES` | `operations.OpsAssumptions.purchase_prices` | ((medium, 8e+06), (large, 1.8e+07), (head_office, 4.2e+07)) | Placeholder | Purchase price of each office size that can be bought | office purchase prices |
 | `A-OPS-PRIME` | `operations.OpsAssumptions.prime` | 0.1075 | Assumption | Prime rate (repo 7.25% + 3.5%), fixed in the demo | prime = repo + 3.5%; the game's prime moves with the CIR short rate (rates.py), this is the fixed fallback |
 | `A-OPS-PROPG` | `operations.OpsAssumptions.property_growth` | 0.05 | Placeholder | Yearly growth of the building's value | building value growth |
 | `A-OPS-QUIT` | `operations.OpsAssumptions.quit_base` | ((underwriter, 0.12), (operations, 0.15), (actuary, 0.12), (grad, 0.2), (grad_study, 0.1)) | Placeholder | Yearly chance a person leaves at market pay (graduates: without and with exam support) | yearly leaving chance at market pay |

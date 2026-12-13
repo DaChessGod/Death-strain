@@ -31,12 +31,33 @@ def qualified_role(grad: str) -> str:
     return f"actuary_{key}" if key in TEAMS else key
 
 
+def experience_boost(ops, oa: OpsAssumptions, role: str) -> float:
+    """Output multiplier from the role's average time in the job (Devon, 13 Dec: workers improve with experience)."""
+    n = ops.staff[role]
+    years = ops.tenure[role] / n if n > 0 else 0.0
+    return 1.0 + oa.exp_gain * (1.0 - float(np.exp(-years / oa.exp_tau)))
+
+
+def accrue_experience(ins: Insurer, dt: float) -> None:
+    """Everyone on the staff gains dt years in the job."""
+    ops = ins.operations
+    for r in ROLES:
+        ops.tenure[r] += ops.staff[r] * dt
+
+
+def _leave(ops, role: str, n: int) -> None:
+    """n people of this role go (fired, poached): the role keeps the average of those who stay."""
+    if n and ops.staff[role] > 0:
+        ops.tenure[role] = max(0.0, ops.tenure[role] * (1.0 - n / ops.staff[role]))
+
+
 def effective_staff(ops, oa, role: str) -> float:
     """Capacity-equivalent head-count of underwriters or operations clerks: qualified staff plus trainees (up to the supervision
     limit, less their time in training)."""
     g = ops.staff[f"grad_{role}"]
     q = ops.staff[role]
-    return q + (oa.grad_output * min(g, oa.grad_per_actuary * q) * oa.study(ops.study[role])[1] if q >= 1 else 0.0)
+    gr = oa.grad_output * min(g, oa.grad_per_actuary * q) * oa.study(ops.study[role])[1] * experience_boost(ops, oa, f"grad_{role}") if q >= 1 else 0.0
+    return q * experience_boost(ops, oa, role) + gr
 PRICING_KINDS = ("reprice", "pricing_basis", "model_upgrade")
 UW_UNITS = {"full": 1.0, "simplified": 0.25, "none": 0.0}  # underwriter time per application
 UW_CODE = {"full": 0, "simplified": 1, "none": 2}  # as stored in Policies.uw
@@ -62,6 +83,8 @@ class OpsAssumptions:
     uw_hassle: tuple = assumption((("full", 0.30), ("simplified", 0.08), ("none", 0.0)), "A-UW-HASSLE", "Effort and delay an applicant feels at each underwriting level (utility cost)")
     uw_check: tuple = assumption((("full", 1.0), ("simplified", 0.4), ("none", 0.0)), "A-UW-CHECK", "How much of their hidden risk an underwriting level would reveal")
     uw_risk_weight: float = assumption(1.5, "A-UW-RISKW", "Applicants avoid being checked in proportion to their own hidden risk: utility adds this x ln risk x (1 - check)")
+    exp_gain: float = assumption(0.40, "A-OPS-EXPGAIN", "Most extra output experience can give a worker (0.4 = +40%)")
+    exp_tau: float = assumption(3.0, "A-OPS-EXPTAU", "Years of average time in the job to earn 63% of that gain: output = 1 + gain x (1 - exp(-years / tau))")
     uw_capacity: float = assumption(1_200.0, "A-OPS-UWCAP", "Fully underwritten applications one underwriter assesses a year (300 a quarter)")
     ops_capacity: float = assumption(1_500.0, "A-OPS-OPSCAP", "In-force policies one operations clerk looks after")
     outsource_fee: float = assumption(400.0, "A-OPS-OUTSRC", "Outsourcing cost per policy above capacity (rand a year, R100 a quarter)")
@@ -78,8 +101,8 @@ class OpsAssumptions:
     head_office_desks: int = assumption(2, "A-OPS-HODESKS", "Desks used by head office")
     # size: (desks, moving cost, rent per desk per month)
     offices: tuple = assumption(
-        (("small", 6, 0.0, 3_000.0), ("medium", 15, 600_000.0, 2_800.0),
-         ("large", 40, 1_500_000.0, 2_500.0), ("head_office", 100, 4_000_000.0, 2_200.0)),
+        (("small", 10, 0.0, 3_000.0), ("medium", 25, 600_000.0, 2_800.0),
+         ("large", 60, 1_500_000.0, 2_500.0), ("head_office", 150, 4_000_000.0, 2_200.0)),
         "A-OPS-OFFICES", "Office sizes: (name, desks, moving cost, rent per desk per month)")
     broker_fee: float = assumption(500_000.0, "A-OPS-BROKERFEE", "One-off broker agreement signing fee")
     marketing_m0: float = assumption(250_000.0, "A-OPS-M0", "Marketing scale M0 (rand a quarter): reach is 1 - exp(-M/M0)")
@@ -93,7 +116,7 @@ class OpsAssumptions:
     scale_book_lo: float = assumption(500.0, "A-OPS-SCALELO", "In-force policies at which the scale gain starts")
     scale_book_hi: float = assumption(10_000.0, "A-OPS-SCALEHI", "In-force policies at which the scale gain is at its maximum")
     ops_renewal_share: float = assumption(0.95, "A-OPS-ALLOC", "Share of operations cost that is renewal (rest is claims)")
-    purchase_prices: tuple = assumption((("medium", 5_000_000.0), ("large", 12_000_000.0), ("head_office", 28_000_000.0)),
+    purchase_prices: tuple = assumption((("medium", 8_000_000.0), ("large", 18_000_000.0), ("head_office", 42_000_000.0)),
                                         "A-OPS-PRICES", "Purchase price of each office size that can be bought")
     maintenance: float = assumption(0.015, "A-OPS-MAINT", "Upkeep of an owned building (share of value a year)")
     property_growth: float = assumption(0.05, "A-OPS-PROPG", "Yearly growth of the building's value")
@@ -224,6 +247,7 @@ def staff_turnover(ins: Insurer, rng, dt: float, oa: OpsAssumptions) -> dict:
         p = oa.quit_chance(r, ops.pay[r], ops.study.get(team, "off"))
         gone = int(rng.binomial(n, 1.0 - (1.0 - p) ** dt)) if n else 0
         if gone:
+            _leave(ops, r, gone)
             ops.staff[r] -= gone
             left[r] = gone
     for g in GRAD_ROLES:
@@ -232,6 +256,9 @@ def staff_turnover(ins: Insurer, rng, dt: float, oa: OpsAssumptions) -> dict:
         n = ops.staff[g]
         passed = int(rng.binomial(n, 1.0 - (1.0 - chance) ** dt)) if n and chance > 0 else 0
         if passed:
+            avg = ops.tenure[g] / ops.staff[g]
+            _leave(ops, g, passed)
+            ops.tenure[qualified_role(g)] += avg * passed  # they keep their experience
             ops.staff[g] -= passed
             ops.staff[qualified_role(g)] += passed
             qualified[team] = passed
@@ -245,7 +272,7 @@ def team_capacity(ops, oa: OpsAssumptions, team: str) -> float:
     if q < 1:
         return 0.0
     g = min(ops.staff[f"grad_{team}"], oa.grad_per_actuary * q)
-    return q + oa.grad_output * g * oa.study(ops.study[team])[1]
+    return q * experience_boost(ops, oa, f"actuary_{team}") + oa.grad_output * g * oa.study(ops.study[team])[1] * experience_boost(ops, oa, f"grad_{team}")
 
 # ---------------------------------------------------------------------------
 # staff, office, channels (the player's levers); returns one-off costs paid this step
@@ -279,6 +306,7 @@ def apply_levers(ins: Insurer, d: Decisions, k: int, dt: float, oa: OpsAssumptio
     for team, level in d.study.items():
         ops.study[team] = level
     for role, n in d.fire.items():
+        _leave(ops, role, n)
         ops.staff[role] -= n
         ops.founders[role] = min(ops.founders[role], ops.staff[role])  # letting a founder go gives up their protection
         one_offs += n * oa.salary(role, ops.pay[role]) * idx * oa.severance_months / 12.0

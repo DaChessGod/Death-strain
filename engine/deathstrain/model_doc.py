@@ -131,6 +131,8 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-UW-HASSLE": ("Placeholder", "applicants' effort at each underwriting level"),
     "A-UW-CHECK": ("Placeholder", "how much risk each underwriting level reveals"),
     "A-UW-RISKW": ("Placeholder", "applicants avoid checks in proportion to their own risk"),
+    "A-OPS-EXPGAIN": ("Placeholder", "largest output gain from experience"),
+    "A-OPS-EXPTAU": ("Placeholder", "years to earn most of the experience gain"),
     "A-OPS-SALTRAIN": ("Placeholder", "trainee underwriter and clerk pay"),
     "A-OPS-GRADOUT": ("Placeholder", "graduate output (Devon: 0.4)"),
     "A-OPS-GRADSUP": ("Placeholder", "graduates per qualified actuary"),

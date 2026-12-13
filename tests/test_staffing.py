@@ -102,3 +102,33 @@ def test_trainee_underwriters_and_clerks_add_capacity_and_can_qualify():
     ops.staff["grad_underwriter"] = 30
     q = sum(staff_turnover(i, rng, 0.25, OA)["qualified"].get("underwriter", 0) for _ in range(8))
     assert q > 0 and ops.staff["underwriter"] > 1
+
+
+def test_experience_raises_output_with_time_in_the_job_and_leavers_take_it_with_them():
+    from deathstrain.operations import accrue_experience, experience_boost
+    i = ins_()
+    ops = i.operations
+    assert experience_boost(ops, OA, "underwriter") == 1.0
+    for _ in range(12):  # three years
+        accrue_experience(i, 0.25)
+    b3 = experience_boost(ops, OA, "underwriter")
+    assert b3 == pytest.approx(1 + 0.4 * (1 - np.exp(-1)), rel=1e-9) and b3 > 1.2
+    ops.staff["underwriter"] = 3  # two new hires arrive: average tenure falls
+    assert experience_boost(ops, OA, "underwriter") < b3
+    cost = apply_levers(i, Decisions(fire={"underwriter": 2}), 0, 0.25, OA)
+    assert ops.staff["underwriter"] == 1 and experience_boost(ops, OA, "underwriter") < 1.4  # average is kept for those who stay
+    assert team_capacity(ops, OA, "valuation") == pytest.approx(experience_boost(ops, OA, "actuary_valuation"))
+
+
+def test_a_qualifying_graduate_keeps_their_experience():
+    i = ins_()
+    ops = i.operations
+    ops.staff["grad_pricing"] = 10
+    ops.tenure["grad_pricing"] = 20.0
+    ops.study["pricing"] = "full"
+    rng = np.random.default_rng(11)
+    for _ in range(12):
+        out = staff_turnover(i, rng, 0.25, OA)
+        if out["qualified"]:
+            break
+    assert ops.staff["actuary_pricing"] > 0 and ops.tenure["actuary_pricing"] > 0

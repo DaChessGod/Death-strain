@@ -258,6 +258,7 @@ class Operations:
     staff: dict[str, int] = field(default_factory=lambda: {r: 0 for r in ROLES})
     hires_arriving: dict[str, int] = field(default_factory=lambda: {r: 0 for r in ROLES})
     founders: dict[str, int] = field(default_factory=lambda: {r: 0 for r in ROLES})  # the people the company started with: they never leave (Devon, 13 Dec)
+    tenure: dict[str, float] = field(default_factory=lambda: {r: 0.0 for r in ROLES})  # total person-years in the job, per role (experience)
     pay: dict[str, float] = field(default_factory=lambda: {r: 1.0 for r in ROLES})  # pay as a multiple of the market rate, per role
     study: dict[str, str] = field(default_factory=lambda: {t: "standard" for t in STUDY_TEAMS})  # exam or training support for each team's graduates
     team_carry: dict[str, float] = field(default_factory=lambda: {t: 0.0 for t in TEAMS})  # part-projects carried to the next quarter
@@ -286,6 +287,7 @@ class Operations:
         _need(all(v >= 0 for v in self.staff.values()), "negative headcount")
         _need(all(v >= 0 for v in self.hires_arriving.values()), "negative hires")
         _need(set(self.founders) == set(ROLES) and all(0 <= v <= self.staff[r] for r, v in self.founders.items()), "founders need each role and cannot exceed the staff")
+        _need(set(self.tenure) == set(ROLES) and all(v >= 0 for v in self.tenure.values()), "tenure needs each role, >= 0")
         _need(set(self.pay) == set(ROLES) and all(0.5 <= v <= 2.0 for v in self.pay.values()), "pay is a multiple of the market rate, 0.5 to 2, for each role")
         _need(set(self.study) == set(STUDY_TEAMS) and all(v in STUDY_LEVELS for v in self.study.values()), f"study level must be one of {STUDY_LEVELS}")
         _need(set(self.team_carry) == set(TEAMS), "team_carry needs each team")

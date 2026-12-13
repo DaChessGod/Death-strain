@@ -130,7 +130,7 @@ function rates() {
   const ages = data.rate_ages;
   if (!rv.length) return `<div class="card" id="m-rates"><h3>Your rates vs rivals</h3><p class="note">No rival is selling yet.</p></div>`;
   const avg = ages.map((_, i) => rv.reduce((s, r) => s + r[i], 0) / rv.length), cheapest = ages.map((_, i) => Math.min(...rv.map((r) => r[i])));
-  return `<div class="card" id="m-rates"><div class="hd"><h3>Your rates vs rivals</h3><span class="note">male, 20-year term, a year per R1,000 of cover</span></div>${lineChart({ labels: ages.map((a) => "Age " + a), fmt: (v) => v.toFixed(0), height: 190, title: "Rates by age", series: [
+  return `<div class="card" id="m-rates"><div class="hd"><h3>Your rates vs rivals</h3><span class="note">male, 20-year term, a year per R1,000 of cover</span></div>${lineChart({ labels: ages.map((a) => "Age " + a), fmt: (v) => v.toFixed(0), height: 220, title: "Rates by age", xTitle: "Age of the buyer", yTitle: "Rand a year per R1,000 of cover", series: [
     { name: "You", color: COLORS.you, values: mine.male }, { name: "Rival average", color: COLORS.industry, values: avg, dashed: true },
     { name: "Cheapest rival", color: COLORS.teal, values: cheapest, dashed: true }] })}</div>`;
 }

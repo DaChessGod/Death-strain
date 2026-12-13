@@ -138,12 +138,17 @@ export async function loadDecisions(pyWorker, force = false) {
 /** Table descriptions and the profit-rule hint follow what is selected. */
 function syncHelp() {
   for (const [sel, box] of [["b-table", "b-table-info"], ["r-table", "r-table-info"]]) if ($(sel)) $(box).innerHTML = tableHelp($(sel).value);
-  syncMarketing(view); syncUnderwriting(view);
+  syncMarketing(view); syncUnderwriting(view); syncStudy(view);
   if ($("c-kind")) { $("c-info").innerHTML = ruleHint($("c-kind").value); $("c-target-q").innerHTML = q(ruleHint($("c-kind").value)); const u = { margin: "of premium", npv: "rand", irr: "a year", payback: "years" }[$("c-kind").value]; $("c-target").nextElementSibling.textContent = u; $("c-target").step = $("c-kind").value === "npv" ? "1000" : $("c-kind").value === "payback" ? "1" : "0.01"; }
 }
 
 /** The guided tour of this page (also offered from the guide card). */
-export function replayDecisionsTour() { if (view) startDecisionsTour({ openSection }); }
+export function replayDecisionsTour() {
+  if (!view) return;
+  startDecisionsTour({ openSection,
+    showAid: (id) => { const el = $("aid-" + id); if (el?.hidden) toggleAid(id, ctx); },
+    hideAids: () => document.querySelectorAll("#decisions-form .aid").forEach((el) => { if (!el.hidden) { el.hidden = true; document.querySelector(`[data-aid="${el.id.slice(4)}"]`)?.setAttribute("aria-expanded", "false"); } }) });
+}
 
 function syncScale(e) {
   const pair = [["p-scale-r", "p-scale"], ["p-margin-r", "p-margin"], ["m-budget-r", "m-budget"], ["brand-r", "m-brand"]];

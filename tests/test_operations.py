@@ -74,7 +74,7 @@ def test_you_cannot_let_go_the_last_valuation_actuary_or_hire_without_desks():
     with pytest.raises(ValueError, match="valuation actuary"):
         go(s, Decisions(fire={"actuary_valuation": 1}))
     with pytest.raises(ValueError, match="desks"):
-        go(s, Decisions(hire={"underwriter": 2}))  # 5 people + 2 hires > 6 desks (head office takes 2)
+        go(s, Decisions(hire={"underwriter": 6}))  # 5 people + 6 hires > 10 desks (head office takes 2)
     assert s.step == 0 and s.insurers["You"].operations.staff["actuary_valuation"] == 1  # a refused lever changes nothing
 
 
@@ -83,10 +83,10 @@ def test_an_office_move_takes_a_quarter_and_lifts_the_desk_cap():
     r = go(s, Decisions(move_office_to="medium"))
     ops = s.insurers["You"].operations
     assert r.ledger["one_offs"] == pytest.approx(600_000) and ops.office_size == "small" and ops.office_move_to == "medium"
-    assert r.ledger["rent"] == pytest.approx(6 * 3_000 * 12 * 0.25)
+    assert r.ledger["rent"] == pytest.approx(10 * 3_000 * 12 * 0.25)
     r1 = go(s)
-    assert ops.office_size == "medium" and r1.ledger["rent"] == pytest.approx(15 * 2_800 * 12 * 0.25 * cost_index(1, 0.25, OA))
-    go(s, Decisions(hire={"underwriter": 3}))  # now fits
+    assert ops.office_size == "medium" and r1.ledger["rent"] == pytest.approx(25 * 2_800 * 12 * 0.25 * cost_index(1, 0.25, OA))
+    go(s, Decisions(hire={"underwriter": 8}))  # now fits
 
 
 def test_wages_rent_and_head_office_escalate_a_little():
@@ -122,9 +122,9 @@ def test_unit_costs_for_a_toy_quarter_by_hand():
     ledger = {"salaries_underwriter": 137_500.0, "salaries_operations": 80_000.0, "salaries_actuary": 350_000.0,
               "medical_evidence": 60_000.0, "outsourcing": 10_000.0, "rent": 54_000.0, "head_office": 375_000.0,
               "marketing": 250_000.0, "research": 0.0, "one_offs": 20_000.0}
-    ops = s_ops = game().insurers["You"].operations  # 1 UW, 1 clerk, 1 actuary; 6 desks
+    ops = s_ops = game().insurers["You"].operations  # 1 UW, 1 clerk, 1 actuary; 10 desks
     a = allocate(ledger, ops, OA)
-    uw_rent, ops_rent, rest = 54_000 / 6, 54_000 / 6, 54_000 * 4 / 6
+    uw_rent, ops_rent, rest = 54_000 / 10, 54_000 / 10, 54_000 * 8 / 10
     assert a["initial"] == pytest.approx(137_500 + 60_000 + 250_000 + uw_rent)
     assert a["renewal"] == pytest.approx(0.95 * (80_000 + 10_000 + ops_rent))
     assert a["claim"] == pytest.approx(0.05 * (80_000 + 10_000 + ops_rent))
@@ -249,7 +249,7 @@ def test_applications_past_underwriter_capacity_are_lost_sales_in_random_order()
 def test_a_game_with_too_few_underwriters_shows_lost_sales_in_the_report():
     s = game(n=60_000)
     s.insurers["You"].marketing_budget = 2e6
-    s.world.ops = dataclasses.replace(s.world.ops, uw_capacity=40.0)  # 10 full applications a quarter
+    s.world.ops = dataclasses.replace(s.world.ops, uw_capacity=40.0, exp_gain=0.0)  # 10 full applications a quarter, no experience boost
     reps = [go(s) for _ in range(4)]
     assert sum(r.lost_sales for r in reps) > 0
     assert all(r.new_business.sum() <= 10 for r in reps)
@@ -382,11 +382,11 @@ def test_buying_an_office_swaps_rent_for_upkeep_and_costs_half_its_price_in_free
     ins = rich(s)
     r = go(s, Decisions(move_office_to="medium", buy_office=True))
     ops = ins.operations
-    assert ops.office_owned and ops.building_value > 5_000_000
+    assert ops.office_owned and ops.building_value > 8_000_000
     assert r.ledger["one_offs"] == pytest.approx(600_000)  # the moving fee; the price is an asset swap
     r1 = go(s)
     assert r1.ledger["rent"] == 0 and r1.ledger["building_upkeep"] == pytest.approx(ops.building_value / 1.05 ** 0.25 * 0.015 * 0.25, rel=1e-6)
-    assert ops.building_value == pytest.approx(5_000_000 * 1.05 ** 0.5)  # 5% a year, two steps
+    assert ops.building_value == pytest.approx(8_000_000 * 1.05 ** 0.5)  # 5% a year, two steps
 
 
 def test_the_building_haircut_is_50_percent_of_value():
@@ -415,7 +415,7 @@ def test_a_mortgage_is_at_most_70_percent_pays_prime_plus_1_5_and_repays_equal_p
         go(s, Decisions(borrow_mortgage=1.0))  # no building yet
     go(s, Decisions(move_office_to="medium", buy_office=True))
     with pytest.raises(ValueError, match="70%"):
-        go(s, Decisions(borrow_mortgage=3_600_000.0))  # a little over 70% of the (grown) building
+        go(s, Decisions(borrow_mortgage=5_800_000.0))  # a little over 70% of the (grown) building
     assets0 = ins.assets
     go(s, Decisions(borrow_mortgage=3_000_000.0))
     ops = ins.operations

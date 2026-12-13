@@ -280,12 +280,14 @@ def uw_stats(st, ins) -> dict:
 
 def staffing_view(st, ins) -> dict:
     """What the Staffing tab needs: pay against the market, study support, team capacity, leaving chances, last quarter's events."""
-    from deathstrain.operations import cost_index, team_capacity
+    from deathstrain.operations import cost_index, experience_boost, team_capacity
     from deathstrain.game_state import TEAMS
     oa, ops = st.world.ops, ins.operations
     idx = cost_index(st.step, st.config.dt, oa)
     ratios = (0.8, 0.9, 1.0, 1.1, 1.2, 1.4)
-    return {"founders": ops.founders, "pay": ops.pay, "study": ops.study, "events": ops.staff_events,
+    return {"founders": ops.founders, "tenure_avg": {r: (ops.tenure[r] / ops.staff[r] if ops.staff[r] else 0.0) for r in ROLES},
+            "boost": {r: experience_boost(ops, oa, r) for r in ROLES}, "exp_gain": oa.exp_gain, "exp_tau": oa.exp_tau,
+            "quit_base": dict(oa.quit_base), "pay_sens": oa.pay_sensitivity, "pay": ops.pay, "study": ops.study, "events": ops.staff_events,
             "market_pay": {r: oa.salary(r) * idx for r in ROLES},
             "your_pay": {r: oa.salary(r, ops.pay[r]) * idx for r in ROLES},
             "team_capacity": {t: team_capacity(ops, oa, t) for t in TEAMS},
