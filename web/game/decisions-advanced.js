@@ -1,0 +1,117 @@
+// Claude-written (13 Dec 2026). The Advanced and Research panels of the Decisions page: each explains what the decision is,
+// why a player might take it, and what it costs, with hover tips on every option (Devon's design rule: the info to decide sits on the page).
+import { locked } from "./decisions-tabs.js";
+import { $, N, P, R, Rm } from "./ui.js";
+import { q, tip } from "./decisions-help.js";
+
+const tipped = (label, html) => `<span tabindex="0" data-tip="${tip(html)}">${label} ${q(html)}</span>`;
+const fieldLabel = (text, help, input) => `<label data-tip="${tip(help)}"><span>${text} ${q(help)}</span> ${input}</label>`;
+
+// ---------- reserving basis ----------
+export const reservingIntro = (v) => `<div class="info" style="margin-bottom:.8rem"><b>What this is.</b> Your <b>pricing basis</b> (Pricing tab) sets what you charge. Your <b>reserving basis</b> sets how much money you <i>hold back</i> against the policies you have already sold. They are separate on purpose.
+  <p><b>Why use different assumptions?</b> Prices can be hopeful, because you are trying to win business. Reserves should be honest or cautious, because they protect policyholders and the regulator checks them. A heavier table or a lower interest rate makes the reserve bigger.</p>
+  <p><b>How it changes the company:</b> bigger reserves mean lower reported profit and lower free assets now (so a lower solvency cover), but more cushion later if claims run high. Thinner reserves flatter profit and cover today but risk a nasty correction at the year-end valuation. A change is a <b>valuation-team project</b>: it takes an actuary's quarter, and it cannot be done in Q4 when the team does the year-end valuation.</p>
+  <p class="note">Currently reserving on <b>${v.reserving_basis.table}</b> at ${v.reserving_basis.multiplier}× with interest ${P(v.reserving_basis.interest, 2)}; pricing on ${v.pricing_basis.table} at ${v.pricing_basis.multiplier}× and ${P(v.pricing_basis.interest, 2)}.</p></div>`;
+export const RES_HELP = {
+  table: "Whose death rates the reserve assumes. A heavier table (more deaths) gives a bigger, safer reserve. Hover a table name in the list for the lives it was built from.",
+  m: "Scales the table's annual death probabilities, as in the pricing basis. Above 1 holds more back; below 1 holds less.",
+  i: "The rate used to discount future claims into today's money. A lower rate makes the reserve bigger, because money set aside earns less. Use a prudent rate under what your assets actually earn.",
+};
+
+// ---------- reinsurance ----------
+export const TREATY = {
+  quota_share: { name: "Quota share", what: "You hand a fixed share (say 30%) of every policy's premium and every claim to the reinsurer.", why: "Cuts the risk and the capital you need in proportion, and the reinsurer pays you a commission for the business. Good for a small insurer that wants to grow faster than its capital allows.", cost: "You give up the same share of the profit.", uses: ["share", "com"] },
+  surplus: { name: "Surplus", what: "You keep up to a fixed amount of cover on each policy (the retention) and cede the rest. Small policies stay yours; big ones are mostly ceded.", why: "Takes the sting out of a few large claims without giving away the profit on small policies.", cost: "Ceded premium on the large policies.", uses: ["ret", "com"] },
+  xol_per_risk: { name: "Excess of loss, per risk", what: "The reinsurer pays the part of any single claim above the retention, up to the limit. You pay a premium as a share of your premium.", why: "Protects you from one very large claim. Cheap relative to the cover when large sums insured are rare.", cost: "The premium is paid every year whether or not there is a claim.", uses: ["ret", "lim", "rate"] },
+  xol_per_event: { name: "Excess of loss, per event", what: "Cover for a single event that kills many insureds at once, such as a disaster or pandemic wave.", why: "Protects against an event hitting many policies together.", cost: "You pay a premium, but the game has no such events yet, so it pays nothing for now (planned with mortality shocks).", uses: ["ret", "lim", "rate"] },
+  aggregate_xol: { name: "Aggregate excess of loss", what: "The reinsurer pays the part of your year's total claims above the retention, up to the limit.", why: "A cap on a bad year: if deaths run far above expectation, the reinsurer pays the excess.", cost: "A yearly premium, paid in good years too.", uses: ["ret", "lim", "rate"] },
+  aggregate_quota_share: { name: "Aggregate quota share", what: "A quota share whose payments stop at a yearly limit.", why: "A cheaper way to share risk when you want the share but not an open-ended commitment.", cost: "You keep claims above the limit.", uses: ["share", "lim", "com"] },
+};
+const treatyHtml = (k) => { const t = TREATY[k]; return `<b>${t.name}</b><p>${t.what}</p><p><b>Why use it:</b> ${t.why}</p><p><b>Cost:</b> ${t.cost}</p>`; };
+export const reinsurancePanel = (v) => `<div class="info" style="margin-bottom:.8rem"><b>What reinsurance is.</b> You buy insurance for your insurance company. A <b>reinsurer</b> agrees to take on part of your risk, either a share of everything or the big or unusual claims, in return for part of the premium. It lowers the <b>capital</b> you must hold (your SCR), steadies your results and lets a small insurer take on a bigger book. It costs you some of the profit, and a ceded risk is no longer your upside.</div>
+  <p class="note">Hover each treaty type for how it works. Pick one, fill in only the boxes it uses, and the impact preview shows the effect on your cover.</p>
+  <div class="tr-cards">${Object.entries(TREATY).map(([k, t]) => `<div class="tr-card" tabindex="0" data-tip="${tip(treatyHtml(k))}"><b>${t.name}</b><span class="note">${t.what}</span></div>`).join("")}</div>
+  <div class="grid">
+    <label data-tip="${tip("Choose the kind of treaty to take out. Leave on none to change nothing. Hover the cards above to compare.")}">New treaty ${q("Choose the kind of treaty to take out. Leave on none to change nothing. Hover the cards above to compare.")}
+      <select id="t-kind"><option value="">none</option>${v.choices.treaty_kinds.map((k) => `<option value="${k}">${TREATY[k]?.name ?? k}</option>`).join("")}</select></label>
+    ${fieldLabel("Share ceded", "Quota shares: the fraction of premium and claims you hand over (0.3 is 30%).", `<span class="inp"><input id="t-share" type="number" step="0.05" value="0.3"><em>fraction</em></span>`)}
+    ${fieldLabel("Retention", "What you keep: surplus, the cover per policy you hold yourself; excess of loss, the size of claim (or yearly total) before the reinsurer pays.", `<span class="inp"><input id="t-ret" type="number" step="100000" value="0"><em>R</em></span>`)}
+    ${fieldLabel("Limit", "The most the reinsurer pays per claim (or per year for aggregate treaties).", `<span class="inp"><input id="t-lim" type="number" step="1000000" value="0"><em>R</em></span>`)}
+    ${fieldLabel("Rate (excess of loss)", "What an excess-of-loss treaty costs: a share of your premium, paid whether or not there is a claim.", `<span class="inp"><input id="t-rate" type="number" step="0.005" value="0"><em>of premium</em></span>`)}
+    ${fieldLabel("Commission", "Proportional treaties: the share of ceded premium the reinsurer pays back to you for the business you wrote. Higher is better for you.", `<span class="inp"><input id="t-com" type="number" step="0.01" value="0.2"><em>× premium</em></span>`)}</div>
+  <p class="note">In force: ${v.treaties.length ? v.treaties.map((t) => TREATY[t.kind]?.name ?? t.kind).join(", ") : "none"}. Your solvency cover is ${v.cover_ratio == null ? "not yet measured" : v.cover_ratio.toFixed(2)}.</p>`;
+
+// ---------- research and projects ----------
+export const RESEARCH = {
+  industry_stats: { name: "Industry statistics", what: "A snapshot of the whole market: who is insured, at what price, by age and income. Fills the Market page heatmap and key opportunity. It goes out of date as the market moves, so buy it again when you need a fresh one.", use: "Finding a niche to price for.", effort: "Money only; arrives next quarter.", status: "built" },
+  expense_survey: { name: "Industry expense survey", what: "What rivals really spend per policy, by size of book: initial, renewal and claim costs and commission. Shows up as a benchmark on the Pricing tab.", use: "Setting your expense and commission assumptions.", effort: "Money only; arrives next quarter.", status: "built" },
+  rate_outlook: { name: "Interest-rate outlook", what: "The rate model's forecast of where asset yields may go: the expected path and a range. The chart appears in the Pricing basis rates panel.", use: "Choosing the interest rate in your pricing basis, and how cautious to be.", effort: "Money only; arrives next quarter.", status: "built" },
+  lapse_survey: { name: "Lapse survey", what: "Why people leave: lapses by cause (price rise, a cheaper rival, hardship) and by how long the policy has run.", use: "Deciding whether to allow for lapses in pricing and how much.", effort: "Money only (a larger fee); arrives next quarter.", status: "built" },
+  lapse_study: { name: "Industry lapse study", what: "The same industry-wide lapse findings, bought at a lower price when you want only the numbers.", use: "As the lapse survey.", effort: "Money only; arrives next quarter.", status: "built" },
+  mortality_study: { name: "Industry mortality study", what: "How industry mortality compares with the standard tables, by underwriting level and by how long the policy has run.", use: "Choosing a table and multiplier you can trust.", effort: "Money only. The findings page is not built yet, so for now buying it only costs money.", status: "planned" },
+};
+const PROJECTS = [
+  ["Reprice a product", "Change prices or assumptions after the set-up quarter. Takes one pricing actuary-quarter and waits for a free actuary.", "Pricing team"],
+  ["Change the pricing basis", "Switch table, multiplier or interest for pricing. One pricing project.", "Pricing team"],
+  ["Model upgrade", "Level 0 to 1 gives the full profit test with NPV, IRR and margin (one pricing project). Level 1 to 2 adds stress tests and capital (two more).", "Pricing team"],
+  ["Change the reserving basis", "A valuation-team project, impossible in Q4 when the team does the year-end valuation.", "Valuation team"],
+  ["Launch a product", "Two product projects, a launch cost and a countdown, and your cover must be at least " + "1.5.", "Product team (a valuation actuary can help)"],
+];
+export function projectsPanel(v) {
+  const a = v.adv_info, sf = v.staffing, bought = v.research_bought ?? {}, queue = v.project_queue ?? [];
+  const cap = (t) => sf.team_capacity[t];
+  const rows = v.choices.research.map((r) => {
+    const x = RESEARCH[r] ?? { name: r.replaceAll("_", " "), what: "", use: "", effort: "", status: "built" };
+    const own = bought[r] != null;
+    const html = `<b>${x.name}</b><p>${x.what}</p><p><b>Useful for:</b> ${x.use}</p><p><b>Effort:</b> ${x.effort} Costs <b>${R(a.fees[r])}</b>.</p>`;
+    return `<label class="res-card${own ? " owned" : ""}" tabindex="0" data-tip="${tip(html)}"><input class="research" value="${r}" type="checkbox">
+      <span><b>${x.name}</b> ${x.status === "planned" ? `<span class="note">(findings coming later)</span>` : ""}<span class="note">${x.what}</span>
+      <span class="res-meta"><b>${R(a.fees[r])}</b> · ${x.effort.split(";")[0]}${own ? " · <b class=\"up\">bought before</b>" : ""}</span></span></label>`;
+  }).join("");
+  return `<div class="info" style="margin-bottom:.8rem"><b>This is how your company makes progress.</b> <b>Research</b> buys knowledge with money: findings that help you set prices, costs and interest. <b>Projects</b> change things with your actuaries' time: reprice, upgrade your models, change reserving, launch products. More and better actuaries (Staffing) mean more projects each quarter, so hiring and research feed each other.</div>
+    <h4>Research reports <span class="note">tick to buy this quarter; hover for what each does and what it costs</span></h4>
+    <div class="res-grid">${rows}</div>
+    <h4 style="margin-top:1rem">Projects <span class="note">use actuary time, not money</span></h4>
+    <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Model upgrade</b><p>Level 0 to 1 gives the full profit test grid with NPV, IRR and margin, one pricing project. Level 1 to 2 adds stress tests and capital, two more. Needs a pricing actuary.</p>")}"><input id="pr-model" type="checkbox"><span><b>Queue a model upgrade project</b><span class="note">Lifts your profit-test model one level. Needs a pricing actuary; waits in the queue until one is free.</span></span></label>
+    <table class="cmp proj"><thead><tr><th>Project</th><th>What it does</th><th>Whose time</th></tr></thead><tbody>${PROJECTS.map(([n, w, t]) => `<tr><td><b>${n}</b></td><td>${w}</td><td>${t}</td></tr>`).join("")}</tbody></table>
+    <div class="mkt-grid"><div class="card inner"><div class="note">Capacity this quarter (projects)</div><div class="mini"><span>Valuation team</span><b>${cap("valuation").toFixed(1)}</b></div><div class="mini"><span>Pricing team</span><b>${cap("pricing").toFixed(1)}</b></div><div class="mini"><span>Product team</span><b>${cap("product").toFixed(1)}</b></div><div class="note">Hire actuaries and graduates in Staffing to raise it.</div></div>
+      <div class="card inner"><div class="note">Waiting in the queue</div><div class="big">${queue.length}</div><div class="note">${queue.length ? queue.map((x) => x.replaceAll("_", " ")).join(", ") : "Nothing is waiting."}</div></div></div>
+    ${locked([{ name: "In-house research analyst", what: "A hired analyst who produces reports instead of buying them.", how: "planned as a hire on Staffing" }])}`;
+}
+
+// ---------- loans and financing ----------
+export const financingPanel = (v) => {
+  const a = v.adv_info, sh = v.shares, L = v.loans;
+  const fieldDivs = [
+    ["Mortgage", `Borrow against an office you own. Up to ${P(a.mortgage_ltv, 0)} of its value, over ${a.mortgage_years} years, at prime plus ${P(a.mortgage_margin, 1)}. Cheap, but you need to have bought an office first.`, `Owed ${R(L.mortgage)}.`, `<span class="inp"><input id="l-mort" type="number" step="100000" value="0"><em>R</em></span>`],
+    ["Subordinated loan", `Long-term money that counts towards your capital, so it raises your solvency cover. Up to ${P(a.sub_cap, 0)} of your SCR, repaid in one go after ${a.sub_years} years, at prime plus ${P(a.sub_spreads[0], 0)} to ${P(a.sub_spreads[2], 0)} (dearer when your cover is low).`, `Owed ${R(L.sub_loan)}.`, `<span class="inp"><input id="l-sub" type="number" step="100000" value="0"><em>R</em></span>`],
+    ["Standby facility limit", `A credit line you draw on automatically if you run short of cash. You pay ${P(a.standby_fee, 1)} a year on the limit, drawn or not. Needs solvency cover of at least ${a.standby_min_cover}.`, `Limit now ${R(L.standby_limit)}.`, `<span class="inp"><input id="l-standby" type="number" step="100000" value="${L.standby_limit}"><em>R</em></span>`],
+    ["Dividend", sh.dividend_allowed_now ? `Pay profits out to shareholders, up to ${R(sh.max_dividend)}. It lowers your assets and cover; paid only in the first quarter of a year.` : "Pay profits out to shareholders. Only in the first quarter of a year, after the results.", sh.dividend_allowed_now ? "Allowed now." : "Not this quarter.", `<span class="inp"><input id="s-div" type="number" step="100000" value="0" ${sh.dividend_allowed_now ? "" : "disabled"}><em>R</em></span>`],
+    ["Issue shares", `Raise new capital from shareholders at about ${sh.issue_price.toFixed(2)} a share, less an issue discount. No repayment and no interest, but existing owners are diluted.`, "", `<span class="inp"><input id="s-issue" type="number" step="1000000" value="0"><em>R</em></span>`]];
+  return `<div class="info" style="margin-bottom:.8rem"><b>Why take a loan?</b> To get capital when you need it and cannot earn it fast enough: to <b>grow</b> (more policies need more capital), to <b>lift a low solvency cover</b> back above the target (the subordinated loan counts as capital), to <b>buy an office</b> instead of renting, or to ride out a <b>cash squeeze</b> (the standby facility). Debt costs interest every quarter whether times are good or bad, and repayment dates can arrive at a bad moment, so borrow for a reason you can name. Raising shares avoids repayment but costs ownership.</div>
+    <div class="mkt-grid"><div class="card inner"><div class="note">Prime rate now</div><div class="big">${P(a.prime, 2)}</div><div class="note">Moves with the interest-rate model. Loan rates are prime plus a spread.</div></div>
+      <div class="card inner"><div class="note">Your solvency cover</div><div class="big">${v.cover_ratio == null ? "not yet measured" : v.cover_ratio.toFixed(2)}</div><div class="note">Target 1.5 or more. Loans and shares are the ways to raise it; dividends lower it.</div></div></div>
+    <div class="fin-grid">${fieldDivs.map(([n, h, s, inp]) => `<div class="card inner" data-tip="${tip(`<b>${n}</b><p>${h}</p>`)}"><b>${n}</b> ${q(h)}<div class="note">${h}</div>${inp}<div class="note">${s}</div></div>`).join("")}</div>`;
+};
+
+// ---------- office ----------
+export function officePanel(v) {
+  const a = v.adv_info, o = v.office, cur = o.size, used = a.desks_used;
+  const label = { small: "Small", medium: "Medium", large: "Large", head_office: "Head office" };
+  const cards = a.offices.map((x) => {
+    const isCur = x.size === cur, fits = used <= x.desks, rent = x.desks * x.rent_desk_month * 12;
+    const rentTxt = isCur && o.owned ? `owned (upkeep ${P(a.maintenance, 1)} of value a year)` : `${Rm(rent)} a year rent (${R(x.rent_desk_month)} a desk a month)`;
+    const html = `<b>${label[x.size]} office</b><p>${x.desks} desks. ${x.move ? `Moving in costs ${R(x.move)} once.` : "No moving cost."} ${x.price ? `Can be bought for ${R(x.price)}.` : "Cannot be bought."}</p>`;
+    return `<div class="off-card${isCur ? " cur" : ""}${fits ? "" : " nofit"}" data-tip="${tip(html)}" tabindex="0"><div class="off-hd"><b>${label[x.size]}</b>${isCur ? `<span class="pill">you are here</span>` : ""}${o.moving_to === x.size ? `<span class="pill">arriving next quarter</span>` : ""}</div>
+      <div class="big">${x.desks} <span class="note">desks</span></div><div class="note">${rentTxt}</div>
+      <div class="note">${x.move ? `Move cost ${R(x.move)}` : "No move cost"} · ${x.price ? `buy for ${R(x.price)}` : "cannot buy"}</div>
+      ${isCur ? "" : `<button type="button" class="ghost" data-move="${x.size}" ${fits ? "" : "disabled"}>${fits ? "Move here" : `Too small for ${used} people`}</button>`}</div>`;
+  }).join("");
+  return `<div class="info" style="margin-bottom:.8rem"><b>Your office</b> holds your people: each person, and head office (${a.head_office_desks} desks), needs a desk. You use <b>${used}</b> of <b>${a.offices.find((x) => x.size === cur).desks}</b> desks now. Hiring is refused when you run out, so move up a size before you grow your team. Renting is flexible; buying ties up capital in a building (which counts partly towards your assets, and can carry a mortgage) but stops the rent.</div>
+    <div class="off-grid">${cards}</div>
+    <div class="grid" style="margin-top:.8rem">
+      <label data-tip="${tip("The size to move to. Clicking Move here on a card sets this. A move takes effect next quarter and costs the moving fee once.")}">Move to <select id="o-move"><option value="">stay in the ${label[cur].toLowerCase()} office</option>${v.choices.office_sizes.filter((s) => s !== cur).map((s) => `<option value="${s}">${label[s]}</option>`).join("")}</select></label>
+      <label class="inline" data-tip="${tip("Buy the office you are moving to (or the one you are in) instead of renting. Needs the capital; you can take a mortgage under Loans and financing.")}"><input id="o-buy" type="checkbox"> Buy the office</label>
+      <label class="inline" data-tip="${tip(`Sell the building you own and rent instead. Selling costs ${P(a.sell_cost, 0)} of the value.`)}"><input id="o-sell" type="checkbox" ${o.owned ? "" : "disabled"}> Sell the office</label></div>
+    <p class="note">${o.owned ? `You own this building (value ${R(o.building_value)}, which grows ${P(a.property_growth, 0)} a year).` : "You rent."}</p>`;
+}

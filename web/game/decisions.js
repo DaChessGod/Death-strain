@@ -1,6 +1,7 @@
 // Claude-written. Decisions screen (docs/ui-plan.md, stage 4): Core/Advanced sections, change summary, a live impact preview
 // from engine calculations (game_api.impact_preview), key considerations, one "Run quarter" button. The draft is kept.
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
+import { RES_HELP, financingPanel, officePanel, projectsPanel, reinsurancePanel, reservingIntro } from "./decisions-advanced.js";
 import { aidButton, fillAids, livePricePanel, rescaleLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
 import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
 import { INTEREST_HELP, LAPSE_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
@@ -11,8 +12,8 @@ const opt = (list, sel) => list.map((v) => `<option ${v === sel ? "selected" : "
 const U = (input, unit) => `<span class="inp">${input}<em>${unit}</em></span>`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-const CORE = [["pricing", "Pricing"], ["marketing", "Marketing"], ["distribution", "Distribution"], ["underwriting", "Underwriting"], ["staffing", "Staffing"]];
-const ADV = [["reserving", "Reserving basis"], ["reinsurance", "Reinsurance"], ["projects", "Research and projects"], ["financing", "Loans and financing"], ["office", "Office"]];
+const CORE = [["pricing", "Pricing"], ["marketing", "Marketing"], ["distribution", "Distribution"], ["underwriting", "Underwriting"], ["staffing", "Staffing"], ["projects", "Research and projects"]];
+const ADV = [["reserving", "Reserving basis"], ["reinsurance", "Reinsurance"], ["financing", "Loans and financing"], ["office", "Office"]];
 const HINTS = {
   pricing: ["A higher price or margin raises profit on each policy but sells less: the share preview shows the market's reaction if rivals keep their rates.",
     "Policies keep the premium they were sold at. After set-up a price change is a project that waits for a free actuary.", "Cheaper than rivals fills the book fast, and thin margins can lose money on every policy. Check the NPV."],
@@ -95,32 +96,14 @@ export async function loadDecisions(pyWorker, force = false) {
       ${panel("distribution", distributionPanel(v))}
       ${panel("underwriting", underwritingPanel(v, rep))}
       ${panel("staffing", staffingPanel(v))}
-      ${panel("reserving", `<div class="grid">
-        <label><span>Table ${q(tableHelp(rb.table))}</span> <select id="r-table">${opt(v.bases, rb.table)}</select></label>
-        <label>Multiplier m ${U(`<input id="r-m" type="number" step="0.01" value="${rb.multiplier}">`, "× table")}</label>
-        <label>Interest i ${U(`<input id="r-i" type="number" step="0.005" value="${rb.interest}">`, "a year")}</label></div><div class="note tbl-info" id="r-table-info"></div>`)}
-      ${panel("reinsurance", `<div class="grid">
-        <label>New treaty <select id="t-kind"><option value="">none</option>${opt(ch.treaty_kinds)}</select></label>
-        <label>Share ceded ${U(`<input id="t-share" type="number" step="0.05" value="0.3">`, "fraction")}</label>
-        <label>Retention ${U(`<input id="t-ret" type="number" step="100000" value="0">`, "R")}</label>
-        <label>Limit ${U(`<input id="t-lim" type="number" step="1000000" value="0">`, "R")}</label>
-        <label>Rate (XOL) ${U(`<input id="t-rate" type="number" step="0.005" value="0">`, "of limit")}</label>
-        <label>Commission ${U(`<input id="t-com" type="number" step="0.01" value="0.2">`, "× premium")}</label></div>
-        <p class="note">In force: ${v.treaties.map((t) => t.kind).join(", ") || "none"}</p>`)}
-      ${panel("projects", `<div class="grid">
-        <label class="inline"><input id="pr-model" type="checkbox"> Model upgrade project</label>
-        ${ch.research.map((r) => `<label class="inline"><input class="research" value="${r}" type="checkbox"> Buy ${r.replaceAll("_", " ")}</label>`).join("")}</div>
-        <p class="note">Queue now: ${v.project_queue.join(", ") || "empty"}</p>`)}
-      ${panel("financing", `<div class="grid">
-        <label>Mortgage (needs a bought office; owed ${R(v.loans.mortgage)}) ${U(`<input id="l-mort" type="number" step="100000" value="0">`, "R")}</label>
-        <label>Subordinated loan (owed ${R(v.loans.sub_loan)}) ${U(`<input id="l-sub" type="number" step="100000" value="0">`, "R")}</label>
-        <label>Standby facility limit ${U(`<input id="l-standby" type="number" step="100000" value="${v.loans.standby_limit}">`, "R")}</label>
-        <label>Dividend (R${sh.dividend_allowed_now ? `, up to ${N(sh.max_dividend)}` : ", only in the first quarter of a year"}) ${U(`<input id="s-div" type="number" step="100000" value="0" ${sh.dividend_allowed_now ? "" : "disabled"}>`, "R")}</label>
-        <label>Raise capital by issuing shares (R; price ${F2(sh.issue_price)} a share) ${U(`<input id="s-issue" type="number" step="1000000" value="0">`, "R")}</label></div>`)}
-      ${panel("office", `<div class="grid">
-        <label>Office now: ${v.office.size}${v.office.owned ? " (owned)" : " (rented)"}. Move to <select id="o-move"><option value="">stay</option>${opt(ch.office_sizes)}</select></label>
-        <label class="inline"><input id="o-buy" type="checkbox"> Buy the office</label>
-        <label class="inline"><input id="o-sell" type="checkbox" ${v.office.owned ? "" : "disabled"}> Sell the office</label></div>`)}
+      ${panel("reserving", `${reservingIntro(v)}<div class="grid">
+        <label data-tip="${tip(RES_HELP.table)}"><span>Table ${q(RES_HELP.table)}</span> <select id="r-table">${opt(v.bases, rb.table)}</select></label>
+        <label data-tip="${tip(RES_HELP.m)}"><span>Multiplier m (scales mortality rates) ${q(RES_HELP.m)}</span> ${U(`<input id="r-m" type="number" step="0.01" value="${rb.multiplier}">`, "× table")}</label>
+        <label data-tip="${tip(RES_HELP.i)}"><span>Interest i ${q(RES_HELP.i)}</span> ${U(`<input id="r-i" type="number" step="0.005" value="${rb.interest}">`, "a year")}</label></div><div class="note tbl-info" id="r-table-info"></div>`)}
+      ${panel("reinsurance", reinsurancePanel(v))}
+      ${panel("projects", projectsPanel(v))}
+      ${panel("financing", financingPanel(v))}
+      ${panel("office", officePanel(v))}
       <label class="note" id="note-field" data-tip="${tip(NOTE_HELP)}" style="display:block;margin-top:1rem">Your note (kept in the history) ${q(NOTE_HELP)}<input id="d-note" type="text" maxlength="2000" style="width:100%"></label>
     </div>
     <aside class="dec-side">
@@ -138,6 +121,7 @@ export async function loadDecisions(pyWorker, force = false) {
     if (e.target.closest("[data-act=reset]")) { loadDecisions(py, true); return; }
     if (e.target.closest("[data-act=tour]")) { replayDecisionsTour(); return; }
     const aid = e.target.closest("[data-aid]"); if (aid) { toggleAid(aid.dataset.aid, ctx); return; }
+    const mv = e.target.closest("[data-move]"); if (mv) { $("o-move").value = mv.dataset.move; syncHelp(); touched(); return; }
     const sm = e.target.closest("[data-setm]"); if (sm) { $("b-m").value = sm.dataset.setm; syncHelp(); touched(); fillAids(ctx); return; }
     const gp = e.target.closest("[data-goto-page]"); if (gp) { document.dispatchEvent(new CustomEvent("goto", { detail: { screen: gp.dataset.gotoPage } })); return; }
     const sub = e.target.closest(".subnav"); if (sub) openSection(sub.dataset.sec);

@@ -237,6 +237,15 @@ def setup_view() -> str:
                   "offices": oa.offices, "broker_fee": oa.broker_fee, "launch_cover": oa.launch_cover,
                   "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years},
         # facts the Decisions tabs explain (marketing reach, channels, underwriting, staff capacity), straight from the assumptions
+        "adv_info": {
+            "fees": {"industry_stats": oa.fee_industry_stats, "mortality_study": oa.fee_mortality_study, "lapse_study": oa.fee_lapse_study,
+                     "expense_survey": oa.fee_expense_survey, "rate_outlook": oa.fee_rate_outlook, "lapse_survey": w.lapse.survey_fee},
+            "offices": [{"size": n, "desks": d, "move": m, "rent_desk_month": r, "price": dict(oa.purchase_prices).get(n)} for n, d, m, r in oa.offices],
+            "desks_used": oa.head_office_desks + sum(ops.staff.values()) + sum(ops.hires_arriving.values()), "head_office_desks": oa.head_office_desks,
+            "prime": _rates.prime(st), "mortgage_margin": oa.mortgage_margin, "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years,
+            "sub_spreads": list(oa.sub_spreads), "sub_cap": oa.sub_cap, "sub_years": oa.sub_years, "standby_fee": oa.standby_fee, "standby_min_cover": oa.standby_min_cover,
+            "maintenance": oa.maintenance, "property_growth": oa.property_growth, "sell_cost": oa.sell_cost, "launch_cover": oa.launch_cover,
+            "scr": ins.scr, "year_start": st.step % st.config.steps_per_year == 0},
         "ops_info": {"pool": pool, "marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
                      "direct_old_age": w.market.direct_old_age, "direct_old_factor": w.market.direct_old_factor, "broker_pref": w.market.broker_pref,
                      "grad_output": oa.grad_output, "inflation": oa.inflation, "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
