@@ -45,7 +45,7 @@ ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "a
 TEAMS = ("valuation", "pricing", "product")
 STUDY_TEAMS = TEAMS + ("underwriter", "operations")  # whose graduates or trainees can be supported through study or training
 STUDY_LEVELS = ("off", "standard", "full")
-PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study", "own_lapse_study", "report")
+PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study", "own_lapse_study", "cox_model", "factor_pricing", "report")
 RESEARCH_REPORTS = (
     "industry_stats", "mortality_study", "mortality_data_reinsurer", "mortality_data_rival", "lapse_study", "expense_survey", "rate_outlook",
     "lapse_survey",  # why people lapse (price rise, competitor, hardship); feeds lapse-supported pricing
@@ -383,6 +383,7 @@ class Insurer:
     operations: Operations = field(default_factory=Operations)
     treaties: list[Treaty] = field(default_factory=list)
     treaty_ytd: dict[int, float] = field(default_factory=dict)  # year-to-date totals per treaty index
+    factor_pricing: dict | None = None  # {"loadings": {factor: {level: x}}, "norm": mean loading when adopted, "step": k}: premium loadings by declared trait
     treaty_acct: dict[int, float] = field(default_factory=dict)  # financing treaties: unrecouped allowance per treaty index
     scr_cache: dict = field(default_factory=dict)  # the player's book at the last SCR (arrays), for what-if reinsurance quotes
     # results of bought research, filled in by sim.py (e.g. {"lapse_survey": {...}})
@@ -423,7 +424,7 @@ class Insurer:
         self.exp_last.check()
         self.exp_cum.check()
         self.operations.check()
-        _need(set(self.research_findings) <= set(RESEARCH_REPORTS) | {"own_mortality_study", "own_lapse_study"}, "unknown research finding")
+        _need(set(self.research_findings) <= set(RESEARCH_REPORTS) | {"own_mortality_study", "own_lapse_study", "cox_model"}, "unknown research finding")
         self.shareholding.check()
 
 
@@ -483,6 +484,8 @@ class Decisions:
     retention_programme: bool | None = None  # start or stop the retention programme
     buy_research: tuple[str, ...] = ()
     projects: tuple[str, ...] = ()  # project kinds to queue
+    cox_factors: tuple[str, ...] = ()  # factors to fit in a Cox model (queues a cox_model project)
+    factor_loadings: dict | None = None  # {factor: {level: premium loading}} to price by (queues a factor_pricing project); {} removes them
     reinsure: tuple[Treaty, ...] = ()  # new treaties to take out
     cancel_treaties: tuple[int, ...] = ()  # indexes into Insurer.treaties to end now
     dividend: float = 0.0  # rand, paid now; only in the first step of a year (after the year-end results)
@@ -507,6 +510,10 @@ class Decisions:
         _need(np.isfinite(self.issue_shares) and self.issue_shares >= 0, "share issue must be >= 0")
         _need(set(self.buy_research) <= set(RESEARCH_REPORTS), "unknown research report")
         _need(set(self.projects) <= set(PROJECT_KINDS), "unknown project kind")
+        _need(set(self.cox_factors) <= {"smoker", "bmi", "income", "occupation", "conditions"}, "unknown Cox factor")
+        if self.factor_loadings:
+            _need(all(isinstance(t, dict) and all(np.isfinite(v) and 0.5 <= v <= 3.0 for v in t.values()) for t in self.factor_loadings.values()),
+                  "a loading is between 0.5 and 3.0 times the standard premium")
         if self.marketing_budget is not None:
             _need(self.marketing_budget >= 0, "marketing budget must be >= 0")
         if self.brand_budget is not None:

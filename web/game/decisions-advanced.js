@@ -50,7 +50,7 @@ export function syncTreaty() {
   box.hidden = !t;
   box.querySelectorAll(".tr-use").forEach((el) => { el.style.display = t && t.uses.includes(el.dataset.use) ? "" : "none"; });
   $("tr-what").innerHTML = t ? `<b>${t.name}.</b> ${t.what} Fill in the boxes below.` : "Choose a treaty type to see the boxes it needs.";
-  for (const [name, id] of [["reinsurance", "tr-pins"], ["pricing", "tr-pins-pricing"], ["lapses", "tr-pins-lapses"]]) {
+  for (const [name, id] of [["reinsurance", "tr-pins"], ["pricing", "tr-pins-pricing"], ["lapses", "tr-pins-lapses"], ["factors", "tr-pins-factors"]]) {
     const pin = pinnedFinding(name), slot = $(id);
     if (slot) slot.innerHTML = pin ? findingCard(pin, { now: treatyNow, pinned: true }) : "";
   }
@@ -72,9 +72,11 @@ export function syncTreaty() {
 export function wireTreatyFindings(form, onChange) {
   if (form.dataset.fw) return;
   form.dataset.fw = "1";
+  form.addEventListener("change", (e) => { if (e.target.classList?.contains("cx-f")) syncCox(); });
   form.addEventListener("click", (e) => { const b = e.target.closest("[data-pick-re]"); if (b) { $("t-reinsurer").value = b.dataset.pickRe; onChange(); } });
   wireFindings(form, (key) => (lastFinding?.key === key ? lastFinding : allFindings.find((f) => f.key === key)), (pre, slot) => {
     if (slot === "lapses") { if (pre?.lapse_w) { pre.lapse_w.forEach((x, i) => { $(`p-lw${i}`).value = x; }); $("p-lapses").checked = true; } onChange(); return; }
+    if (slot === "factors") { if (pre?.loadings) { for (const [f, t] of Object.entries(pre.loadings)) for (const [lv, x] of Object.entries(t)) { const el = document.querySelector(`.fl-in[data-f="${f}"][data-v="${lv}"]`); if (el) el.value = x; } if ($("pr-factor")) $("pr-factor").checked = true; } onChange(); return; }
     if (slot === "pricing") { if (pre) { $("b-m").value = pre.multiplier; openPricingBasis(); } onChange(); return; }
     if (slot !== "reinsurance") return;
     if (pre) {
@@ -147,6 +149,40 @@ const PROJECTS = [
   ["Change the reserving basis", "A valuation-team project, impossible in Q4 when the team does the year-end valuation.", "Valuation team"],
   ["Launch a product", "Two product projects, a launch cost and a countdown, and your cover must be at least " + "1.5.", "Product team (a valuation actuary can help)"],
 ];
+let coxView = null;
+/** Gate text for the factors ticked now: deaths needed for the number of terms, and growth for a refit. */
+export function syncCox() {
+  const c = coxView, btn = $("pr-cox"), note = $("cx-gate");
+  if (!c || !btn) return;
+  const ticked = [...document.querySelectorAll(".cx-f:checked")].map((x) => x.value);
+  const terms = ticked.reduce((a, f) => a + c.factors[f].terms, 0);
+  let need = Math.max(c.min_deaths, c.per_term * terms);
+  if (c.last_deaths != null) need = Math.max(need, c.last_deaths * (1 + c.refit_growth));
+  const why = !c.mortality_done ? "run your own mortality investigation first" : !ticked.length ? "tick at least one factor" : c.queued ? "already waiting for an analyst"
+    : c.have_deaths < need ? `needs ${Math.ceil(need)} deaths for ${terms} terms${c.last_deaths != null ? " (a refit needs " + Math.round(c.refit_growth * 100) + "% more than the last model)" : ""}, you have ${Math.round(c.have_deaths)}` : "";
+  btn.disabled = !!why;
+  if (why) btn.checked = false;
+  note.innerHTML = why ? `<b>Not yet: ${why}.</b>` : `<b>Data gate met</b> (${Math.round(c.have_deaths)} deaths for ${terms} terms).`;
+}
+const loadingRows = (v) => {
+  const c = v.cox, card = v.findings.find((f) => f.key === "cox_model"), sug = card?.use?.prefill?.loadings ?? {}, act = c.active?.loadings ?? {};
+  const names = (f, lv) => Object.fromEntries(c.factors[f].levels.map(([val, lab]) => [String(val), lab]))[lv] ?? lv;
+  const keys = Object.entries({ ...sug, ...Object.fromEntries(Object.entries(act).filter(([f]) => !(f in sug))) });
+  return keys.flatMap(([f, t]) => Object.entries(t).map(([lv, x]) => `<label><span>${c.factors[f].name}: ${names(f, lv)}</span> <input class="fl-in" data-f="${f}" data-v="${lv}" type="number" step="0.01" min="0.5" max="3" value="${act[f]?.[lv] ?? x}"></label>`)).join("");
+};
+export const coxPanel = (v) => {
+  const c = v.cox; coxView = c;
+  const boxes = Object.entries(c.factors).map(([f, sp]) => `<label class="inline" data-tip="${tip("<b>" + sp.name + "</b><p>" + sp.how + "</p><p>Levels: " + sp.levels.map((l) => l[1]).join(", ") + ".</p>")}"><input class="cx-f" type="checkbox" value="${f}"> ${sp.name}</label>`).join("");
+  const rows = c.have_model ? loadingRows(v) : "";
+  return `<div class="card inner" id="cox-box" style="display:flex;flex-direction:column;gap:.6rem"><b>Cox model and pricing by factor</b>
+    <p class="note">A Cox model measures how much each trait changes death rates on your own book, allowing for the other traits. Pricing by factor then charges for it: smokers pay more, non-smokers less. Rivals that do not load smokers will win them, so your smokers leave and your A/E improves. Fewer traits collected means a cheaper medical but less to price on.</p>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(11rem,1fr))">${boxes}</div>
+    <label class="inline res-card" data-tip="${tip("<b>Cox model</b><p>Fits your own policies with age as the time scale (each policy is watched from the age it was bought at) and gives a hazard ratio, range and p-value for each factor level. Two actuary-quarters. Needs your own mortality investigation first and about ten deaths per fitted term.</p>")}"><input id="pr-cox" type="checkbox" disabled><span><b>Build a Cox model</b> <span class="note" id="cx-gate"></span></span></label>
+    <div id="tr-pins-factors"></div>
+    ${c.have_model ? `<div class="note">Loadings are a multiple of the standard premium for that group (1.00 = no change). They are made neutral on your current book, so the average price does not rise.</div><div class="grid">${rows}</div>
+    <label class="inline res-card" data-tip="${tip("<b>Price by factor</b><p>A pricing actuary-quarter for each live product. When it lands, the premium for each applicant is the standard rate times the loadings for their declared traits. Conditions found by a medical rate the premium at issue.</p>")}"><input id="pr-factor" type="checkbox" ${c.pricing_queued ? "disabled" : ""}><span><b>Price by these loadings</b><span class="note">${c.active ? "Currently on. Change the numbers above and tick to update." : "Not on yet."}${c.pricing_queued ? " Waiting for an analyst." : ""}</span></span></label>
+    ${c.active ? `<label class="inline"><input id="pr-factor-off" type="checkbox"> Stop pricing by factor</label>` : ""}` : `<div class="note">Build a Cox model to get loadings to price by.</div>`}</div>`;
+}
 export function projectsPanel(v) {
   const a = v.adv_info, sf = v.staffing, bought = v.research_bought ?? {}, queue = v.project_queue ?? [];
   const cap = (t) => sf.team_capacity[t];
@@ -167,6 +203,7 @@ export function projectsPanel(v) {
     <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Own mortality investigation</b><p>Compares your actual deaths with what your pricing table expects, cut by age, sex, channel, underwriting level and policy year, with a range for each. Your data's weight (credibility) grows with expected deaths, so early on the answer leans on pooled external data.</p><p>A valuation actuary-quarter. Buy external data first for a better answer.</p>")}"><input id="pr-mort" type="checkbox" ${v.gates?.own_mortality_study?.ok ? "" : "disabled"}><span><b>Queue an own mortality investigation</b><span class="note">${(v.finding_steps ?? {}).own_mortality_study != null ? "Run before; run it again to update." : "Shows if your prices are right for the deaths you are seeing."} Needs a valuation actuary (not in Q4). <b>${v.gates?.own_mortality_study?.ok ? "Data gate met." : "Not yet: " + (v.gates?.own_mortality_study?.why ?? "")}</b></span></span></label>
     <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Own lapse investigation</b><p>Counts the lapses on your own book in the last year, tests whether you lose more policies where your price is above the cheapest on the market, and blends the answer with the industry lapse rates.</p><p>A pricing actuary-quarter. Needs enough lapses to say anything.</p>")}"><input id="pr-lapse" type="checkbox" ${v.gates?.own_lapse_study?.ok ? "" : "disabled"}><span><b>Queue an own lapse investigation</b><span class="note">${(v.finding_steps ?? {}).own_lapse_study != null ? "Run before; run it again to update." : "Shows how price-sensitive your policyholders are."} <b>${v.gates?.own_lapse_study?.ok ? "Data gate met." : "Not yet: " + (v.gates?.own_lapse_study?.why ?? "")}</b></span></span></label>
     <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Retention programme</b><p>Service calls and win-back offers to policyholders who are about to leave. It cuts lapse chances by " + Math.round(v.retention_programme.cut * 100) + "%, mostly the price-driven ones.</p><p>Costs " + money(v.retention_programme.cost) + " a year while it runs; untick to stop.</p>")}"><input id="pr-ret" type="checkbox" ${v.retention_programme.on ? "checked" : ""}><span><b>Run a retention programme</b><span class="note">Costs ${money(v.retention_programme.cost)} a year. Cuts lapses by about ${Math.round(v.retention_programme.cut * 100)}%.</span></span></label>
+    ${coxPanel(v)}
     <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Model upgrade</b><p>Level 0 to 1 gives the full profit test grid with NPV, IRR and margin, one pricing project. Level 1 to 2 adds stress tests and capital, two more. Needs a pricing actuary.</p>")}"><input id="pr-model" type="checkbox"><span><b>Queue a model upgrade project</b><span class="note">Lifts your profit-test model one level. Needs a pricing actuary; waits in the queue until one is free.</span></span></label>
     <table class="cmp proj"><thead><tr><th>Project</th><th>What it does</th><th>Whose time</th></tr></thead><tbody>${PROJECTS.map(([n, w, t]) => `<tr><td><b>${n}</b></td><td>${w}</td><td>${t}</td></tr>`).join("")}</tbody></table>
     <div class="mkt-grid"><div class="card inner"><div class="note">Capacity this quarter (projects)</div><div class="mini"><span>Valuation team</span><b>${cap("valuation").toFixed(1)}</b></div><div class="mini"><span>Pricing team</span><b>${cap("pricing").toFixed(1)}</b></div><div class="mini"><span>Product team</span><b>${cap("product").toFixed(1)}</b></div><div class="note">Hire actuaries and graduates in Staffing to raise it.</div></div>

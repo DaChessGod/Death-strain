@@ -58,6 +58,7 @@ from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
 from deathstrain.reinsurers import Book, net_scr, settle
+from deathstrain.factors import cox_gate, cox_study, neutral_norm
 from deathstrain.lapse_studies import industry_card, lapse_gate, own_lapse_study
 from deathstrain.studies import SOURCES, mortality_gate, exposure, external_card, external_pool, own_study
 from deathstrain.shareholders import (
@@ -207,6 +208,12 @@ def _finish_project(state: State, ins: Insurer, payload: dict) -> None:
         q, _ = _own_exposure(state, ins)
         res = own_study(state, ins, q, ins.pricing_basis.multiplier, float(ins.exp_last.expected_n.sum()))
         ins.research_findings["own_mortality_study"] = {"card": res["finding"], "summary": {k_: v for k_, v in res.items() if k_ != "finding"}}
+    elif what == "cox_model":
+        res = cox_study(state, ins, list(payload["factors"]))
+        ins.research_findings["cox_model"] = {"card": res["finding"], "summary": {k_: v for k_, v in res.items() if k_ != "finding"}}
+    elif what == "factor_pricing":
+        loads = {f: {str(v): float(x) for v, x in t.items()} for f, t in payload["loadings"].items() if t}
+        ins.factor_pricing = {"loadings": loads, "norm": neutral_norm(state, ins, loads), "step": state.step} if loads else None
     elif what == "own_lapse_study":
         industry = next((ins.research_findings[x] for x in ("lapse_study", "lapse_survey") if x in ins.research_findings), None)
         res = own_lapse_study(state, ins, best_market_rates([i for i in state.insurers.values() if i.status == "active"] or list(state.insurers.values())), industry)
@@ -242,6 +249,17 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
     for r in d.buy_research:
         if any(p_.get("report") == r for p_ in ins.operations.queue_payloads):
             raise ValueError(f"{r.replace('_', ' ')} is already waiting for an analyst")
+    if d.cox_factors:
+        g = cox_gate(state, ins, list(d.cox_factors))
+        if not g["ok"]:
+            raise ValueError("Cox model: " + g["why"])
+        if "cox_model" in ins.operations.project_queue:
+            raise ValueError("a Cox model is already waiting for an analyst")
+    if d.factor_loadings is not None and d.factor_loadings:
+        if "cox_model" not in ins.research_findings:
+            raise ValueError("pricing by factor needs a Cox model first")
+        if "factor_pricing" in ins.operations.project_queue:
+            raise ValueError("pricing by factor is already waiting for an analyst")
     if "own_lapse_study" in d.projects and not lapse_gate(state, ins)["ok"]:
         raise ValueError("own lapse investigation: " + lapse_gate(state, ins)["why"])
     if "own_mortality_study" in d.projects and not mortality_gate(ins)["ok"]:
@@ -295,6 +313,13 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
         queue_project(ins, "own_lapse_study", {"what": "own_lapse_study"}, k)
     if "own_mortality_study" in d.projects and "own_mortality_study" not in ins.operations.project_queue:
         queue_project(ins, "own_mortality_study", {"what": "own_mortality_study"}, k)
+    if d.cox_factors:
+        queue_project(ins, "cox_model", {"what": "cox_model", "factors": list(d.cox_factors), "final": False}, k)  # two actuary-quarters: the model lands with the second
+        queue_project(ins, "cox_model", {"what": "cox_model", "factors": list(d.cox_factors)}, k)
+    if d.factor_loadings is not None:
+        lives = [c for c, ln in ins.products.items() if ln.status == "live"] or [None]
+        for i, _ in enumerate(lives):  # one actuary-quarter per live product; the change lands with the last one
+            queue_project(ins, "factor_pricing", {"what": "factor_pricing", "loadings": d.factor_loadings, "final": i == len(lives) - 1}, k)
     if "model_upgrade" in d.projects:
         live = [ln for ln in ins.products.values() if ln.status == "live" and ln.model_level < 2]
         if live:

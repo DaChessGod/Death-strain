@@ -28,6 +28,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from deathstrain.factors import loading_factor
 from deathstrain.game_state import Insurer, State
 from deathstrain.operations import UW_CODE, broker_open, choose_levels, marketing_factor_by_age, scale_factor, underwrite
 from deathstrain.policies import CHANNELS
@@ -152,13 +153,16 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     in_force = pol.in_force
     mkt = [marketing_factor_by_age(ins, a, dt, w.ops) for ins in open_ins]  # per shopper: the aim by age band
     for j, ins in enumerate(open_ins):
+        fp = ins.factor_pricing  # pricing by factor: declared traits move the quote; the shopper compares quotes, so loaded groups drift to rivals who do not load them
+        decl = {f: t for f, t in fp["loadings"].items() if f != "conditions"} if fp else None
+        fmul = loading_factor(people, who, decl) / fp["norm"] if decl else None
         for pi, (code, line) in enumerate(ins.products.items()):
             if line.status != "live":
                 continue
             m = prod_code == code
             ch_b = m & (u["reach_b"][who] < np.minimum(1.0, reach_b * (1 + w.ops.brand_lift_broker * ins.awareness))) & broker_open(ins, k)
             ch_d = m & (u["reach_d"][who] < np.minimum(1.0, reach_d * mkt[j] * (1 + w.ops.brand_lift_direct * ins.awareness))) & ins.channels_on["direct"]
-            rate = line.price_list[sex, ai, ti]
+            rate = line.price_list[sex, ai, ti] * (fmul if fmul is not None else 1.0)
             ok = (ch_b | ch_d) & ~np.isnan(rate)
             price[ok, j] = rate[ok]
             avail[0, :, j] |= ch_b & ok
@@ -188,6 +192,8 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
         loading = (uw["loading"] * (1.0 + adj))[uw["accept"]]
         uw_code = np.asarray([UW_CODE[lv] for lv in levels])[uw["accept"]]
         idx, chan = idx[uw["accept"]], chan[uw["accept"]]
+        if ins.factor_pricing and ins.factor_pricing["loadings"].get("conditions") and idx.size:  # a medical finds conditions: they rate the premium at issue
+            loading = loading * loading_factor(people, who[idx], {"conditions": ins.factor_pricing["loadings"]["conditions"]}, np.isin(uw_code, (0, 1)))
         if idx.size:  # cover above the retention limit is only written when a treaty takes the excess (reinsurers.py)
             kept = retained_amount(ins.treaties, k, sa[idx].astype(float), prod_index[idx, j], tuple(ins.products))
             ok = kept <= retention_limit(ins)

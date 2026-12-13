@@ -512,7 +512,7 @@ def run_projects(ins: Insurer, k: int, spy: int, apply, oa: OpsAssumptions) -> t
         total = ops.team_carry[team] + team_capacity(ops, oa, team)
         free[team] = int(total + 1e-9)
         ops.team_carry[team] = total - free[team] if ops.staff[f"actuary_{team}"] >= 1 else 0.0
-    teams_for = {"reserving_basis": ("valuation",), "own_mortality_study": ("valuation",), "own_lapse_study": ("pricing",), "launch": ("product", "valuation")}
+    teams_for = {"reserving_basis": ("valuation",), "own_mortality_study": ("valuation",), "own_lapse_study": ("pricing",), "cox_model": ("pricing", "valuation"), "factor_pricing": ("pricing",), "launch": ("product", "valuation")}
     done, keep_kinds, keep_payloads = [], [], []
     for kind, payload in zip(ops.project_queue, ops.queue_payloads):
         team = next((t for t in teams_for.get(kind, ("pricing", "valuation")) if free[t] > 0), None)
