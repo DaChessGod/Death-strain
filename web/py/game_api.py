@@ -20,6 +20,7 @@ from deathstrain.game_state import (
     OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, TREATY_KINDS, UNDERWRITING_LEVELS,
     BasisChoice, Decisions, PricingAssumptions, ProductDecision, ProfitCriterion, Treaty,
 )
+from deathstrain.operations import UW_UNITS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
 from deathstrain.sim import starter_price_list
@@ -94,9 +95,11 @@ def _build(cfg: dict):
     config = GameConfig(n_lives=int(cfg.get("n_lives", 500_000)), dt=float(cfg.get("dt", 0.25)),
                         horizon_years=int(cfg.get("horizon_years", 20)))
     rivals = default_rivals(int(cfg.get("n_incumbents", 4)), int(cfg.get("n_startups", 8)))
-    return new_market_game(config, int(cfg.get("seed", 1)), inputs(float(cfg.get("market_activity", DEFAULT_MARKET_ACTIVITY))),
-                           (PLAYER,), rivals,
-                           warmup_years=int(cfg.get("warmup_years", 3)))
+    market = new_market_game(config, int(cfg.get("seed", 1)), inputs(float(cfg.get("market_activity", DEFAULT_MARKET_ACTIVITY))),
+                             (PLAYER,), rivals,
+                             warmup_years=int(cfg.get("warmup_years", 3)))
+    _seed_stats(market)
+    return market
 
 
 def _canon(cfg_json: str) -> str:
@@ -225,6 +228,13 @@ def setup_view() -> str:
                              "actuary_product": oa.salary_actuary},
                   "offices": oa.offices, "broker_fee": oa.broker_fee, "launch_cover": oa.launch_cover,
                   "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years},
+        # facts the Decisions tabs explain (marketing reach, channels, underwriting, staff capacity), straight from the assumptions
+        "ops_info": {"marketing_m0": oa.marketing_m0, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
+                     "direct_old_age": w.market.direct_old_age, "direct_old_factor": w.market.direct_old_factor, "broker_pref": w.market.broker_pref,
+                     "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
+                     "medical_full": oa.medical_full, "medical_simplified": oa.medical_simplified, "decline_threshold": oa.decline_threshold,
+                     "uw_units": dict(UW_UNITS), "dt": st.config.dt, "recruit_share": oa.recruit_share, "severance_months": oa.severance_months,
+                     "scale_max": oa.scale_max, "lapse_broker": list(w.lapse.w_broker), "lapse_direct": list(w.lapse.w_direct)},
         "cover_ratio": ins.cover_ratio, "free_assets": ins.free_assets, "assets": ins.assets,
         "shares": {"price": ins.shareholding.price, "shares": ins.shareholding.shares, "max_dividend": max_dividend(ins),
                    "issue_price": issue_price(ins), "dividend_allowed_now": st.step % st.config.steps_per_year == 0 and len(ins.shareholding.ev_history) >= 2},
@@ -362,9 +372,31 @@ def profit_test(code: str, sex: int, age: int, term: int, sum_insured: float, le
     return json.dumps(out, separators=(",", ":"))
 
 
+def _seed_stats(market) -> None:
+    """The player's first industry-statistics edition is free, so the Market page works from day one. After that it ages
+    until the player buys a fresh edition (R150k a year, Decisions > Research)."""
+    st = market.state
+    snap = market_overview(st, PLAYER)
+    snap["step"] = st.step - 1  # an edition is as of the END of a step (the engine's bought editions are); this one is as of day one
+    st.insurers[PLAYER].research_findings["industry_stats"] = snap
+
+
 def market_view(top: int = 5) -> str:
-    """Niche finder and market overview for the screen: rate cards cut to sample ages (term 20)."""
-    ov = market_overview(G["market"].state, PLAYER, None, int(top))
+    """Niche finder and market overview for the screen: rate cards cut to sample ages (term 20).
+    Rivals' published rates, channels and policy counts are public and always live. The heatmap (insured share and price by
+    age, income and product) and the key opportunity come from the player's latest industry-statistics edition, which ages."""
+    st = G["market"].state
+    ov = market_overview(st, PLAYER, None, int(top))
+    snap = st.insurers[PLAYER].research_findings.get("industry_stats")
+    fee = st.world.ops.fee_industry_stats
+    if snap is not None:
+        for k in ("segments", "under_served", "overall_insured_share"):
+            ov[k] = snap[k]
+        ov["stats"] = {"available": True, "step": snap["step"], "age_years": (st.step - 1 - snap["step"]) * st.config.dt, "fee": fee}
+    else:
+        ov["segments"] = [{k: v for k, v in sg.items() if k in ("age_band", "income_band", "product", "adults")} for sg in ov["segments"]]
+        ov["under_served"], ov["overall_insured_share"] = [], None
+        ov["stats"] = {"available": False, "fee": fee}
     ages = (25, 35, 45, 55)
     for r in ov["rivals"].values():
         card = r.pop("rate_card")

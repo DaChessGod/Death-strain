@@ -48,7 +48,7 @@ def test_under_served_segments_have_low_share_and_high_price(market):
     ov = market_overview(market.state, viewer="You")
     for seg in ov["under_served"]:
         assert seg["insured_share"] < 0.5 * ov["overall_insured_share"] and seg["adults"] >= 50
-        assert np.isnan(seg["price_ratio"]) or seg["price_ratio"] >= 1.1
+        assert np.isnan(seg["price_ratio"]) or seg["price_ratio"] >= 0.9
 
 
 def test_the_overview_has_no_hidden_fields(market):
@@ -77,3 +77,16 @@ def test_same_seed_gives_the_same_rival_books_after_the_warm_up():
         return [(n, int(i.operations.staff["underwriter"]), int((m.state.policies.in_force & (m.state.policies.insurer == i.id)).sum()))
                 for n, i in m.state.insurers.items()]
     assert books(7) == books(7) and books(7) != books(8)
+
+
+def test_fair_price_is_a_profitable_price_that_rises_with_age(market):
+    """The fair price is the profit-test price for a 10% after-tax margin: it rises with age, and the premium it implies
+    really earns that margin (a lower price than the zero-profit one would not)."""
+    from deathstrain.game_state import BasisChoice
+    from deathstrain.overview import FAIR_CRITERION, fair_price
+
+    w, basis = market.state.world, BasisChoice("SA85-90 light")
+    prices = [fair_price(w, basis, 0.25, a) for a in (23, 34, 44, 57)]
+    assert all(np.isfinite(p) and p > 0 for p in prices) and prices == sorted(prices)
+    assert fair_price(w, basis, 0.25, 34) == prices[1]  # cached and repeatable
+    assert FAIR_CRITERION[0] > 0

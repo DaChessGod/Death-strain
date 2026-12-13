@@ -22,9 +22,9 @@ export function guideCard(screen, summary, rows, report) {
     if (screen === "decisions") return wrap("Set-up essentials", `<p>Your first quarter is free and immediate. Work through these, or leave everything as it is and run the quarter for a sensible starter plan.</p>
       <ol><li><b>Pricing:</b> the margin sets how much you charge over cost. The impact preview shows what it does to your share of sales and your profit per policy.</li>
       <li><b>Marketing:</b> money for reach. Without it, nobody hears about you.</li><li><b>Distribution:</b> sign a broker agreement and switch both channels on.</li>
-      <li><b>Staffing:</b> hire underwriters and operations staff, and a bigger office to seat them, or you will turn buyers away.</li></ol>`);
+      <li><b>Staffing:</b> hire underwriters and operations staff, and a bigger office to seat them, or you will turn buyers away.</li></ol>`, btn("dtour", "Show me around this page"));
     if (screen === "market") return wrap("Your goal", `<p>Build the <b>biggest company</b>: the highest market cap, ranked by the value you create. The game carries on after year 1; there is no hard end. Every number comes from an actuarial calculation you can inspect with the "maths" buttons.</p>
-      <p>Look for a gap in the market below, then go to <b>Decisions</b> to set up your company.</p>`, btn("goto", "Go to Decisions →"));
+      <p>Look for a gap in the market below, then go to <b>Decisions</b> to set up your company.</p>`, btn("tour", "Show me around this page") + btn("goto", "Go to Decisions →", true));
     return wrap("Your goal", `<p>Build the <b>biggest company</b>: the highest market cap. First, set up your company on <b>Decisions</b>.</p>`, btn("goto", "Go to Decisions →"));
   }
   if (played > 4) return "";
