@@ -8,6 +8,9 @@ chi-square transition: r(t+h) = c X, c = sigma^2 (1 - e^{-kappa h}) / (4 kappa),
 lambda = r(t) e^{-kappa h} / c). It stays positive and reverts to theta. The whole path is a function of the game seed and the
 step, so a saved game (which replays decisions) sees the same rates.
 
+Inflation (A-RATE-INFLA, A-RATE-INFLB, A-RATE-INFLKAPPA, A-RATE-INFLSIGMA) follows the rate: pi = a + b r + u, with u a mean-reverting shock (fitted to SA CPI, 2000-2025). The price level
+(rates.price_index) is the running total of it and drives the company's costs and the rivals' costs.
+
 Everything that earns or pays interest hangs off r:
   asset yield  = r + A-RATE-ASSETSPREAD   (what the insurer's assets earn; 8.05% when r = theta)
   prime        = r + A-RATE-PRIMESPREAD   (loans and mortgage; 10.48% when r = theta)
@@ -28,6 +31,10 @@ class RateAssumptions:
     kappa: float = assumption(0.22, "A-RATE-KAPPA", "CIR speed of reversion to the long-run level (a year); half-life about 3.1 years. Fitted: SA 3-month interbank rate, quarterly 2000-2026, maximum likelihood (scripts/fit_cir.py)")
     theta: float = assumption(0.068, "A-RATE-THETA", "CIR long-run level of the short rate. Fitted (as A-RATE-KAPPA); the 2000-2026 average was 7.3%")
     sigma: float = assumption(0.045, "A-RATE-SIGMA", "CIR volatility: the rate moves about sigma x sqrt(r) a year (about 1.2 points at 7%). Fitted (as A-RATE-KAPPA)")
+    infl_a: float = assumption(0.0213, "A-RATE-INFLA", "Inflation = a + b x short rate + u: the intercept. Fitted: SA CPI (World Bank) on the average 3-month rate, annual, 2000-2025 (scripts/fit_inflation.py)")
+    infl_b: float = assumption(0.414, "A-RATE-INFLB", "Inflation = a + b x short rate + u: how far inflation follows the short rate (fitted, same fit as A-RATE-INFLA)")
+    infl_kappa: float = assumption(0.82, "A-RATE-INFLKAPPA", "Speed (a year) at which the inflation shock u fades (fitted, AR(1) coefficient 0.44 a year)")
+    infl_sigma: float = assumption(0.0257, "A-RATE-INFLSIGMA", "Long-run size (standard deviation scale) of the inflation shock u; about 1.9 points (fitted)")
     asset_spread: float = assumption(0.0125, "A-RATE-ASSETSPREAD", "Asset yield above the short rate (8.05% at the long-run level). Judgement: the long government yield averaged 2.1 points above the 3-month rate in 2000-2026, and assets are part cash, part bonds")
     prime_spread: float = assumption(0.0368, "A-RATE-PRIMESPREAD", "Prime above the short rate: prime = repo + 3.5 points, and the 3-month interbank rate averaged 0.18 points below repo in 2000-2026")
 
@@ -65,6 +72,68 @@ def path(seed: int, n_steps: int, dt: float, ra: RateAssumptions) -> np.ndarray:
         _CACHE.clear()
     _CACHE[key] = out
     return out
+
+
+def inflation_path(seed: int, n_steps: int, dt: float, ra: RateAssumptions) -> np.ndarray:
+    """Yearly inflation at the start of each step 0..n_steps: a + b r + u, u an exact Ornstein-Uhlenbeck shock. Deterministic in the seed."""
+    key = ("infl", seed, n_steps, dt, ra)
+    hit = _CACHE.get(key)
+    if hit is not None:
+        return hit
+    r = path(seed, n_steps, dt, ra)
+    rng = np.random.default_rng([int(seed), 7_300_003])
+    decay = np.exp(-ra.infl_kappa * dt)
+    sd = ra.infl_sigma * np.sqrt((1 - decay ** 2) / (2 * ra.infl_kappa))
+    u = np.empty(n_steps + 1)
+    u[0] = 0.0
+    z = rng.standard_normal(n_steps)
+    for k in range(n_steps):
+        u[k + 1] = u[k] * decay + sd * z[k]
+    out = ra.infl_a + ra.infl_b * r + u
+    out.setflags(write=False)
+    if len(_CACHE) > 16:
+        _CACHE.clear()
+    _CACHE[key] = out
+    return out
+
+
+def price_index_path(seed: int, n_steps: int, dt: float, ra: RateAssumptions) -> np.ndarray:
+    """Price level at the start of each step, 1.0 at step 0: exp of the inflation accumulated so far."""
+    key = ("pidx", seed, n_steps, dt, ra)
+    hit = _CACHE.get(key)
+    if hit is not None:
+        return hit
+    pi = inflation_path(seed, n_steps, dt, ra)
+    out = np.exp(np.concatenate(([0.0], np.cumsum(pi[:-1] * dt))))
+    out.setflags(write=False)
+    _CACHE[key] = out
+    return out
+
+
+def _horizon(state) -> int:
+    cfg = state.config
+    return cfg.horizon_years * cfg.steps_per_year + 1
+
+
+def inflation(state, k: int | None = None) -> float:
+    """Yearly inflation at the start of step k (default: now)."""
+    k = state.step if k is None else k
+    p = inflation_path(state.seed, _horizon(state), state.config.dt, state.world.sim.rates)
+    return float(p[min(k, p.size - 1)])
+
+
+def price_index(state, k: int | None = None) -> float:
+    """Price level at the start of step k, 1.0 at the start of the game. Wages, rent, head office, medical evidence and the
+    rivals' costs rise with it; the player's premiums and the benefits of policies already sold do not."""
+    k = state.step if k is None else k
+    p = price_index_path(state.seed, _horizon(state), state.config.dt, state.world.sim.rates)
+    return float(p[min(k, p.size - 1)])
+
+
+def inflation_history(state) -> list[float]:
+    cfg = state.config
+    p = inflation_path(state.seed, _horizon(state), cfg.dt, state.world.sim.rates)
+    return [float(x) for x in p[getattr(state, "start_step", 0): state.step + 1]]
 
 
 def short_rate(state, k: int | None = None) -> float:
@@ -105,4 +174,5 @@ def forecast(state, quarters: int = 20, n_paths: int = 2000) -> dict:
         r = _step(rng, r, cfg.dt, ra)
         y = r + s
         mean.append(float(y.mean())); lo.append(float(np.percentile(y, 10))); hi.append(float(np.percentile(y, 90)))
-    return {"step_years": cfg.dt, "mean": mean, "p10": lo, "p90": hi, "long_run": ra.theta + s}
+    return {"step_years": cfg.dt, "mean": mean, "p10": lo, "p90": hi, "long_run": ra.theta + s,
+            "inflation_long_run": ra.infl_a + ra.infl_b * ra.theta}

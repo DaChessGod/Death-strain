@@ -210,9 +210,11 @@ def make_pricer(state: State) -> Pricer:
     w, dt = state.world, state.config.dt
 
     def pricer(basis: BasisChoice, margin: float) -> np.ndarray:
+        from deathstrain import rates
         s = w.sim
-        pa = PricingAssumptions(initial_expense=s.initial_expense, renewal_expense=s.renewal_expense,
-                                claim_expense=s.claim_expense, commission_initial=0.5, commission_renewal=0.05,
+        ix = rates.price_index(state)  # costs have risen with inflation, so a fresh price list does too
+        pa = PricingAssumptions(initial_expense=s.initial_expense * ix, renewal_expense=s.renewal_expense * ix,
+                                claim_expense=s.claim_expense * ix, commission_initial=0.5, commission_renewal=0.05,
                                 margin=margin)
         return starter_price_list(w, basis, pa, dt)
     return pricer

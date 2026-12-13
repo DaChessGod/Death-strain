@@ -178,9 +178,10 @@ class OpsAssumptions:
                 "lapse_survey": lapse_survey_fee, "rate_outlook": self.fee_rate_outlook}[report]
 
 
-def cost_index(k: int, dt: float, oa: OpsAssumptions) -> float:
-    """Escalation of wages and rent at the start of step k."""
-    return (1.0 + oa.inflation) ** (k * dt)
+def cost_index(k: int, dt: float, oa: OpsAssumptions, index: float | None = None) -> float:
+    """Escalation of wages and rent at the start of step k: the simulated price level when given (rates.price_index),
+    else the fixed yearly rate A-OPS-INFL (used by unit tests and previews without a game seed)."""
+    return float(index) if index is not None else (1.0 + oa.inflation) ** (k * dt)
 
 
 def scale_factor(book: float, oa: OpsAssumptions) -> float:
@@ -279,10 +280,10 @@ def team_capacity(ops, oa: OpsAssumptions, team: str) -> float:
 # ---------------------------------------------------------------------------
 
 
-def apply_levers(ins: Insurer, d: Decisions, k: int, dt: float, oa: OpsAssumptions) -> float:
+def apply_levers(ins: Insurer, d: Decisions, k: int, dt: float, oa: OpsAssumptions, index: float | None = None) -> float:
     """Fire (immediate, severance), hire (arrive next step, recruitment fee), underwriting levels,
     office move, broker agreement. Returns the one-off cost. Raises ValueError for an impossible lever."""
-    ops, idx, one_offs = ins.operations, cost_index(k, dt, oa), 0.0
+    ops, idx, one_offs = ins.operations, cost_index(k, dt, oa, index), 0.0
     # check everything first, so a refused lever changes nothing
     for role, n in d.fire.items():
         if n > ops.staff[role]:
@@ -543,8 +544,8 @@ def underwrite(ins: Insurer, people, t: float, model, who: np.ndarray, chan_name
 
 def step_ledger(ins: Insurer, k: int, dt: float, oa: OpsAssumptions, *, medical: float, in_force: int, scale: float,
                 commission_initial: float, commission_renewal: float, research: float, one_offs: float,
-                interest: float = 0.0) -> dict[str, float]:
-    ops, idx = ins.operations, cost_index(k, dt, oa)
+                interest: float = 0.0, index: float | None = None) -> dict[str, float]:
+    ops, idx = ins.operations, cost_index(k, dt, oa, index)
     s = ops.staff
     _, _, rent_pd = oa.office(ops.office_size)
     ops_cap = effective_staff(ops, oa, "operations") * oa.ops_capacity * scale
