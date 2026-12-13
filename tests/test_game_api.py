@@ -74,3 +74,24 @@ def test_impact_preview_changes_nothing_and_reacts_to_price():
     bad = json.loads(game_api.impact_preview(json.dumps({"fire": {"underwriter": 999}})))
     assert bad["refused"]
     assert game_api.summary() == before
+
+
+def test_new_business_value_matches_policies_sold():
+    game_api.new_game(json.dumps(CFG))
+    assert json.loads(game_api.new_business())["n"] == 0
+    for _ in range(3):
+        game_api.step("{}")
+    nb = json.loads(game_api.new_business())
+    rows = json.loads(game_api.log())
+    assert nb["n"] == rows[-1]["new_business"] > 0
+    assert abs(nb["annual_premium"]) > 0 and nb["totals"]["premiums"] > 0
+
+
+def test_new_business_npv_needs_level_1():
+    game_api.new_game(json.dumps(CFG))
+    for _ in range(3):
+        game_api.step("{}")
+    assert "npv" not in json.loads(game_api.new_business())
+    game_api.G["market"].state.insurers["You"].products["level_term"].model_level = 1
+    nb = json.loads(game_api.new_business())
+    assert "npv" in nb and nb["margin"] is not None

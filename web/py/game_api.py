@@ -24,7 +24,7 @@ from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insu
 from deathstrain.sim import starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
 from deathstrain.overview import market_overview
-from deathstrain.preview import preview
+from deathstrain.preview import new_business_value, preview
 from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
 
@@ -260,6 +260,11 @@ def impact_preview(decisions_json: str = "{}") -> str:
     except (ValueError, TypeError, KeyError) as e:
         return _dumps({"refused": str(e)})
     return _dumps(preview(G["market"].state, PLAYER, dec))
+
+
+def new_business(code: str = "level_term") -> str:
+    """Value of new business over the last quarter's sales (preview.new_business_value)."""
+    return _dumps(new_business_value(G["market"].state, PLAYER, code))
 
 
 def step(decisions_json: str = "{}") -> str:

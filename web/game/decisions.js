@@ -137,7 +137,7 @@ function toggleAdv(force) {
   $("adv-toggle").setAttribute("aria-expanded", String(open));
 }
 
-function openSection(id) {
+export function openSection(id) {
   section = id;
   if (ADV.some(([s]) => s === id)) toggleAdv(true);
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.dataset.sec !== id));

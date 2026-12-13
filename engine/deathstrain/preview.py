@@ -124,3 +124,49 @@ def preview(state, name: str, d: Decisions, code: str = "level_term") -> dict:
         out["notes"].append("In-force premiums are fixed when a policy is written, so a price change only affects new business.")
     out["cover"] = {"before": _cover(ins0), "after": _cover(ins)}
     return out
+
+
+def new_business_value(state, name: str, code: str = "level_term") -> dict:
+    """Value of new business: the profit test over every policy the insurer actually sold in the last played quarter,
+    on its current assumptions. Policies are grouped by (sex, age, term, sum insured) and weighted by count.
+    Level 0 insurers only see undiscounted totals; level 1 and 2 also see NPV, IRR and margin (products.md §5)."""
+    from deathstrain.profit_test import irr as _irr, metrics as _metrics, project, level0_summary
+
+    ins, pol, spy = state.insurers[name], state.policies, state.config.steps_per_year
+    line = ins.products.get(code)
+    k = state.step - 1
+    if line is None or k < state.start_step:
+        return {"n": 0, "level": None}
+    pi = list(ins.products).index(code)
+    new = (pol.insurer == ins.id) & (pol.entry_q == k) & (pol.product == pi)
+    n = int(new.sum())
+    if n == 0:
+        return {"n": 0, "level": line.model_level}
+    sex, age = pol.sex[new].astype(int), np.floor(pol.entry_age[new]).astype(int)
+    term, S = (pol.term_q[new] // spy).astype(int), pol.sum_insured[new].astype(float)
+    prem = pol.premium[new].astype(float)
+    cells: dict = {}
+    for s_, a_, t_, sa_, pr_ in zip(sex, age, term, S, prem):
+        c = cells.setdefault((int(s_), int(a_), int(t_), float(sa_)), [0, 0.0])
+        c[0] += 1
+        c[1] += float(pr_)
+    setup = setup_from_insurer(state.world, ins, code)
+    rdr = line.criterion.rdr
+    tot = {"premiums": 0.0, "claims": 0.0, "commission": 0.0, "expenses": 0.0, "interest": 0.0, "tax": 0.0, "profit_after_tax": 0.0}
+    npv = epv = 0.0
+    sig = np.zeros(20)
+    for (s_, a_, t_, sa_), (cnt, prem_sum) in cells.items():
+        mp = ModelPoint(PRODUCTS[code], s_, a_, t_, sa_, prem_sum / cnt)
+        grid = project(mp, setup.assumptions(s_, a_, t_))
+        l0 = level0_summary(grid)
+        for key in tot:
+            tot[key] += cnt * getattr(l0, key)
+        m = _metrics(grid, rdr)
+        npv += cnt * m.npv
+        epv += cnt * m.epv_premiums
+        sig[: grid.signature.size] += cnt * grid.signature
+    out = {"n": n, "level": line.model_level, "annual_premium": float(prem.sum()), "totals": tot,
+           "rdr": rdr, "assumption": "Your current assumptions and price list applied to the policies sold last quarter"}
+    if line.model_level >= 1:
+        out.update(npv=npv, margin=npv / epv if epv > 0 else None, irr=_irr(sig), npv_per_policy=npv / n)
+    return out

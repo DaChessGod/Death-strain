@@ -175,3 +175,7 @@ table.impact td { text-align: right; vertical-align: top; } table.impact td:firs
 @media (max-width: 1100px) { .dec-layout { grid-template-columns: 170px minmax(0, 1fr); } .dec-side { grid-column: 1 / -1; position: static; } }
 @media (max-width: 768px) { .dec-layout { grid-template-columns: minmax(0, 1fr); } .dec-nav { flex-direction: row; flex-wrap: wrap; } }
 @media (max-width: 768px) { .actions { bottom: 3.7rem !important; flex-wrap: wrap; } }
+
+.tabs { display: flex; gap: .4rem; flex-wrap: wrap; margin: 1rem 0; }
+.tabs .tab { background: var(--panel); border: 1px solid var(--line); border-left-width: 1px; padding: .45rem 1rem; }
+svg.chart { max-width: 820px; }

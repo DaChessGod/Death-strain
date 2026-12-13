@@ -1,11 +1,11 @@
 // Claude-written. Game shell: talks to web/py/game_api.py through PyWorker.game().
 import { PyWorker } from "../lib/py-worker.js";
 import { showHistory } from "./postmortem.js";
-import { runProfit } from "./profit.js";
+import { openProfit, runProfit, staleProfit } from "./profit.js";
 import { showMarket } from "./market.js";
 import { closeMaths, showReport } from "./report.js";
 import { renderPlay } from "./play.js";
-import { collectDecisions, loadDecisions, resetDraft } from "./decisions.js";
+import { collectDecisions, loadDecisions, openSection, resetDraft } from "./decisions.js";
 import { $, F2, HEART, ICON, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
 const AUTOSAVE = "deathstrain.autosave.v1";
@@ -28,6 +28,7 @@ function show(screen) {
   $("title").textContent = SCREENS[screen][0];
   $("subtitle").textContent = SCREENS[screen][1];
   if (screen === "play") refreshPlay();
+  if (screen === "profit") openProfit(py).catch((e) => showError(e.message));
   if (screen === "market") refreshMarket().catch((e) => showError(e.message));
   if (screen === "history") showHistory(py, summary).catch((e) => showError(e.message));
   // The draft is kept: the form is only rebuilt when a quarter has run (or "Reset to current").
@@ -84,7 +85,7 @@ async function newGame() {
   busy("Building the world and running the incumbents' warm-up years. About 20 seconds at 500,000 lives…");
   try {
     summary = await py.game("new_game", JSON.stringify(cfg));
-    resetDraft();
+    resetDraft(); staleProfit();
     await autosave();
     busy(null); render(); show("market"); return;
   } catch (e) { busy(null); render(); showError(e.message, "Could not start the game"); return; }
@@ -92,7 +93,7 @@ async function newGame() {
 
 async function loadSave(text) {
   busy("Replaying the saved game…");
-  try { summary = await py.game("load_save", text); resetDraft(); busy(null); render(); show("play"); return; }
+  try { summary = await py.game("load_save", text); resetDraft(); staleProfit(); busy(null); render(); show("play"); return; }
   catch (e) { busy(null); render(); showError(e.message, "Could not load that save"); return; }
 }
 
@@ -103,7 +104,7 @@ async function runQuarter() {
   try {
     const before = summary;
     const out = await py.game("step", JSON.stringify(dec));
-    summary = out.summary; resetDraft();
+    summary = out.summary; resetDraft(); staleProfit();
     await autosave();
     busy(null); render();
     toast(`<b>Year ${before.year}, Q${before.quarter} done.</b><br>Premiums ${Rm(out.report.premiums)}, cover ${F2(out.report.cover_ratio)}, free assets ${Rm(out.report.free_assets_end)}.`);
@@ -131,6 +132,7 @@ async function main() {
   $("logo-ico").innerHTML = HEART; $("exportsave").innerHTML = ICON.save + "<span>Download save</span>";
   setInterval(() => { if (savedAt) $("autosaved").innerHTML = autosavedText(); }, 20000);
   $("decisions").addEventListener("click", (e) => { if (e.target.closest("[data-act=run]")) runQuarter(); });
+  document.addEventListener("goto", async (e) => { show(e.detail.screen); await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); });
   $("go").onclick = newGame;
   $("drawer-close").onclick = closeMaths;
   $("pt-run").onclick = () => runProfit(py);
