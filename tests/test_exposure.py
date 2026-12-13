@@ -21,7 +21,7 @@ def toy_book():
     return p
 
 
-def test_toy_book_alb_by_hand():
+def test_toy_book_by_hand():
     e = exposure(toy_book(), 8)
     assert list(e.ages) == [40, 41, 42]
     assert e.central == pytest.approx([0.5 + 0.1, 0.375 + 1.0 + 1.0, 0.4 + 0.5], abs=1e-5)
@@ -30,18 +30,6 @@ def test_toy_book_alb_by_hand():
     assert e.initial == pytest.approx([0.6, 2.375 + 0.625, 0.9], abs=1e-5)
     assert e.crude_q[1] == pytest.approx(1 / 3.0, abs=1e-5)
     assert e.crude_mu[1] == pytest.approx(1 / 2.375, abs=1e-5)
-
-
-def test_toy_book_anb_and_nearest_shift_the_cells():
-    anb = exposure(toy_book(), 8, age_def="anb")  # [x-1, x): ages 40.5..41.375 are 41 then 42
-    assert list(anb.ages) == [41, 42, 43]
-    assert anb.central == pytest.approx([0.6, 2.375, 0.9], abs=1e-5)
-    nearest = exposure(toy_book(), 8, age_def="nearest")  # [x-.5, x+.5)
-    assert nearest.central.sum() == pytest.approx(anb.central.sum())
-    assert list(nearest.ages) == [41, 42]  # cell 41 is [40.5, 41.5), cell 42 is [41.5, 42.5)
-    assert nearest.central == pytest.approx([0.875 + 0.6 + 0.5, 0.9 + 1.0], abs=1e-5)
-    with pytest.raises(ValueError):
-        exposure(toy_book(), 8, age_def="exact")
 
 
 def test_valuation_date_censors():
@@ -64,8 +52,7 @@ def test_central_exposure_equals_the_census(sim):
     n_deaths = np.bincount(policies.exit_q[(policies.exit_reason == 1) & (policies.exit_q < n)], minlength=n)
     # each step: everyone in force at its start for 1/4, except deaths who stop mid-step
     census = 0.25 * (in_force - 0.5 * n_deaths).sum()
-    for age_def in ("alb", "anb", "nearest"):
-        assert exposure(policies, n, age_def=age_def).central.sum() == pytest.approx(census, rel=1e-4)
+    assert exposure(policies, n).central.sum() == pytest.approx(census, rel=1e-4)
 
 
 @pytest.mark.parametrize("sex", [0, 1])
