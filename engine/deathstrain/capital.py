@@ -1,0 +1,32 @@
+"""capital.py: SCR proxy, tax, status.
+
+Claude-assisted (13 Dec 2026): written in the "Merge batch and build the game loop" thread
+(game-loop.md §4 steps 22 to 23, growth.md §4.8). Logged in docs/AUTHORSHIP.md.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+SCR_Z = 2.576  # one-sided 99.5% normal quantile
+TAX_RATE = 0.27
+
+
+def scr_proxy(q_step: np.ndarray, dsar: np.ndarray) -> float:
+    """2.576 sqrt(sum q (1 - q) DSAR^2) over the policies in force at the start of the step."""
+    return float(SCR_Z * np.sqrt((q_step * (1.0 - q_step) * np.square(dsar)).sum()))
+
+
+def tax_due(taxable_profit: float, assessed_loss: float) -> tuple[float, float]:
+    """(tax, new assessed loss): a loss is carried forward and set off against later profit."""
+    if taxable_profit <= 0:
+        return 0.0, assessed_loss - taxable_profit
+    used = min(assessed_loss, taxable_profit)
+    return TAX_RATE * (taxable_profit - used), assessed_loss - used
+
+
+def status_for(assets: float, reserves: float, free_assets: float, previous: str) -> str:
+    """Free assets below 0 -> supervision; assets below reserves -> ruined (and ruin is final)."""
+    if previous == "ruined" or assets < reserves:
+        return "ruined"
+    return "supervision" if free_assets < 0 else "active"

@@ -19,11 +19,15 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from deathstrain.policies import CHANNELS, Policies
 from deathstrain.state import GameConfig, People
+
+if TYPE_CHECKING:  # world.py imports this module, so only the type is imported here
+    from deathstrain.world import World
 
 # ---------------------------------------------------------------------------
 # Fixed vocabularies
@@ -309,6 +313,7 @@ class Insurer:
     marketing_budget: float = 0.0  # rand per step
     operations: Operations = field(default_factory=Operations)
     treaties: list[Treaty] = field(default_factory=list)
+    treaty_ytd: dict[int, float] = field(default_factory=dict)  # year-to-date totals per treaty index
     # results of bought research, filled in by sim.py (e.g. {"lapse_survey": {...}})
     research_findings: dict[str, object] = field(default_factory=dict)
 
@@ -477,6 +482,8 @@ class Report:
     reinsurance_premium: float = 0.0
     reinsurance_recoveries: float = 0.0
     reinsurance_commission: float = 0.0
+    eds: float = 0.0  # expected death strain this step (reserving basis)
+    ads: float = 0.0  # actual death strain this step
     ledger: dict[str, float] = field(default_factory=dict)  # LEDGER_LINES
     unit_costs: dict[str, float] = field(default_factory=dict)  # I_hat, e_hat, f_hat, ...
     marketing_per_direct_policy: float = float("nan")
@@ -541,6 +548,7 @@ class State:
     brand: dict[str, float] = field(default_factory=dict)
     mortality_shock: float = 1.0
     event_log: list[str] = field(default_factory=list)
+    world: "World | None" = None  # models and inputs fixed at the start (world.py), set by new_game
 
     @property
     def year(self) -> int:

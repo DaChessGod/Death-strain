@@ -31,6 +31,8 @@ POLICY_DTYPES = {
     "sex": np.uint8,  # copied from People (0 = M, 1 = F)
     "term_q": np.int16,  # term in steps
     "sum_insured": np.float32,  # rand
+    "product": np.uint8,  # position of the product in the insurer's product list
+    "premium": np.float32,  # annual premium in rand, fixed at entry from the price list
     "exit_q": np.int16,  # -1 while in force
     "exit_reason": np.uint8,  # see EXIT_REASONS
 }
@@ -52,6 +54,8 @@ class Policies:
     sex: np.ndarray
     term_q: np.ndarray
     sum_insured: np.ndarray
+    product: np.ndarray
+    premium: np.ndarray
     exit_q: np.ndarray
     exit_reason: np.ndarray
 
@@ -80,8 +84,11 @@ class Policies:
 
     def add(self, **columns) -> None:
         """Append new in-force policies. Give every column except exit_q and exit_reason,
-        each as an array (or a single value, which is repeated)."""
+        each as an array (or a single value, which is repeated). product and premium may be
+        left out (0 and 0.0): the stub book has no products."""
         given = {k: np.atleast_1d(v) for k, v in columns.items()}
+        given.setdefault("product", np.zeros(1, dtype=np.uint8))
+        given.setdefault("premium", np.zeros(1, dtype=np.float32))
         expected = set(POLICY_DTYPES) - {"exit_q", "exit_reason"}
         if set(given) != expected:
             raise ValueError(f"add needs exactly these columns: {sorted(expected)}")
