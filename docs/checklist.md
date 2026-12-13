@@ -250,9 +250,9 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [ ] C · Re-run the Pyodide benchmark with 11 insurers × 3 products (expect a small cost: logit choice is only over shoppers, and valuation is vectorised over all policies whoever holds them)
 
 **`graduation.py`** (A212 tests of an uploaded table against the player's own $A_x$ and $E^c_x$; decided 11 Dec: export + upload + tests in the demo, fitting stays v2)
-- [ ] D · Chi-square (Wilson–Hilferty tail), individual standardised deviations, signs test, cumulative deviations, grouping of signs, serial correlation
-- [ ] D · Plain-English verdict per test ("too smooth", "biased at ages 30–40")
-- [ ] D · Tests: data simulated from the table itself fails each test in about 5% of seeds; a table scaled by 1.3 fails the chi-square and signs tests; R cross-check (`pchisq`, `pnorm`, `binom.test`) on one worked example
+- [x] D · Chi-square (Wilson–Hilferty tail), individual standardised deviations, signs test, cumulative deviations, grouping of signs, serial correlation
+- [x] D · Plain-English verdict per test ("too smooth", "biased at ages 30–40")
+- [x] D · Tests: data simulated from the table itself fails each test in about 5% of seeds; a table scaled by 1.3 fails the chi-square and signs tests; R cross-check (`pchisq`, `pnorm`, `binom.test`) on one worked example (textbook critical values and a hand binomial are tested; the R run is still to do)
 
 **Start from scratch and operations** (Devon, 12 Dec; demo version of `growth.md` §8 with his decisions in §9)
 - [ ] D · Rivals: `new_game` runs the incumbent bots for $k$ warm-up years (books, teams, offices); start-up bots and the player start from scratch (`growth.md` §2). Default 4 incumbents + 8 start-ups. The inherited book for the player is dropped
