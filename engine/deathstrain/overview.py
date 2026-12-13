@@ -12,21 +12,52 @@ from __future__ import annotations
 
 import numpy as np
 
-from deathstrain.game_state import BasisChoice, PricingAssumptions, State
+from deathstrain.game_state import BasisChoice, PricingAssumptions, ProfitCriterion, State
 from deathstrain.policies import CHANNELS
 
 SEGMENT_AGE_BANDS = (("18-29", 18, 30), ("30-39", 30, 40), ("40-49", 40, 50), ("50-64", 50, 65))
 INCOME_BANDS = (1, 2, 3, 4, 5)
 SIZE_BANDS = (("under 500 policies", 0, 500), ("500 to 2,000", 500, 2_000), ("over 2,000", 2_000, 10 ** 9))
 UNDER_SERVED_SHARE = 0.5  # insured share below this fraction of the market's overall share
-UNDER_SERVED_PRICE = 1.1  # and average price at least this multiple of your own price
+UNDER_SERVED_PRICE = 0.9  # and rivals not pricing more than 10% below the fair price (below that, a profitable entrant cannot compete on price)
+
+
+FAIR_CRITERION = (0.10, 0.12)  # A-FAIR-PROFIT: profit margin (NPV / PV of premiums) and risk discount rate of a "fair price"
+_FAIR_CACHE: dict = {}
+
+
+def fair_price(w, basis: BasisChoice, dt: float, age: int) -> float:
+    """The "fair price" at an entry age, rand per R1,000 a year: the price at which a policy earns a reasonable profit
+    (after-tax profit margin 10% at a 12% risk discount rate, so NPV above zero), on the engine's starter expense and
+    commission assumptions and the given basis. Averaged over sex and the 10, 15 and 20 year terms, the same way the
+    market's average price mixes them. Solved with the profit-test premium solver, cached per world."""
+    from deathstrain.profit_test import ModelPoint, ProfitSetup, solve_premium
+    from deathstrain.products import PRODUCTS
+
+    key = (id(w), basis, age)
+    hit = _FAIR_CACHE.get(key)
+    if hit is not None and hit[0] is w:
+        return hit[1]
+    sim = w.sim
+    pa = PricingAssumptions(initial_expense=sim.initial_expense, renewal_expense=sim.renewal_expense, claim_expense=sim.claim_expense,
+                            commission_initial=0.5, commission_renewal=0.05, margin=sim.starter_margin)
+    setup = ProfitSetup(pricing_bases=w.bases[basis.table], reserving_bases=w.bases[basis.table], pricing=basis, reserving=basis, pa=pa,
+                        criterion=ProfitCriterion("margin", FAIR_CRITERION[0], FAIR_CRITERION[1]), i_earn=sim.asset_yield)
+    rates = []
+    for sex in (0, 1):
+        for term in (10, 15, 20):
+            mp = ModelPoint(PRODUCTS["level_term"], sex, age, term, sim.price_ref_sum, 1.0)
+            g = solve_premium(mp, setup.assumptions(sex, age, term), setup.criterion)
+            if g is not None:
+                rates.append(g / sim.price_ref_sum * 1000.0)
+    out = float(np.mean(rates)) if rates else float("nan")
+    _FAIR_CACHE[key] = (w, out)
+    return out
 
 
 def market_overview(state: State, viewer: str | None = None, basis: BasisChoice | None = None, top: int = 5) -> dict:
     """What anyone can see about the market now. `viewer` is left out of the rival list (you know yourself).
-    `basis` (default SA85-90 light) prices the benchmark rate the average prices are compared with."""
-    from deathstrain.sim import basis_tables, starter_price_list  # lazy: sim imports this module
-
+    `basis` (default SA85-90 light) prices the fair price the average prices are compared with."""
     w, people, pol, t = state.world, state.people, state.policies, state.t
     rivals = {}
     for name, ins in state.insurers.items():
@@ -50,7 +81,6 @@ def market_overview(state: State, viewer: str | None = None, basis: BasisChoice 
     book = np.flatnonzero(pol.in_force)
     code_of = np.asarray([codes[int(i)][int(p)] for i, p in zip(pol.insurer[book], pol.product[book])]) if book.size else np.asarray([])
     own_basis = basis or BasisChoice("SA85-90 light" if "SA85-90 light" in w.bases else next(iter(w.bases)))
-    benchmark = starter_price_list(w, own_basis, PricingAssumptions(margin=w.sim.starter_margin), state.config.dt)
     product_codes = sorted({c for c, _ in w.market.product_mix})
     segments = []
     for lab, lo, hi in SEGMENT_AGE_BANDS:
@@ -64,7 +94,7 @@ def market_overview(state: State, viewer: str | None = None, basis: BasisChoice 
                 insured = len(np.unique(pol.person[sel])) if sel.size else 0
                 sum_ins = float(pol.sum_insured[sel].astype(float).sum()) if sel.size else 0.0
                 avg_price = float(pol.premium[sel].astype(float).sum()) / sum_ins * 1000.0 if sum_ins > 0 else float("nan")
-                own = float(np.nanmean(benchmark[:, mid - 18, :]))
+                own = fair_price(w, own_basis, state.config.dt, mid)
                 segments.append({"age_band": lab, "income_band": inc, "product": code, "adults": n_adults, "insured": insured,
                                  "insured_share": insured / n_adults if n_adults else float("nan"),
                                  "avg_price": avg_price, "benchmark_price": own,

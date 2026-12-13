@@ -23,7 +23,7 @@ from dataclasses import MISSING, fields
 
 import numpy as np
 
-from deathstrain import capital, experience, operations, products, profit_test, shareholders, tables
+from deathstrain import capital, experience, operations, overview, products, profit_test, shareholders, tables
 from deathstrain.game_state import BasisChoice, ProfitCriterion
 from deathstrain.lapses import LapseAssumptions
 from deathstrain.market import MarketAssumptions
@@ -148,6 +148,7 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-PROG-HIVAGE": ("Convention", "15-49 is the usual window for HIV incidence"),
     "A-PROG-SCALE": ("Assumption", "multiplier on condition incidence read from the trait tables"),
     "A-PT-FLOOR": ("Convention", "floor reserves at 0 in the profit test"),
+    "A-FAIR-PROFIT": ("Placeholder", "what counts as a reasonable profit when the Market page says rivals charge more than a fair price"),
     "A-PT-STRESS": ("Placeholder", "the Level 2 stress set"),
     "A-PT-SURR": ("Placeholder", "surrender penalty (products.md section 5)"),
     "A-SEL-BROKER": ("Assumption", "order of magnitude from SA85-90 light select/ultimate ratios (scripts/selection_evidence.py); the round number is assumed"),
@@ -219,6 +220,8 @@ _EXTRAS = (
     ("A-POP-BOND", "data/traits/a_pop_bond.csv", "table", "Home loan by income band and age band"),
     ("A-PROD-PRIME", "products.DEFAULT_LOAN_RATE", products.DEFAULT_LOAN_RATE, "Loan rate of decreasing term (game prime)"),
     ("A-PT-FLOOR", "profit_test (floor argument)", True, "Negative reserves set to 0"),
+    ("A-FAIR-PROFIT", "overview.FAIR_CRITERION", f"profit margin {overview.FAIR_CRITERION[0]:.0%} at a {overview.FAIR_CRITERION[1]:.0%} risk discount rate",
+     "The fair price on the Market page: the price giving this after-tax profit margin on the engine's starter expenses"),
     ("A-PT-STRESS", "profit_test.A_PT_STRESS", "; ".join(f"{lab}" for lab, _ in profit_test.A_PT_STRESS), "The Level 2 stress set"),
     ("A-PT-SURR", "profit_test.ProfitSetup.surrender_penalty", 0.10, "Surrender value = (1 - penalty) x reserve"),
     ("A-TAB-FAR", "tables.A_TAB_FAR_RATIO", tables.A_TAB_FAR_RATIO, "Allowed range of an uploaded table's level against the reference"),

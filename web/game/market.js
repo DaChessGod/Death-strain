@@ -34,11 +34,11 @@ export function replayMarketTour() {
   const toDecisions = () => document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions" } }));
   startTour({ id: "market", steps: [
     { target: "#m-heatcard", title: "The market heatmap", body: `<p>Every square is a group of adults: their <b>age</b> down the side, their <b>monthly income</b> across the top. The number is the share of that group who already hold <b>${prod}</b> cover.</p>
-      <p><b>Darker teal means a bigger gap.</b> Few people there are insured, so there are customers nobody has reached yet. A ★ marks groups that are both under-insured and over-priced by rivals.</p>
+      <p><b>Darker teal means a bigger gap.</b> Few people there are insured, so there are customers nobody has reached yet. A ★ marks groups that are under-insured and where rivals are not pricing far below a fair, profitable price, so you could compete there and still make money.</p>
       <p class="note">Hover a square for exact figures, click one to price for that group, or switch product with the menu.</p>` },
     { target: "#m-opp", title: "Your team's key opportunity", body: s
-      ? `<p>Your analysts have gone through every square and flagged the best gap: adults aged <b>${s.age_band}</b> earning <b>${incomeOf(s.income_band).range}</b>, where few people hold cover and rivals who do sell charge more than they should.</p><p>Treat it as a lead, not an order: ask whether you can serve them profitably.</p>`
-      : `<p>Your analysts scan every square of the heatmap for a group that is both under-insured and over-priced. Right now none stands out, since rivals have thin books early on. Check back after a few quarters.</p>` },
+      ? `<p>Your analysts have gone through every square and flagged the best gap: adults aged <b>${s.age_band}</b> earning <b>${incomeOf(s.income_band).range}</b>, where few people hold cover and rivals are not undercutting a fair, profitable price.</p><p>Treat it as a lead, not an order: ask whether you can serve them profitably.</p>`
+      : `<p>Your analysts scan every square of the heatmap for a group that is both under-insured and not already undercut by rivals. Right now none stands out, since rivals have thin books early on. Check back after a few quarters.</p>` },
     { target: "#m-pos", title: "Your position", body: `<p>Your share of all policies in force, next to the industry average and the biggest rival. It is empty until you have sold something.</p>` },
     { target: "#m-trend", title: "Market share over time", body: `<p>One point per quarter. The <b>solid line is you</b>; the dashed lines are the industry average and the top rival.</p>
       <p>Climbing above the average means you are winning customers. A flat line means rivals are matching you; a falling one means you are losing business, usually on price or reach. It needs two quarters to draw.</p>` },
@@ -64,7 +64,7 @@ function heat() {
     <div class="scroll-x"><table class="heat"><thead><tr><th>Age</th>${INCOME.map((x) => `<th data-tip="<b>${x.name} a month</b> (${x.hint}).<p class='note'>Personal income including grants. About ${P(x.share, 0)} of adults are in this band.</p>">${x.name}</th>`).join("")}</tr></thead><tbody>
     ${bands.map((b) => `<tr><td>${b}</td>${[1, 2, 3, 4, 5].map((i) => cell(m.segments.find((s) => s.age_band === b && s.income_band === i && s.product === product))).join("")}</tr>`).join("")}</tbody></table></div>
     <div class="legend" style="margin-top:.6rem"><span><i style="background:rgba(34,184,196,.12)"></i>Well served (many already insured)</span>
-      <span><i style="background:rgba(34,184,196,.9)"></i>Gap in the market (few insured)</span><span>★ outlined = under-served and dear</span></div>
+      <span><i style="background:rgba(34,184,196,.9)"></i>Gap in the market (few insured)</span><span>★ outlined = under-served: few insured, and rivals not pricing far below a fair price</span></div>
     <div id="seg-read" class="seg-read note">Hover or focus a cell for exact figures. Click it to price for that segment.</div>
     <p class="note">Each cell is the share of adults in that age and income group who already hold this product. Columns are personal monthly income including grants (2025 rand); the lowest group is nearly half of all adults, so it holds many people but little spending power.</p>`;
 }
@@ -82,15 +82,17 @@ export function opportunityText(s, overall) {
   const inc = incomeOf(s.income_band), prod = productName(s.product);
   const gap = `There is a gap in the market for adults aged ${s.age_band} earning ${inc.range}: only <b>${P(s.insured_share)}</b> of the ${N(s.adults)} people in this group hold ${prod} cover, against ${P(overall)} across the whole market.`;
   if (s.avg_price == null || !isFinite(s.price_ratio))
-    return `<p>${gap}</p><p>Nobody has sold to them yet, so there is no rival price to beat. A fair price would be about R${s.benchmark_price.toFixed(2)} a year per R1,000 of cover.</p>`;
-  const more = (s.price_ratio - 1) * 100;
-  return `<p>${gap}</p><p>Those who do sell there charge about <b>${more.toFixed(0)}% more</b> than a fair price: R${s.avg_price.toFixed(2)} a year per R1,000 of cover on average, against R${s.benchmark_price.toFixed(2)}. On a R500,000 policy that is about R${N((s.avg_price - s.benchmark_price) * 500)} a year more than it should cost.</p>`;
+    return `<p>${gap}</p><p>Nobody has sold to them yet, so there is no rival price to beat. A fair price, one that earns a reasonable profit, would be about R${s.benchmark_price.toFixed(2)} a year per R1,000 of cover.</p>`;
+  const diff = (s.price_ratio - 1) * 100, own = `R${s.avg_price.toFixed(2)} a year per R1,000 of cover on average, against a fair R${s.benchmark_price.toFixed(2)}`;
+  if (diff >= 2) return `<p>${gap}</p><p>Those who do sell there charge about <b>${diff.toFixed(0)}% more</b> than a fair, profitable price: ${own}. On a R500,000 policy that is about R${N((s.avg_price - s.benchmark_price) * 500)} a year more than it should cost, so a fairer price could win them.</p>`;
+  if (diff > -2) return `<p>${gap}</p><p>Rivals charge roughly a fair price there (${own}), so the opening is in reaching these people, not in undercutting.</p>`;
+  return `<p>${gap}</p><p>Rivals charge about <b>${(-diff).toFixed(0)}% less</b> than a fair, profitable price (${own}), so there is little room to undercut them and still make money. The opening is in reaching these people.</p>`;
 }
 
 function opportunity() {
   const s = data.under_served[0];
   return `<div class="card" id="m-opp"><h3>🎯 <span class="teal">Key opportunity</span></h3>${s
-    ? `${opportunityText(s, data.overall_insured_share)}<p class="note">A fair price is the cost-plus rate the engine would set with its standard margin, before any niche discount. Click the matching cell on the heatmap to price for this group.</p>`
+    ? `${opportunityText(s, data.overall_insured_share)}<p class="note">A fair price is the price at which a policy earns a reasonable profit: an after-tax profit margin of 10% at a 12% risk discount rate (NPV above zero), on the engine's standard expenses. Click the matching cell on the heatmap to price for this group.</p>`
     : `<p class="note">No segment is clearly under-served yet. Rivals have thin books early on; check again after a few quarters.</p>`}</div>`;
 }
 

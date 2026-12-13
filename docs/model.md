@@ -184,6 +184,7 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 |---|---|---|---|---|---|
 | `A-CHK-IMPR` | `scripts/broker_ae_check.py` | 0.01 | Assumption | Mortality improvement a year applied to SA85-90 in the A/E check (not in the game) | No sourced South African improvement rate found (the ASSA 1995-98 assured lives study gives none); used only by scripts/broker_ae_check.py |
 | `A-EXP-FULL` | `experience.N_FULL` | 1082 | Convention | Expected deaths for full credibility | Limited-fluctuation full credibility, (1.645/0.05)^2 = 1,082 deaths (Klugman et al. 2009; sources.md) |
+| `A-FAIR-PROFIT` | `overview.FAIR_CRITERION` | profit margin 10% at a 12% risk discount rate | Placeholder | The fair price on the Market page: the price giving this after-tax profit margin on the engine's starter expenses | what counts as a reasonable profit when the Market page says rivals charge more than a fair price |
 | `A-LAP-ETA` | `lapses.LapseAssumptions.health_eta` | 0.3 | Assumption | eta: healthier people lapse more, w * exp(-eta * r) | adverse lapse selection (healthy lives leave first); direction from the spec, size chosen for play |
 | `A-LAP-FEE` | `lapses.LapseAssumptions.survey_fee` | 400000 | Placeholder | Price of the lapse survey (rand) | price of the paid lapse survey |
 | `A-LAP-GAPMAX` | `lapses.LapseAssumptions.gap_max` | 1 | Assumption | Highest price gap counted | clip on the price gap |
