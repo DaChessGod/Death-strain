@@ -3,6 +3,7 @@
 //   startTour({ id: "market", steps: [{ target: "#m-heat", title: "…", body: "<p>…</p>" }, …] })
 // The spotlit element stays fully usable (hover, click, menus); everything else is dimmed, blocked and the page cannot scroll.
 // A step may set `place: "right"` to put the card beside a tall target. Call `relayoutTour()` after redrawing the page under a tour.
+// A step may carry `before()`, run just before it is shown (to open a tab or section its target lives in).
 // A step with no target is shown centred. The last step may carry `actions: [{ label, run, ghost }]` in place of Next
 // (e.g. "Go to Decisions"). A tour is remembered as seen under its id; `tourSeen(id)` / `resetTours()` manage that.
 const KEY = "deathstrain.tours.v1";
@@ -59,6 +60,7 @@ export function startTour({ id, steps, onEnd }) {
 
   function render() {
     const s = steps[i], last = i === steps.length - 1;
+    s.before?.(); // e.g. open a tab or a section so the target exists
     root.querySelector(".tour-step").textContent = `Step ${i + 1} of ${steps.length}`;
     pop.querySelector("h3").textContent = s.title;
     pop.querySelector(".tour-body").innerHTML = s.body;

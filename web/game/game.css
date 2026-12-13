@@ -257,3 +257,24 @@ th[data-tip] { text-decoration: underline dotted var(--faint); text-underline-of
 .tour-btns button { padding: .4rem .9rem; }
 label[data-tip] > span:first-child { text-decoration: underline dotted var(--faint); text-underline-offset: 3px; width: fit-content; }
 td[data-tip] { text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
+
+/* explanation (?) marks and inline table notes (decisions-help.js) */
+.qm { display: inline-flex; align-items: center; justify-content: center; width: 1.05rem; height: 1.05rem; margin-left: .2rem; border: 1px solid var(--line2); border-radius: 50%; font-size: .68rem; color: var(--muted); cursor: help; vertical-align: middle; }
+.qm:hover, .qm:focus { color: #fff; border-color: #fff; }
+.tbl-info { font-size: .74rem; line-height: 1.35; }
+/* marketing / distribution / underwriting / staffing tabs (decisions-tabs.js) */
+.locked { margin-top: 1rem; padding: .7rem .9rem; border: 1px dashed var(--line2); border-radius: var(--radius); background: rgba(255,255,255,.02); }
+.lk-hd { margin-bottom: .4rem; }
+.lk-item { display: flex; gap: .6rem; padding: .3rem 0; opacity: .75; cursor: help; border-top: 1px solid var(--line); }
+.lk-item:first-of-type { border-top: 0; } .lk-item b { min-width: 14rem; } .lk-item span { color: var(--muted); font-size: .8rem; }
+.lk-item:hover, .lk-item:focus { opacity: 1; }
+table.cmp { width: 100%; font-size: .8rem; } table.cmp td, table.cmp th { vertical-align: top; text-align: left; padding: .35rem .5rem; }
+table.uwt { font-size: .74rem; }
+table.reach { font-size: .8rem; width: 100%; } table.reach td { padding: .15rem .4rem; white-space: nowrap; }
+.bar { display: inline-block; height: .6rem; border-radius: 3px; vertical-align: middle; max-width: 60%; } .bar.b { background: var(--blue, #4f8cf0); } .bar.d { background: #22b8c4; }
+.mkt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin: .8rem 0; }
+.card.inner { background: rgba(255,255,255,.03); } .big { font-size: 1.8rem; font-weight: 700; } .mini { display: flex; justify-content: space-between; font-size: .85rem; }
+.lq { margin: .8rem 0; }
+@media (max-width: 768px) { .mkt-grid { grid-template-columns: 1fr; } .lk-item { flex-direction: column; } }
+table.staff { width: 100%; } table.staff td { vertical-align: top; } table.staff td:first-child { width: 46%; } table.staff td:not(:first-child) { white-space: nowrap; }
+table.staff input { width: 4.2rem; } table.staff .inp { white-space: nowrap; }

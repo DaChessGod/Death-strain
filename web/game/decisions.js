@@ -1,6 +1,8 @@
 // Claude-written. Decisions screen (docs/ui-plan.md, stage 4): Core/Advanced sections, change summary, a live impact preview
 // from engine calculations (game_api.impact_preview), key considerations, one "Run quarter" button. The draft is kept.
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
+import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
+import { INTEREST_HELP, LAPSE_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
 
 const num = (id) => parseFloat($(id).value);
 const opt = (list, sel) => list.map((v) => `<option ${v === sel ? "selected" : ""}>${v}</option>`).join("");
@@ -35,24 +37,24 @@ export async function loadDecisions(pyWorker, force = false) {
   py = pyWorker;
   if (view && !force) return;
   view = await py.game("setup_view");
+  let rep = null; try { rep = await py.game("last_report"); } catch {}
   const v = view, ch = v.choices, line = v.products.level_term;
   const a = line.assumptions, c = line.criterion, pb = v.pricing_basis, rb = v.reserving_basis, sh = v.shares;
-  const staff = ch.roles.map((r) => `<tr><td>${r.replaceAll("_", " ")}</td><td>${v.staff[r]}${v.hires_arriving[r] ? ` (+${v.hires_arriving[r]} arriving)` : ""}</td>
-      <td>${R(v.costs.salary[r])}</td><td>${U(`<input id="hire-${r}" type="number" min="0" value="0">`, "people")}</td><td>${U(`<input id="fire-${r}" type="number" min="0" value="0">`, "people")}</td></tr>`).join("");
   const panel = (id, body) => `<div class="panel" data-sec="${id}" hidden><div class="hd"><h3>${SEC_TITLE[id]}</h3></div>${body}</div>`;
   const nav = (list) => list.map(([id, t]) => `<button class="subnav" data-sec="${id}">${t}</button>`).join("");
   $("decisions-form").innerHTML = `
   ${v.first_set_up ? `<p class="info" style="margin-bottom:1rem"><b>Set-up quarter.</b> Price, basis and launch changes are free and immediate now. After this they are actuarial projects that wait for a free actuary. Running with no changes applies a starter plan.</p>` : ""}
-  <div class="card levers"><div class="hd"><h3>Key levers</h3><span class="note">the three that move results most</span>
-    <label class="note" style="margin-left:auto">Starter presets <select id="preset"><option value="">Choose…</option><option value="starter">Recommended starter</option><option value="cautious">Cautious</option><option value="growth">Aggressive growth</option></select></label></div>
+  <div class="card levers" id="levers-card"><div class="hd"><h3>Key levers</h3><span class="note">the three that move results most</span>
+    <button class="ghost" data-act="tour" style="margin-left:auto">Tour this page</button>
+    <label class="note" id="preset-label" data-tip="${tip(presetHelp)}">Starter presets <select id="preset"><option value="">Choose…</option><option value="starter">Recommended starter</option><option value="cautious">Cautious</option><option value="growth">Aggressive growth</option></select></label></div>
     <div class="lev-grid">
-      <div class="lev"><label for="p-margin-r" data-explain="margin">Margin (loading)</label><div class="lev-row"><input id="p-margin-r" type="range" min="0" max="0.5" step="0.01" value="${a.margin}">
+      <div class="lev"><label for="p-margin-r" data-explain="margin" data-tip="${tip(TIP.margin)}">Margin (loading) ${q(TIP.margin)}</label><div class="lev-row"><input id="p-margin-r" type="range" min="0" max="0.5" step="0.01" value="${a.margin}">
         ${U(`<input id="p-margin" type="number" step="0.01" value="${a.margin}" style="width:5rem">`, "× premium")}</div><div class="note" id="margin-pct"></div></div>
-      <div class="lev"><label for="m-budget" data-explain="marketing">Marketing budget</label><div class="lev-row">${U(`<input id="m-budget" type="number" step="100000" value="${v.marketing_budget}" style="width:9rem">`, "R a quarter")}</div></div>
-      <div class="lev"><label>Distribution channels</label><div class="lev-row">
-        <label class="inline"><input id="ch-broker" type="checkbox" ${v.channels_on.broker ? "checked" : ""}> Broker ${v.broker_agreement_step < 0 ? "(needs agreement)" : ""}</label>
-        <label class="inline"><input id="ch-direct" type="checkbox" ${v.channels_on.direct ? "checked" : ""}> Direct</label></div></div>
-    </div></div>
+      <div class="lev"><label for="m-budget" data-explain="marketing" data-tip="${tip(TIP.marketing)}">Marketing budget ${q(TIP.marketing)}</label><div class="lev-row">${U(`<input id="m-budget" type="number" step="100000" value="${v.marketing_budget}" style="width:9rem">`, "R a quarter")}</div></div>
+      <div class="lev"><label data-tip="${tip(TIP.channels)}">Distribution channels ${q(TIP.channels)}</label><div class="lev-row">
+        <label class="inline" data-tip="${tip(TIP.broker)}"><input id="ch-broker" type="checkbox" ${v.channels_on.broker ? "checked" : ""}> Broker ${v.broker_agreement_step < 0 ? "(needs agreement)" : ""}</label>
+        <label class="inline" data-tip="${tip(TIP.direct)}"><input id="ch-direct" type="checkbox" ${v.channels_on.direct ? "checked" : ""}> Direct</label></div></div>
+    </div><div id="preset-info"></div></div>
   <div class="dec-layout">
     <nav class="dec-nav card">
       <div class="subhead">Core decisions</div>${nav(CORE)}
@@ -62,36 +64,33 @@ export async function loadDecisions(pyWorker, force = false) {
     <div class="dec-main card">
       ${panel("pricing", `
         <div id="seg-banner"></div>
-        <div class="slider"><label for="p-scale-r">Premium level vs the rate card you would otherwise charge</label>
+        <p class="note" style="margin-top:0">${RATE_CARD}</p>
+        <div class="slider"><label for="p-scale-r" data-tip="${tip(SCALE_HELP)}">Premium level vs the rate card you would otherwise charge ${q(SCALE_HELP)}</label>
           <div style="display:flex;gap:.8rem;align-items:center"><input id="p-scale-r" type="range" min="0.7" max="1.4" step="0.01" value="1" style="flex:1;padding:0">
           ${U(`<input id="p-scale" type="number" step="0.01" value="1" style="width:5.5rem">`, "× rate card")}</div>
           <div class="note">Current: 1.00 × rate card. Below 1 sells more; above 1 sells less. The margin (key levers above) sets the rate card itself.</div></div>
-        <details class="grp"><summary>Expenses and commission <span class="note">per-policy cost assumptions</span></summary><div class="grid">
-          <label>Initial expense per policy ${U(`<input id="p-I" type="number" value="${a.initial_expense}">`, "R")}</label>
-          <label>Renewal expense per policy ${U(`<input id="p-e" type="number" value="${a.renewal_expense}">`, "R a year")}</label>
-          <label>Claim expense ${U(`<input id="p-f" type="number" value="${a.claim_expense}">`, "R per claim")}</label>
-          <label>Initial commission ${U(`<input id="p-c0" type="number" step="0.01" value="${a.commission_initial}">`, "× premium")}</label>
-          <label>Renewal commission ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label></div></details>
-        <details class="grp"><summary>Pricing basis <span class="note">mortality table, multiplier, interest</span></summary><div class="grid">
-          <label>Pricing table <select id="b-table">${opt(v.bases, pb.table)}</select></label>
-          <label>Multiplier m ${U(`<input id="b-m" type="number" step="0.01" value="${pb.multiplier}">`, "× table")}</label>
-          <label>Interest i ${U(`<input id="b-i" type="number" step="0.005" value="${pb.interest}">`, "a year")}</label></div></details>
-        <details class="grp"><summary>Profit-test rule <span class="note">the standard a price must meet</span></summary><div class="grid">
-          <label>Rule <select id="c-kind">${opt(ch.profit_criteria, c.kind)}</select></label>
-          <label>Target ${U(`<input id="c-target" type="number" step="0.01" value="${c.target}">`, "fraction")}</label>
-          <label class="inline"><input id="p-lapses" type="checkbox" ${line.lapses_in_pricing ? "checked" : ""}> Allow for lapses in pricing</label></div></details>`)}
-      ${panel("marketing", `<p>The budget and channels are the <b>key levers</b> at the top of this screen, because they move sales the most. Today: ${R(v.marketing_budget)} a quarter.</p>
-        <p class="note">Marketing reaches shoppers on the direct channel. Spending far beyond what your underwriters can process only turns buyers away.</p>`)}
-      ${panel("distribution", `<div class="grid"><label class="inline"><input id="sign-broker" type="checkbox"> Sign a broker agreement ${U("", R(v.costs.broker_fee) + " one-off")}</label></div>
-        <p class="note">Turn the broker and direct channels on or off in the key levers above. Broker status: ${v.broker_agreement_step < 0 ? "no agreement yet" : "agreement signed"}.</p>`)}
-      ${panel("underwriting", `<div class="grid">
-        <label>Underwriting, broker <select id="uw-broker">${opt(ch.underwriting, v.underwriting.broker)}</select></label>
-        <label>Underwriting, direct <select id="uw-direct">${opt(ch.underwriting, v.underwriting.direct)}</select></label></div>`)}
-      ${panel("staffing", `<table><thead><tr><th>Role</th><th>Now</th><th>Cost a year</th><th>Hire</th><th>Let go</th></tr></thead><tbody>${staff}</tbody></table>`)}
+        <details class="grp" id="grp-expenses"><summary>Expenses and commission <span class="note">per-policy cost assumptions</span></summary><div class="grid">
+          <label data-tip="${tip(costTip("I"))}"><span>Initial expense per policy ${q(costTip("I"))}</span> ${U(`<input id="p-I" type="number" value="${a.initial_expense}">`, "R")}</label>
+          <label data-tip="${tip(costTip("e"))}"><span>Renewal expense per policy ${q(costTip("e"))}</span> ${U(`<input id="p-e" type="number" value="${a.renewal_expense}">`, "R a year")}</label>
+          <label data-tip="${tip(costTip("f"))}"><span>Claim expense ${q(costTip("f"))}</span> ${U(`<input id="p-f" type="number" value="${a.claim_expense}">`, "R per claim")}</label>
+          <label data-tip="${tip(costTip("c0"))}"><span>Initial commission ${q(costTip("c0"))}</span> ${U(`<input id="p-c0" type="number" step="0.01" value="${a.commission_initial}">`, "× premium")}</label>
+          <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label></div></details>
+        <details class="grp" id="grp-basis"><summary>Pricing basis <span class="note">mortality table, multiplier, interest</span></summary><div class="grid">
+          <label><span>Pricing table ${q(tableHelp(pb.table))}</span> <select id="b-table">${opt(v.bases, pb.table)}</select></label>
+          <label data-tip="${tip(MULT_HELP)}">Multiplier m ${U(`<input id="b-m" type="number" step="0.01" value="${pb.multiplier}">`, "× table")}</label>
+          <label data-tip="${tip(INTEREST_HELP)}"><span>Interest i ${q(INTEREST_HELP)}</span> ${U(`<input id="b-i" type="number" step="0.005" value="${pb.interest}">`, "a year")}</label></div><div class="note tbl-info" id="b-table-info"></div></details>
+        <details class="grp" id="grp-profit"><summary>Profit-test rule <span class="note">the standard a price must meet</span></summary><div class="grid">
+          <label data-tip="${tip(RULE_HELP)}"><span>Rule ${q(RULE_HELP)}</span> <select id="c-kind">${opt(ch.profit_criteria, c.kind)}</select></label>
+          <label><span>Target <span id="c-target-q"></span></span> ${U(`<input id="c-target" type="number" step="0.01" value="${c.target}">`, "fraction")}</label>
+                    <label class="inline" data-tip="${tip(LAPSE_HELP)}"><input id="p-lapses" type="checkbox" ${line.lapses_in_pricing ? "checked" : ""}> Allow for lapses in pricing ${q(LAPSE_HELP)}</label></div><div class="note tbl-info" id="c-info"></div></details>`)}
+      ${panel("marketing", marketingPanel(v, rep))}
+      ${panel("distribution", distributionPanel(v))}
+      ${panel("underwriting", underwritingPanel(v, rep))}
+      ${panel("staffing", staffingPanel(v))}
       ${panel("reserving", `<div class="grid">
-        <label>Table <select id="r-table">${opt(v.bases, rb.table)}</select></label>
+        <label><span>Table ${q(tableHelp(rb.table))}</span> <select id="r-table">${opt(v.bases, rb.table)}</select></label>
         <label>Multiplier m ${U(`<input id="r-m" type="number" step="0.01" value="${rb.multiplier}">`, "× table")}</label>
-        <label>Interest i ${U(`<input id="r-i" type="number" step="0.005" value="${rb.interest}">`, "a year")}</label></div>`)}
+        <label>Interest i ${U(`<input id="r-i" type="number" step="0.005" value="${rb.interest}">`, "a year")}</label></div><div class="note tbl-info" id="r-table-info"></div>`)}
       ${panel("reinsurance", `<div class="grid">
         <label>New treaty <select id="t-kind"><option value="">none</option>${opt(ch.treaty_kinds)}</select></label>
         <label>Share ceded ${U(`<input id="t-share" type="number" step="0.05" value="0.3">`, "fraction")}</label>
@@ -114,7 +113,7 @@ export async function loadDecisions(pyWorker, force = false) {
         <label>Office now: ${v.office.size}${v.office.owned ? " (owned)" : " (rented)"}. Move to <select id="o-move"><option value="">stay</option>${opt(ch.office_sizes)}</select></label>
         <label class="inline"><input id="o-buy" type="checkbox"> Buy the office</label>
         <label class="inline"><input id="o-sell" type="checkbox" ${v.office.owned ? "" : "disabled"}> Sell the office</label></div>`)}
-      <label class="note" style="display:block;margin-top:1rem">Your note (kept in the history)<input id="d-note" type="text" maxlength="2000" style="width:100%"></label>
+      <label class="note" id="note-field" data-tip="${tip(NOTE_HELP)}" style="display:block;margin-top:1rem">Your note (kept in the history) ${q(NOTE_HELP)}<input id="d-note" type="text" maxlength="2000" style="width:100%"></label>
     </div>
     <aside class="dec-side">
       <div class="card" id="considerations"></div>
@@ -126,19 +125,31 @@ export async function loadDecisions(pyWorker, force = false) {
     <button class="ghost" data-act="reset">Reset to current</button>
     <button data-act="run" id="run-btn">Run quarter →</button></div>`;
   const f = $("decisions-form");
-  f.oninput = f.onchange = (e) => { syncScale(e); if (e.target.id === "preset") { applyPreset(e.target.value); e.target.value = ""; } touched(); };
+  f.oninput = f.onchange = (e) => { syncScale(e); if (e.target.id === "preset") { if (e.target.value) { applyPreset(e.target.value); $("preset-info").innerHTML = presetCard(e.target.value); e.target.value = ""; } } syncHelp(); touched(); };
   f.onclick = (e) => {
     if (e.target.closest("[data-act=reset]")) { loadDecisions(py, true); return; }
+    if (e.target.closest("[data-act=tour]")) { replayDecisionsTour(); return; }
     const sub = e.target.closest(".subnav"); if (sub) openSection(sub.dataset.sec);
     if (e.target.closest("#adv-toggle")) toggleAdv();
   };
   openSection(section);
   syncScale();
+  syncHelp();
   touched();
 }
 
+/** Table descriptions and the profit-rule hint follow what is selected. */
+function syncHelp() {
+  for (const [sel, box] of [["b-table", "b-table-info"], ["r-table", "r-table-info"]]) if ($(sel)) $(box).innerHTML = tableHelp($(sel).value);
+  syncMarketing(view); syncUnderwriting(view);
+  if ($("c-kind")) { $("c-info").innerHTML = ruleHint($("c-kind").value); $("c-target-q").innerHTML = q(ruleHint($("c-kind").value)); }
+}
+
+/** The guided tour of this page (also offered from the guide card). */
+export function replayDecisionsTour() { if (view) startDecisionsTour({ openSection }); }
+
 function syncScale(e) {
-  const pair = [["p-scale-r", "p-scale"], ["p-margin-r", "p-margin"]];
+  const pair = [["p-scale-r", "p-scale"], ["p-margin-r", "p-margin"], ["m-budget-r", "m-budget"]];
   for (const [r, n] of pair) {
     if (e?.target?.id === r) $(n).value = $(r).value;
     if (e?.target?.id === n) $(r).value = $(n).value;

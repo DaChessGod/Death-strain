@@ -1,0 +1,133 @@
+// Claude-written. The Marketing, Distribution, Underwriting and Staffing tabs of Decisions: explanations, live read-outs from the
+// engine's own assumptions (setup_view.ops_info) and "unlocks later" markers. Facts: docs/growth.md §4.3 to §4.6 and §7, operations.py, market.py.
+// Rule (Devon, 13 Dec): wherever a feature will come through an upgrade, show it as locked with how it might be reached.
+import { INCOME } from "./market.js";
+import { $, N, P, R } from "./ui.js";
+import { q, tip } from "./decisions-help.js";
+
+/** A block of "locked" teasers. items: [{ name, what, how }]. These are planned or documented ideas, not built. */
+export const locked = (items, title = "Unlocks later") => `<div class="locked"><div class="lk-hd">🔒 <b>${title}</b> <span class="note">not available yet: shown so you know what to aim for</span></div>
+  ${items.map((i) => `<div class="lk-item" tabindex="0" data-tip="${tip(`<b>${i.name}</b><p>${i.what}</p><p class='note'>How you might get there: ${i.how}</p>`)}"><b>${i.name}</b><span>${i.how}</span></div>`).join("")}</div>`;
+
+const reachFactor = (v, budget) => 1 - Math.exp(-budget / v.ops_info.marketing_m0);
+const bars = (rows) => `<table class="reach"><thead><tr><th>Income a month</th><th>Broker</th><th>Direct</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.name}</td>
+  <td><i class="bar b" style="width:${(r.b * 100).toFixed(0)}%"></i> ${P(r.b, 0)}</td><td><i class="bar d" style="width:${(r.d * 100).toFixed(0)}%"></i> ${P(r.d, 1)}</td></tr>`).join("")}</tbody></table>`;
+
+const ch = (rep, i) => (Array.isArray(rep?.new_business) ? rep.new_business[i] : null);
+const lastQuarter = (rep, extra = "") => rep ? `<div class="info lq"><b>Last quarter:</b> ${N(rep.new_business?.reduce?.((a, b) => a + b, 0))} new policies sold${rep.lost_sales ? `, <b>${N(rep.lost_sales)} applicants lost for lack of underwriter time</b>` : ""}${rep.declined ? `, ${N(rep.declined)} declined at underwriting` : ""}.${extra}</div>` : `<div class="note lq">Nothing to compare yet: results from the last quarter appear here after you run one.</div>`;
+
+// ---------- marketing ----------
+export function marketingPanel(v, rep) {
+  const o = v.ops_info, uw = v.staff.underwriter, cap = uw * o.uw_capacity * o.dt;
+  const direct = ch(rep, 1), perPolicy = direct > 0 ? v.marketing_budget / direct : null;
+  return `<p>Marketing buys <b>reach on the direct channel</b>: the share of shoppers who ever hear of you. It is a cost every quarter, whether or not it sells. With no budget you make no direct sales at all.</p>
+    <div class="slider"><label for="m-budget-r">Marketing budget ${q("The same number as the key lever at the top. Set it with this slider or the box up there; they move together.")}</label>
+      <div style="display:flex;gap:.8rem;align-items:center"><input id="m-budget-r" type="range" min="0" max="3000000" step="50000" value="${v.marketing_budget}" style="flex:1;padding:0"><b id="mkt-amt"></b><span class="note">a quarter</span></div></div>
+    <div class="mkt-grid"><div class="card inner"><div class="note">Share of reachable shoppers you reach</div><div class="big" id="mkt-reach"></div>
+      <div class="note" id="mkt-marginal"></div></div>
+      <div class="card inner"><div class="note">Reach at some budgets (diminishing returns)</div>${[250000, 500000, 1000000, 2000000].map((m) => `<div class="mini"><span>${R(m)}</span><b>${P(reachFactor(v, m), 0)}</b></div>`).join("")}</div></div>
+    <p class="note">Reach = 1 − e<sup>−budget ÷ ${R(o.marketing_m0)}</sup>, so the first rand works hardest. Spend beyond what your underwriters can process turns buyers away: your <b>${uw}</b> underwriter${uw === 1 ? "" : "s"} can assess about <b>${N(cap)}</b> full applications a quarter.</p>
+    <div id="mkt-by-income"></div>
+    ${lastQuarter(rep, perPolicy ? ` Marketing cost per direct policy sold: <b>${R(perPolicy)}</b> (your current budget ÷ direct sales).` : "")}
+    <p class="note"><b>What to do here:</b> raise the budget until the extra reach stops being worth it, hire underwriters before you do (Staffing), and compare the cost per direct policy with what a policy is worth in the profit test.</p>
+    ${locked([{ name: "Spread marketing across products", what: "Today you sell one product, so all the budget goes to it. With several products you will split the budget between them.", how: "launch a second product (product actuary, Staffing; launch needs cover of at least 1.5)" },
+      { name: "Brand building", what: "Marketing that lifts how buyers see you over years, not just this quarter's reach.", how: "later extension, not designed yet" },
+      { name: "Consumer research", what: "Find out how buyers react to price for each product, so you can price with less guessing.", how: "a research purchase tied to model upgrades (planned)" }])}`;
+}
+export function syncMarketing(v) {
+  if (!$("mkt-amt")) return;
+  const m = parseFloat($("m-budget").value) || 0, f = reachFactor(v, m), o = v.ops_info;
+  $("mkt-amt").textContent = R(m);
+  $("mkt-reach").textContent = P(f, 0);
+  $("mkt-marginal").textContent = `The next R100,000 adds about ${(100 * (reachFactor(v, m + 100000) - f)).toFixed(1)} points of reach.`;
+  const rows = INCOME.map((x, i) => ({ name: x.short, b: o.reach_broker[i], d: o.reach_direct[i] * f }));
+  $("mkt-by-income").innerHTML = `<div class="note" style="margin:.4rem 0">Share of each income group your direct channel reaches at this budget (broker reach for comparison; it does not depend on marketing):</div>${bars(rows)}`;
+  if ($("m-budget-r")) $("m-budget-r").value = Math.min(3_000_000, m);
+}
+
+// ---------- distribution ----------
+export function distributionPanel(v) {
+  const o = v.ops_info, f = reachFactor(v, v.marketing_budget), signed = v.broker_agreement_step >= 0, opens = v.broker_agreement_step > v.step;
+  const status = !signed ? "No broker agreement yet." : opens ? "Agreement signed: the broker channel opens next quarter." : "Agreement signed and in force.";
+  return `<p>A <b>channel</b> is the route by which buyers find you. You can sell through brokers, direct, or both. They differ in who they reach, what they cost and how long the customers stay.</p>
+    <table class="cmp"><thead><tr><th></th><th>Broker</th><th>Direct</th></tr></thead><tbody>
+      <tr><td>Who sells</td><td>Independent advisers, who put your product in front of their clients</td><td>Your own website and call centre</td></tr>
+      <tr><td>Set-up cost</td><td>${R(v.costs.broker_fee)} signing fee, once</td><td>None</td></tr>
+      <tr><td>Running cost</td><td>Commission on every policy sold (set under Pricing: initial and renewal)</td><td>Your marketing budget, spent whether or not it sells</td></tr>
+      <tr><td>Reach</td><td>${P(o.reach_broker[0], 0)} of the lowest income group to ${P(o.reach_broker[4], 0)} of the highest</td><td>${P(o.reach_direct[0], 0)} to ${P(o.reach_direct[4], 0)}, times your marketing reach; cut to ${P(o.direct_old_factor, 0)} from age ${o.direct_old_age}</td></tr>
+      <tr><td>Lapses (years 1, 2, 3+)</td><td>${o.lapse_broker.map((x) => P(x, 0)).join(" / ")} a year</td><td>${o.lapse_direct.map((x) => P(x, 0)).join(" / ")} a year</td></tr>
+      <tr><td>Best for</td><td>Wealthier buyers, fast growth, steady books</td><td>Cheaper policies, a lean cost base, price-driven buyers</td></tr></tbody></table>
+    <div class="info" style="margin:.8rem 0"><b>What signing a broker agreement does.</b> You pay the one-off ${R(v.costs.broker_fee)} fee and the broker channel switches on from the <b>next quarter</b>. From then on, brokers can sell your policies and you pay them commission only when they sell (so a broker costs nothing until it works), at the rates in Pricing. When a person can be reached by both channels, about ${P(o.broker_pref, 0)} choose the broker. You can switch the channel off again without losing the agreement.<br><b>Status:</b> ${status}</div>
+    <div class="grid" style="max-width:34rem"><label class="inline"><input id="sign-broker" type="checkbox"> Sign a broker agreement ${q("One-off fee. Opens the broker channel from next quarter. Commission is then paid per policy sold.")} <em class="note">${R(v.costs.broker_fee)} one-off</em></label></div>
+    <div class="note" style="margin:.6rem 0">Switch each channel on or off in the key levers at the top of this page. How far each reaches, by income group (direct at your marketing budget of ${R(v.marketing_budget)}):</div>
+    ${bars(INCOME.map((x, i) => ({ name: x.short, b: o.reach_broker[i], d: o.reach_direct[i] * f })))}
+    ${locked([{ name: "A sales force (tied agents)", what: "Your own agents, paid a salary plus commission. A third channel with its own reach, costs and lapses.", how: "later: needs hiring and a larger office (documented in the growth design, not built)" },
+      { name: "More distribution agreements", what: "Agreements with different kinds of distributors, each with its own reach and terms.", how: "not designed yet: your suggestions welcome" }])}`;
+}
+
+// ---------- underwriting ----------
+export const UW_LABEL = { full: "Full medical underwriting", simplified: "Simplified (questionnaire)", none: "None (guaranteed issue)" };
+export function uwTable(v) {
+  const o = v.ops_info, th = o.decline_threshold, cost = { full: o.medical_full, simplified: o.medical_simplified, none: 0 };
+  const time = (k) => o.uw_units[k] ? `${o.uw_units[k] === 1 ? "1 unit" : "¼ unit"} per application: about ${N(o.uw_capacity * o.dt / o.uw_units[k])} a quarter per underwriter` : "none";
+  const rows = [
+    ["Underwriter time", ["full", "simplified", "none"].map(time)],
+    ["Cost per application", ["full", "simplified", "none"].map((k) => R(cost[k]))],
+    ["What you learn about the buyer", ["Smoker status, weight (BMI), medical conditions, HIV, occupation", "Smoker status and the conditions the buyer declares. No HIV test or weight", "Nothing"]],
+    ["Who is turned away", [`Anyone whose visible risk is more than ${th}× normal mortality`, `Declared conditions that put them above ${th}× normal`, "Nobody"]],
+    ["Upside", ["Keeps out the worst risks, so deaths run close to the table.", "A quarter of the underwriter time and a sixth of the cost: much faster growth.", "No underwriter time and no medical fees: sales limited only by reach."]],
+    ["Downside", ["Slow and costly: few applications per underwriter, a medical fee on every one.", "Misses what the buyer does not declare, so more bad risks get in.", "You collect the people every other insurer declined: expect deaths well above the table in the first years."]],
+  ];
+  return `<table class="cmp uwt"><thead><tr><th></th><th>Full medical</th><th>Simplified (questionnaire)</th><th>None (guaranteed issue)</th></tr></thead><tbody>
+    ${rows.map(([h, c]) => `<tr><td><b>${h}</b></td>${c.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+export function underwritingPanel(v, rep) {
+  const sel = (id, ch, cur) => `<label>Underwriting, ${ch} ${q("Pick how closely you check applicants on this channel. The table above says what each level means; the box under the choice says what it means for your capacity.")}
+    <select id="${id}">${Object.entries(UW_LABEL).map(([k, t]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${t}</option>`).join("")}</select><span class="note" id="${id}-info"></span></label>`;
+  return `<p>Underwriting is how closely you check a buyer before you accept them. It costs underwriter time and money, and it is your defence against people who know they are unwell and buy anyway.</p>
+    ${uwTable(v)}
+    <div class="grid" style="margin-top:.8rem">${sel("uw-broker", "broker channel", v.underwriting.broker)}${sel("uw-direct", "direct channel", v.underwriting.direct)}</div>
+    <div class="info" style="margin:.8rem 0"><b>Why it matters.</b> The people you turn away are still shopping, and they end up at whoever does not check. If you check less than rivals, you collect their declines and your deaths show it within the first one or two policy years. Watch actual over expected deaths by duration (A/E) in the quarterly report: early claims above the table are the warning sign.</div>
+    <div class="note" id="uw-capacity"></div>
+    ${lastQuarter(rep)}
+    ${locked([{ name: "Rating loadings", what: "Instead of declining a risky applicant, accept them at a higher premium that matches their risk.", how: "later extension to underwriting, not built" },
+      { name: "Waiting periods", what: "Guaranteed-issue cover that only pays full claims after a waiting period, cutting the cost of anti-selection.", how: "later extension, not built" }])}`;
+}
+export function syncUnderwriting(v) {
+  if (!$("uw-broker")) return;
+  const o = v.ops_info, uw = v.staff.underwriter, scale = 1 + o.scale_max;
+  const cap = (lvl) => !o.uw_units[lvl] ? "no limit from underwriter time" : `about ${N(uw * o.uw_capacity * o.dt / o.uw_units[lvl])} applications a quarter with your ${uw} underwriter${uw === 1 ? "" : "s"} (up to ${N(uw * o.uw_capacity * o.dt * scale / o.uw_units[lvl])} with a big book)`;
+  const text = { full: "Checks every trait. ", simplified: "Checks smoking and declared conditions. ", none: "No checks. " };
+  for (const id of ["uw-broker", "uw-direct"]) $(id + "-info").textContent = `${text[$(id).value]}Capacity: ${cap($(id).value)}.`;
+  $("uw-capacity").innerHTML = `Applications beyond your underwriters' time are <b>lost sales</b>, and people you accept are charged a medical fee (${R(o.medical_full)} full, ${R(o.medical_simplified)} simplified).`;
+}
+
+// ---------- staffing ----------
+export const ROLE = {
+  underwriter: { what: (o) => `Assesses applications. One full-medical underwriter handles about ${N(o.uw_capacity * o.dt)} a quarter; simplified uses a quarter of the time. Applicants beyond capacity are lost.`,
+    unlocks: "More growth, and a safer book: capacity is what lets marketing and brokers turn into sales." },
+  operations: { what: (o) => `Looks after policies already in force, about ${N(o.ops_capacity)} each. Above that, extra policies are outsourced at ${R(o.outsource_fee)} a year each.`,
+    unlocks: "A bigger book at a low cost per policy. They also handle claims." },
+  actuary_valuation: { what: () => `The head of your actuarial function (a licensed insurer must keep one). Does the year-end valuation, which takes them in the fourth quarter, and does reserving-basis changes and helps with launches. Otherwise a generalist who can also run pricing projects.`,
+    unlocks: "Reserving-basis changes (Advanced), launches with a product actuary, and a first model upgrade." },
+  actuary_pricing: { what: () => `Runs repricing, pricing-basis changes and model upgrades. Each pricing actuary does one project at a time, so more of them means changes arrive sooner.`,
+    unlocks: "Model upgrades: level 1 gives the full profit-test grid with NPV, IRR and margin; level 2 adds stress tests and capital." },
+  actuary_product: { what: () => `Builds and launches new products, with a valuation actuary helping. A launch also needs your cover ratio at 1.5 or above.`,
+    unlocks: "New products beyond level term (decreasing term, endowment), each with its own heatmap on the Market page." },
+};
+const roleTip = (r, o) => { const x = ROLE[r]; return `<b>${r.replaceAll("_", " ")}</b><p>${x.what(o)}</p><p><b>What it opens up:</b> ${x.unlocks}</p>`; };
+export function staffRows(v) {
+  return v.choices.roles.map((r) => `<tr><td tabindex="0" data-tip="${tip(roleTip(r, v.ops_info))}"><b>${r.replaceAll("_", " ")}</b> ${q(roleTip(r, v.ops_info))}<div class="note" style="font-size:.72rem">${ROLE[r].unlocks}</div></td>
+    <td>${v.staff[r]}${v.hires_arriving[r] ? ` <b class="up">(+${v.hires_arriving[r]} arriving)</b>` : ""}</td>
+    <td>${R(v.costs.salary[r])}</td><td><span class="inp"><input id="hire-${r}" type="number" min="0" value="0"><em>people</em></span></td><td><span class="inp"><input id="fire-${r}" type="number" min="0" value="0"><em>people</em></span></td></tr>`).join("");
+}
+export function staffingPanel(v) {
+  const o = v.ops_info, queue = v.project_queue ?? [], arriving = Object.entries(v.hires_arriving).filter(([, n]) => n);
+  return `<p>Hover a job for what it does and what it makes possible. Hires arrive next quarter, cost a recruitment fee of ${P(o.recruit_share, 0)} of a year's salary, and need a desk in your office. Letting someone go costs ${o.severance_months} month of salary.</p>
+    ${arriving.length || queue.length ? `<div class="info" style="margin-bottom:.8rem"><b>On its way:</b> ${arriving.map(([r, n]) => `${n} ${r.replaceAll("_", " ")} arriving next quarter`).join(", ")}${arriving.length && queue.length ? "; " : ""}${queue.length ? `projects waiting for an actuary: ${queue.map((x) => x.replaceAll("_", " ")).join(", ")}` : ""}.</div>` : ""}
+    <table class="staff"><thead><tr><th>Role</th><th>Now</th><th>Cost a year</th><th>Hire</th><th>Let go</th></tr></thead><tbody>${staffRows(v)}</tbody></table>
+    <p class="note">Your office has ${v.office.size === "small" ? "a few desks" : "desks for everyone"}: see Advanced, Office, if hiring is refused for lack of space.</p>
+    ${locked([{ name: "Research analyst", what: "A person on your payroll who produces industry reports for you, instead of buying each one.", how: "later: planned as a hire (about R600k a year) that produces one report a quarter" },
+      { name: "Experience team of actuaries", what: "Specialists who analyse your own deaths and costs, faster than a generalist.", how: "later extension to the actuarial teams, not built" },
+      { name: "Salary level", what: "Pay above or below the market: faster hiring and less staff turnover, at a cost.", how: "later extension, not built" }])}`;
+}
