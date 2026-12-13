@@ -40,6 +40,8 @@ BOT_PAYOUT = 0.40
 BOT_DIVIDEND_COVER = 2.0
 BOT_ISSUE_BELOW, BOT_ISSUE_TO = 1.3, 1.8
 
+REVIEW_RISE = 0.10  # a reviewable bot's premium increase after a year with a loss (the guarantee and one-a-year limits are the game's)
+
 Pricer = Callable[[BasisChoice, float], np.ndarray]
 
 
@@ -60,6 +62,7 @@ class BotSpec:
     age_tilt: tuple = ()  # ((lo, hi, factor), ...) on rates at entry ages lo <= age < hi
     reprice_band: float = 0.03  # credibility bots reprice when m moves by more than this
     marketing_budget: float = 250_000.0  # rand per step (a quarter): 63% of full direct reach
+    reviewable: bool = False  # sells on reviewable terms; raises in-force premiums by REVIEW_RISE after a loss-making year
 
     def __post_init__(self) -> None:
         if self.kind not in ("naive", "credibility") or self.entry not in ("incumbent", "startup"):
@@ -154,10 +157,12 @@ class Bot:
                 products={"level_term": ProductDecision(price_list=self._prices(pricer))},
                 pricing_basis=BasisChoice(sp.table, self.m), reserving_basis=BasisChoice(sp.table, self.m),
                 channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget,
-                sign_broker=sp.broker)
+                sign_broker=sp.broker, reviewable={"level_term": True} if sp.reviewable else {})
         staffing = self._staffing(report, oa, dt) if report is not None and oa is not None else {}
         if report is not None:
             staffing.update(self._capital(report, "borrow_sub_loan" in staffing))
+            if sp.reviewable and report.year_end is not None and report.year_end.profit_after_tax < 0 and report.status == "active":
+                staffing["review"] = {"level_term": REVIEW_RISE}
         if sp.kind == "credibility" and report is not None and report.year_end is not None:
             new_m = report.year_end.suggested_m
             if abs(new_m / self.m - 1) > sp.reprice_band:
@@ -174,10 +179,10 @@ def default_rivals(n_incumbents: int = 4, n_startups: int = 8) -> list[BotSpec]:
     """Default market: 4 incumbents + 8 start-ups, all different (growth.md §2, spec §10). Counts are
     configurable; more than the 12 named here get numbered names with cycled parameters."""
     inc = [
-        BotSpec("Karoo Life", "naive", "incumbent", margin=0.10),
+        BotSpec("Karoo Life", "naive", "incumbent", margin=0.10, reviewable=True),
         BotSpec("Highveld Mutual", "credibility", "incumbent", margin=0.12),
         BotSpec("Jacaranda Assurance", "naive", "incumbent", margin=0.08, direct=False),
-        BotSpec("Protea Life", "credibility", "incumbent", margin=0.15, age_tilt=((18, 35, 0.9), (50, 66, 1.1))),
+        BotSpec("Protea Life", "credibility", "incumbent", margin=0.15, age_tilt=((18, 35, 0.9), (50, 66, 1.1)), reviewable=True),
     ]
     start = [
         BotSpec("Aloe Cover", "naive", margin=0.05, broker=False, age_tilt=((18, 40, 0.85),)),
