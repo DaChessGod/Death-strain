@@ -39,6 +39,8 @@ def effective_staff(ops, oa, role: str) -> float:
     return q + (oa.grad_output * min(g, oa.grad_per_actuary * q) * oa.study(ops.study[role])[1] if q >= 1 else 0.0)
 PRICING_KINDS = ("reprice", "pricing_basis", "model_upgrade")
 UW_UNITS = {"full": 1.0, "simplified": 0.25, "none": 0.0}  # underwriter time per application
+UW_CODE = {"full": 0, "simplified": 1, "none": 2}  # as stored in Policies.uw
+UW_LEVEL = tuple(UW_CODE)
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,10 @@ class OpsAssumptions:
     quit_base: tuple = assumption((("underwriter", 0.12), ("operations", 0.15), ("actuary", 0.12), ("grad", 0.20), ("grad_study", 0.10)),
                                   "A-OPS-QUIT", "Yearly chance a person leaves at market pay (graduates: without and with exam support)")
     pay_sensitivity: float = assumption(6.0, "A-OPS-PAYSENS", "Leaving chance is multiplied by exp(-this x (pay / market - 1)), never below 1% a year")
+    uw_price_sens: float = assumption(4.0, "A-UW-PRICESENS", "Applicants' taste for a cheaper premium when choosing an underwriting level: utility is -this x ln(1 + adjustment)")
+    uw_hassle: tuple = assumption((("full", 0.30), ("simplified", 0.08), ("none", 0.0)), "A-UW-HASSLE", "Effort and delay an applicant feels at each underwriting level (utility cost)")
+    uw_check: tuple = assumption((("full", 1.0), ("simplified", 0.4), ("none", 0.0)), "A-UW-CHECK", "How much of their hidden risk an underwriting level would reveal")
+    uw_risk_weight: float = assumption(1.5, "A-UW-RISKW", "Applicants avoid being checked in proportion to their own hidden risk: utility adds this x ln risk x (1 - check)")
     uw_capacity: float = assumption(1_200.0, "A-OPS-UWCAP", "Fully underwritten applications one underwriter assesses a year (300 a quarter)")
     ops_capacity: float = assumption(1_500.0, "A-OPS-OPSCAP", "In-force policies one operations clerk looks after")
     outsource_fee: float = assumption(400.0, "A-OPS-OUTSRC", "Outsourcing cost per policy above capacity (rand a year, R100 a quarter)")
@@ -282,8 +288,8 @@ def apply_levers(ins: Insurer, d: Decisions, k: int, dt: float, oa: OpsAssumptio
     for role, n in d.hire.items():
         one_offs += n * oa.salary(role, ops.pay[role]) * oa.recruit_share
         ops.hires_arriving[role] += n
-    for ch, level in d.underwriting.items():
-        ops.underwriting[ch] = level
+    if d.uw_menu:
+        ops.uw_menu = dict(d.uw_menu)
     for ch, on in d.rating.items():
         ops.rating[ch] = bool(on)
     if d.sign_broker and ops.broker_agreement_step < 0:
@@ -448,14 +454,30 @@ def visible_multiplier(people, t: float, model, level: str) -> np.ndarray | None
     return out
 
 
+def choose_levels(menu: dict[str, float], risk: np.ndarray, u: np.ndarray, oa: OpsAssumptions) -> np.ndarray:
+    """Each applicant picks an underwriting level from the insurer's menu (level -> premium adjustment). Utility of a level =
+    -price_sens x ln(1 + adjustment) - hassle + risk_weight x ln risk x (1 - check): a healthy applicant (ln risk < 0) gains from
+    being checked and takes a discount; a risky one avoids checks. One uniform per applicant draws the choice from the logit shares."""
+    levels = [lv for lv in UW_LEVEL if lv in menu]
+    n = risk.size
+    if len(levels) == 1 or n == 0:
+        return np.full(n, levels[0], dtype=object)
+    hassle, check = dict(oa.uw_hassle), dict(oa.uw_check)
+    v = np.stack([-oa.uw_price_sens * np.log1p(menu[lv]) - hassle[lv] + oa.uw_risk_weight * risk * (1.0 - check[lv]) for lv in levels], axis=1)
+    e = np.exp(v - v.max(axis=1, keepdims=True))
+    cum = np.cumsum(e / e.sum(axis=1, keepdims=True), axis=1)
+    pick = np.minimum((u[:, None] > cum).sum(axis=1), len(levels) - 1)
+    return np.asarray(levels, dtype=object)[pick]
+
+
 def underwrite(ins: Insurer, people, t: float, model, who: np.ndarray, chan_names: np.ndarray,
-               order_u: np.ndarray, capacity_scale: float, dt: float, oa: OpsAssumptions) -> dict:
+               levels: np.ndarray, order_u: np.ndarray, capacity_scale: float, dt: float, oa: OpsAssumptions) -> dict:
     """Decide which of an insurer's applicants (indices `who` into people, channel name per applicant)
     get a policy. Underwriter time runs out in a random order (`order_u`, one uniform per applicant):
     applicants past capacity are lost sales; the rest are assessed (and paid for) and declined when their
     visible multiplier is above the threshold. Returns masks and money."""
     n = who.size
-    level_of = np.asarray([ins.operations.underwriting[c] for c in chan_names]) if n else np.asarray([])
+    level_of = np.asarray(levels, dtype=object) if n else np.asarray([])
     units = np.asarray([UW_UNITS[lv] for lv in level_of]) if n else np.zeros(0)
     capacity = effective_staff(ins.operations, oa, "underwriter") * oa.uw_capacity * dt * capacity_scale
     order = np.argsort(order_u, kind="stable")

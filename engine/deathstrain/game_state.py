@@ -262,9 +262,7 @@ class Operations:
     study: dict[str, str] = field(default_factory=lambda: {t: "standard" for t in STUDY_TEAMS})  # exam or training support for each team's graduates
     team_carry: dict[str, float] = field(default_factory=lambda: {t: 0.0 for t in TEAMS})  # part-projects carried to the next quarter
     staff_events: dict = field(default_factory=lambda: {"left": {}, "qualified": {}})  # who left and who qualified last step (for the player to read)
-    underwriting: dict[str, str] = field(
-        default_factory=lambda: {"broker": "full", "direct": "full"}
-    )
+    uw_menu: dict[str, float] = field(default_factory=lambda: {"full": 0.0})  # underwriting levels offered -> premium adjustment (-0.08 = 8% cheaper); applicants choose (Devon, 13 Dec)
     rating: dict[str, bool] = field(default_factory=lambda: {"broker": False, "direct": False})  # accept risky applicants at a higher premium
     office_size: str = "small"
     office_owned: bool = False
@@ -291,9 +289,8 @@ class Operations:
         _need(set(self.pay) == set(ROLES) and all(0.5 <= v <= 2.0 for v in self.pay.values()), "pay is a multiple of the market rate, 0.5 to 2, for each role")
         _need(set(self.study) == set(STUDY_TEAMS) and all(v in STUDY_LEVELS for v in self.study.values()), f"study level must be one of {STUDY_LEVELS}")
         _need(set(self.team_carry) == set(TEAMS), "team_carry needs each team")
-        _need(set(self.underwriting) == set(CHANNELS), "underwriting level for each channel")
-        _need(all(v in UNDERWRITING_LEVELS for v in self.underwriting.values()),
-              f"underwriting level must be one of {UNDERWRITING_LEVELS}")
+        _need(len(self.uw_menu) >= 1 and set(self.uw_menu) <= set(UNDERWRITING_LEVELS), f"the underwriting menu offers at least one of {UNDERWRITING_LEVELS}")
+        _need(all(-0.3 <= v <= 0.5 for v in self.uw_menu.values()), "an underwriting price adjustment is between -30% and +50%")
         _need(self.office_size in OFFICE_SIZES, f"office size must be one of {OFFICE_SIZES}")
         _need(self.office_move_to in (None, *OFFICE_SIZES), "bad office_move_to")
         for name in ("building_value", "mortgage", "sub_loan", "standby_limit"):
@@ -436,7 +433,7 @@ class Decisions:
     fire: dict[str, int] = field(default_factory=dict)
     pay: dict[str, float] = field(default_factory=dict)  # role -> new pay as a multiple of the market rate
     study: dict[str, str] = field(default_factory=dict)  # team -> exam support for its graduates
-    underwriting: dict[str, str] = field(default_factory=dict)
+    uw_menu: dict[str, float] = field(default_factory=dict)  # the whole menu (level -> adjustment); empty = no change
     rating: dict[str, bool] = field(default_factory=dict)  # channel -> accept higher-risk applicants at a higher premium instead of declining
     move_office_to: str | None = None
     buy_office: bool = False  # buy the office you are moving to (or the one you are in)
@@ -460,8 +457,8 @@ class Decisions:
         _need(all(v >= 0 for v in (*self.hire.values(), *self.fire.values())), "negative hire/fire")
         _need(all(r in ROLES and np.isfinite(v) and 0.5 <= v <= 2.0 for r, v in self.pay.items()), "pay is a multiple of the market rate, 0.5 to 2")
         _need(all(t in STUDY_TEAMS and v in STUDY_LEVELS for t, v in self.study.items()), f"study level must be one of {STUDY_LEVELS}")
-        _need(all(c in CHANNELS and lvl in UNDERWRITING_LEVELS
-                  for c, lvl in self.underwriting.items()), "bad underwriting setting")
+        _need(set(self.uw_menu) <= set(UNDERWRITING_LEVELS) and all(np.isfinite(v) and -0.3 <= v <= 0.5 for v in self.uw_menu.values()),
+              "the underwriting menu offers levels full, simplified or none with adjustments between -30% and +50%")
         _need(all(c in CHANNELS for c in self.rating), "bad rating setting")
         _need(self.move_office_to in (None, *OFFICE_SIZES), "unknown office size")
         _need(self.borrow_mortgage >= 0 and self.borrow_sub_loan >= 0, "negative borrowing")

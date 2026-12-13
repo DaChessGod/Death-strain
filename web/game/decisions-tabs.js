@@ -110,25 +110,47 @@ export function uwTable(v) {
   return `<table class="cmp uwt"><thead><tr><th></th><th>Full medical</th><th>Simplified (questionnaire)</th><th>None (guaranteed issue)</th></tr></thead><tbody>
     ${rows.map(([h, c]) => `<tr><td><b>${h}</b></td>${c.map((x) => `<td>${x}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
+const UW_MENU_HELP = {
+  full: "Full medical: the applicant has a check-up. You learn their health, decline or load the riskiest, and pay the medical fee and underwriter time. Healthy people like a discount for it.",
+  simplified: "Simplified: a questionnaire on smoking and declared conditions. A quarter of the underwriter time and a sixth of the fee.",
+  none: "None (guaranteed issue): no checks, no fee, no underwriter time. People who know they are unwell like it, so charge more.",
+};
 export function underwritingPanel(v, rep) {
-  const sel = (id, ch, cur) => `<label>Underwriting, ${ch} ${q("Pick how closely you check applicants on this channel. The table above says what each level means; the box under the choice says what it means for your capacity.")}
-    <select id="${id}">${Object.entries(UW_LABEL).map(([k, t]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${t}</option>`).join("")}</select><span class="note" id="${id}-info"></span></label>`;
-  return `<p>Underwriting is how closely you check a buyer before you accept them. It costs underwriter time and money, and it is your defence against people who know they are unwell and buy anyway.</p>
+  const menu = v.uw_menu, st = v.uw_stats, o = v.ops_info;
+  const total = Object.values(st).reduce((a, x) => a + x.written, 0);
+  const row = (lv) => {
+    const x = st[lv], on = lv in menu, adj = on ? menu[lv] : o.uw_default_menu[lv];
+    return `<tr data-lv="${lv}"><td tabindex="0" data-tip="${tip(UW_MENU_HELP[lv])}"><b>${UW_LABEL[lv]}</b> ${q(UW_MENU_HELP[lv])}<div class="note" style="font-size:.72rem" id="uwm-cost-${lv}"></div></td>
+      <td><label class="inline"><input id="uwm-offer-${lv}" type="checkbox" ${on ? "checked" : ""}> offer</label></td>
+      <td><span class="inp"><input id="uwm-adj-${lv}" type="number" step="1" min="-30" max="50" value="${Math.round(adj * 100)}"><em>%</em></span></td>
+      <td>${total ? `${P(x.written / total, 0)} <span class="note">(${N(x.written)})</span>` : "–"}</td>
+      <td>${x.deaths_per_1000 == null ? '<span class="note">too few yet</span>' : x.deaths_per_1000.toFixed(1)}</td>
+</tr>`;
+  };
+  return `<p>Underwriting is how closely you check a buyer before you accept them. You now offer a <b>menu</b>, and <b>each applicant chooses</b> the level they want at the price you set for it. Healthy people take a discount for a full medical, and people who know they are unwell tend to skip checks, so each level collects a different kind of customer.</p>
+    <div class="scroll-x"><table class="cmp uwm"><thead><tr><th>Level (cost to you per applicant)</th><th>Offer?</th><th>Premium adjustment</th><th>Share of sales</th><th>Deaths per 1,000 years</th></tr></thead><tbody>${["full", "simplified", "none"].map(row).join("")}</tbody></table></div>
+    <div class="note" id="uw-menu-note" style="margin:.4rem 0"></div>
+    <p class="note">A discount is a negative number (-8 means 8% cheaper); a loading is positive. Offer at least one level. If you offer only one, everyone gets it. Rivals offer menus of their own, so check how you compare.</p>
     ${uwTable(v)}
-    <div class="grid" style="margin-top:.8rem">${sel("uw-broker", "broker channel", v.underwriting.broker)}${sel("uw-direct", "direct channel", v.underwriting.direct)}</div>
     <div class="grid" style="margin-top:.4rem">${["broker", "direct"].map((c) => `<label class="inline" data-tip="${tip(RATING_HELP(v))}"><input id="rate-${c}" type="checkbox" ${v.rating?.[c] ? "checked" : ""}> Rate higher-risk applicants on the ${c} channel ${q(RATING_HELP(v))}</label>`).join("")}</div>
-    <div class="info" style="margin:.8rem 0"><b>Why it matters.</b> The people you turn away are still shopping, and they end up at whoever does not check. If you check less than rivals, you collect their declines and your deaths show it within the first one or two policy years. Watch actual over expected deaths by duration (A/E) in the quarterly report: early claims above the table are the warning sign.</div>
+    <div class="info" style="margin:.8rem 0"><b>Why it matters.</b> A big discount for full medicals pulls in healthy buyers but costs fees and underwriter time on all of them; a cheap "none" pulls in the people who know something you do not. Watch deaths per 1,000 policy-years by level once a few years of data build up (not age-adjusted), and raise the loading on a level whose deaths run high. The people you turn away still shop and end up at whoever does not check.</div>
     <div class="note" id="uw-capacity"></div>
     ${lastQuarter(rep)}
-    ${locked([{ name: "Waiting periods", what: "Guaranteed-issue cover that only pays full claims after a waiting period, cutting the cost of anti-selection.", how: "later extension, not built" }])}`;
+    ${locked([{ name: "Waiting periods", what: "Guaranteed-issue cover that only pays full claims after a waiting period, cutting the cost of anti-selection.", how: "later extension, not built" },
+      { name: "A different menu for each channel", what: "Offer brokers and direct buyers different levels and prices.", how: "later extension, not built (one menu for the company for now)" }])}`;
 }
 export function syncUnderwriting(v) {
-  if (!$("uw-broker")) return;
+  if (!$("uw-capacity")) return;
   const o = v.ops_info, uw = v.staff.underwriter, scale = 1 + o.scale_max;
-  const cap = (lvl) => !o.uw_units[lvl] ? "no limit from underwriter time" : `about ${N(uw * o.uw_capacity * o.dt / o.uw_units[lvl])} applications a quarter with your ${uw} underwriter${uw === 1 ? "" : "s"} (up to ${N(uw * o.uw_capacity * o.dt * scale / o.uw_units[lvl])} with a big book)`;
-  const text = { full: "Checks every trait. ", simplified: "Checks smoking and declared conditions. ", none: "No checks. " };
-  for (const id of ["uw-broker", "uw-direct"]) $(id + "-info").textContent = `${text[$(id).value]}Capacity: ${cap($(id).value)}.`;
-  $("uw-capacity").innerHTML = `Applications beyond your underwriters' time are <b>lost sales</b>, and people you accept are charged a medical fee (${R(o.medical_full)} full, ${R(o.medical_simplified)} simplified).`;
+  for (const lv of ["full", "simplified", "none"]) {
+    const fee = lv === "full" ? o.medical_full : lv === "simplified" ? o.medical_simplified : 0, units = o.uw_units[lv];
+    $(`uwm-cost-${lv}`).textContent = `${fee ? R(fee) + " fee" : "no fee"}, ${units ? units + " underwriter-unit" + (units === 1 ? "" : "s") : "no underwriter time"}`;
+    $(`uwm-adj-${lv}`).disabled = !$(`uwm-offer-${lv}`).checked;
+  }
+  const on = ["full", "simplified", "none"].filter((lv) => $(`uwm-offer-${lv}`).checked);
+  $("uw-menu-note").innerHTML = on.length ? `Applicants will choose among: <b>${on.map((lv) => UW_LABEL[lv]).join(", ")}</b>.` : `<span class="dn">Offer at least one level.</span>`;
+  const cap = (lvl) => !o.uw_units[lvl] ? "no limit from underwriter time" : `about ${N(uw * o.uw_capacity * o.dt / o.uw_units[lvl])} applications a quarter`;
+  $("uw-capacity").innerHTML = `Your ${uw} underwriter${uw === 1 ? "" : "s"} can assess ${cap("full")} if all choose full medicals, ${cap("simplified")} if all choose simplified (up to ${N(scale * 100 - 100)}% more with a big book). Applications beyond that are <b>lost sales</b>, so a deep discount that fills the medical queue needs underwriters (Staffing). Accepted people are charged the fee (${R(o.medical_full)} full, ${R(o.medical_simplified)} simplified).`;
 }
 
 // ---------- staffing ----------

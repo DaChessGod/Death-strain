@@ -205,7 +205,7 @@ function describe(d) {
   if (d.marketing_budget !== undefined) out.push(`marketing ${R(view.marketing_budget)} → ${R(d.marketing_budget)}`);
   if (d.brand_budget !== undefined) out.push(`brand building ${R(view.brand_budget ?? 0)} → ${R(d.brand_budget)}`);
   if (d.channels_on) out.push(`channels broker ${d.channels_on.broker ? "on" : "off"}, direct ${d.channels_on.direct ? "on" : "off"}`);
-  if (d.underwriting) out.push(`underwriting ${d.underwriting.broker} / ${d.underwriting.direct}`);
+  if (d.uw_menu) out.push(`underwriting menu: ${Object.entries(d.uw_menu).map(([k, x]) => `${k} ${x >= 0 ? "+" : ""}${Math.round(x * 100)}%`).join(", ")}`);
   if (d.rating) out.push(`rating broker ${d.rating.broker ? "on" : "off"}, direct ${d.rating.direct ? "on" : "off"}`);
   if (d.sign_broker) out.push("sign broker agreement");
   for (const [r, n] of Object.entries(d.hire ?? {})) out.push(`hire ${n} ${r.replaceAll("_", " ")}`);
@@ -291,8 +291,10 @@ export function collectDecisions() {
   if (num("m-brand") !== (v.brand_budget ?? 0)) d.brand_budget = num("m-brand");
   const chn = { broker: $("ch-broker").checked, direct: $("ch-direct").checked };
   if (!same(chn, v.channels_on)) d.channels_on = chn;
-  const uw = { broker: $("uw-broker").value, direct: $("uw-direct").value };
-  if (!same(uw, v.underwriting)) d.underwriting = uw;
+  const menu = {};
+  for (const lv of ["full", "simplified", "none"]) if ($(`uwm-offer-${lv}`).checked) menu[lv] = (num(`uwm-adj-${lv}`) || 0) / 100;
+  const sameMenu = Object.keys(menu).length === Object.keys(v.uw_menu).length && Object.keys(menu).every((k) => k in v.uw_menu && Math.abs(menu[k] - v.uw_menu[k]) < 1e-9);
+  if (Object.keys(menu).length && !sameMenu) d.uw_menu = menu;
   const rt = { broker: $("rate-broker").checked, direct: $("rate-direct").checked };
   if (!same(rt, v.rating ?? { broker: false, direct: false })) d.rating = rt;
   if ($("sign-broker").checked) d.sign_broker = true;

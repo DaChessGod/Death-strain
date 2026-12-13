@@ -173,12 +173,17 @@ def _applicants(s, n=2_000):
     return np.flatnonzero(people.alive)[:n]
 
 
+def _lv(ins, who):
+    """Every applicant on the insurer's only offered underwriting level."""
+    return np.full(who.size, next(iter(ins.operations.uw_menu)), dtype=object)
+
+
 def test_no_underwriting_accepts_everyone_and_costs_nothing():
     s = game()
     ins = s.insurers["You"]
-    ins.operations.underwriting = {"broker": "none", "direct": "none"}
+    ins.operations.uw_menu = {"none": 0.0}
     who = _applicants(s)
-    uw = underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"),
+    uw = underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"), _lv(ins, who),
                     np.random.default_rng(1).random(who.size), 1.0, 0.25, OA)
     assert uw["accept"].all() and uw["lost"] == 0 and uw["declined"] == 0 and uw["medical"] == 0
 
@@ -190,7 +195,7 @@ def test_full_underwriting_declines_the_high_multiplier_cases_and_pays_the_medic
     who = _applicants(s)
     mult = visible_multiplier(s.people, 0.0, s.world.mortality, "full")[who]
     oa = dataclasses.replace(OA, decline_threshold=1.5)
-    uw = underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"),
+    uw = underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"), _lv(ins, who),
                     np.random.default_rng(1).random(who.size), 1.0, 0.25, oa)
     assert (mult > 1.5).any() and uw["declined"] == int((mult > 1.5).sum())
     assert (uw["accept"] == (mult <= 1.5)).all() and uw["medical"] == 600 * who.size
@@ -204,7 +209,7 @@ def test_rating_accepts_risky_applicants_at_a_higher_premium_instead_of_declinin
     who = _applicants(s)
     mult = visible_multiplier(s.people, 0.0, s.world.mortality, "full")[who]
     oa = dataclasses.replace(OA, decline_threshold=1.5, rate_threshold=1.2, rate_decline=3.0)
-    call = lambda: underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"),
+    call = lambda: underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"), _lv(ins, who),
                               np.random.default_rng(1).random(who.size), 1.0, 0.25, oa)
     off = call()
     assert (off["loading"] == 1.0).all() and off["rated"] == 0 and off["declined"] == int((mult > 1.5).sum())
@@ -232,12 +237,12 @@ def test_applications_past_underwriter_capacity_are_lost_sales_in_random_order()
     ins = s.insurers["You"]  # 1 underwriter: 300 full applications a quarter
     who = _applicants(s, 1_000)
     u = np.random.default_rng(2).random(who.size)
-    uw = underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"), u, 1.0, 0.25, OA)
+    uw = underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"), _lv(ins, who), u, 1.0, 0.25, OA)
     assert uw["lost"] == 1_000 - 300 and uw["units_used"] == 300 and uw["capacity"] == pytest.approx(300)
     assessed = np.argsort(u)[:300]  # the first 300 in the random order are the ones assessed
     assert uw["medical"] == 600 * 300 and not uw["accept"][np.setdiff1d(np.arange(1_000), assessed)].any()
-    ins.operations.underwriting["direct"] = "simplified"  # four times the throughput
-    uw2 = underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"), u, 1.0, 0.25, OA)
+    ins.operations.uw_menu = {"simplified": 0.0}  # four times the throughput
+    uw2 = underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"), _lv(ins, who), u, 1.0, 0.25, OA)
     assert uw2["lost"] == 0 and uw2["medical"] == 100 * 1_000
 
 
@@ -254,7 +259,7 @@ def test_a_game_with_too_few_underwriters_shows_lost_sales_in_the_report():
 def test_operations_overflow_is_outsourced_at_r100_a_policy_a_quarter():
     s = game(n=60_000)
     ins = s.insurers["You"]
-    ins.operations.underwriting = {"broker": "none", "direct": "none"}
+    ins.operations.uw_menu = {"none": 0.0}
     ins.marketing_budget = 2e6
     for _ in range(12):
         r = go(s)
