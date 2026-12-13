@@ -180,6 +180,7 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-SEL-DIRECT": ("Assumption", "order of magnitude from SA85-90 heavy select/ultimate ratios; the round number is assumed"),
     "A-SEL-TAU": ("Assumption", "fade about 2 years in SA85-90 heavy and AF92; AM92 male fades faster (0.5-0.9)"),
     "A-SIM-CAPITAL": ("Placeholder", "starting capital"),
+    "A-SIM-SCRFLOOR": ("Placeholder", "minimum SCR floor"),
     "A-SIM-CLAIMEXP": ("Placeholder", "starter plan: claim expense f"),
     "A-SIM-INIT": ("Placeholder", "starter plan: initial expense I"),
     "A-SIM-RENEW": ("Placeholder", "starter plan: renewal expense e"),

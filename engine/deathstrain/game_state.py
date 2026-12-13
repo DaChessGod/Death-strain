@@ -316,7 +316,7 @@ BUILDING_RECOGNISED = 0.5
 SUB_LOAN_CAPITAL_SHARE = 0.5  # of SCR
 
 
-START_SHARES = 10_000_000.0  # shareholders.py: R100m of starting capital at R10 a share
+START_SHARES = 10_000_000.0  # shareholders.py: starting capital at 10m shares (R5 a share at R50m)
 
 
 @dataclass
