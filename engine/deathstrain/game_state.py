@@ -151,6 +151,8 @@ class ProductLine:
     assumptions: PricingAssumptions = field(default_factory=PricingAssumptions)
     criterion: ProfitCriterion = field(default_factory=ProfitCriterion)
     lapses_in_pricing: bool = False
+    reviewable: bool = False  # policies sold from now on may have their premium raised after the guarantee period
+    last_review_step: int = -1000  # step of the last in-force premium increase
 
     def check(self) -> None:
         _need(self.status in PRODUCT_STATUSES, f"{self.code}: bad status {self.status!r}")
@@ -437,6 +439,8 @@ class Decisions:
     study: dict[str, str] = field(default_factory=dict)  # team -> exam support for its graduates
     uw_menu: dict[str, float] = field(default_factory=dict)  # the whole menu (level -> adjustment); empty = no change
     rating: dict[str, bool] = field(default_factory=dict)  # channel -> accept higher-risk applicants at a higher premium instead of declining
+    reviewable: dict[str, bool] = field(default_factory=dict)  # product code -> sell new policies on reviewable terms (cheaper start is the player's price choice)
+    review: dict[str, float] = field(default_factory=dict)  # product code -> raise in-force reviewable premiums past their guarantee by this fraction (0 to 0.5)
     move_office_to: str | None = None
     buy_office: bool = False  # buy the office you are moving to (or the one you are in)
     sell_office: bool = False
@@ -462,6 +466,7 @@ class Decisions:
         _need(set(self.uw_menu) <= set(UNDERWRITING_LEVELS) and all(np.isfinite(v) and -0.3 <= v <= 0.5 for v in self.uw_menu.values()),
               "the underwriting menu offers levels full, simplified or none with adjustments between -30% and +50%")
         _need(all(c in CHANNELS for c in self.rating), "bad rating setting")
+        _need(all(np.isfinite(v) and 0.0 < v <= 0.5 for v in self.review.values()), "a premium review raises premiums by 0 to 50%")
         _need(self.move_office_to in (None, *OFFICE_SIZES), "unknown office size")
         _need(self.borrow_mortgage >= 0 and self.borrow_sub_loan >= 0, "negative borrowing")
         _need(np.isfinite(self.dividend) and self.dividend >= 0, "dividend must be >= 0")

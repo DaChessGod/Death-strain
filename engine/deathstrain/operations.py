@@ -93,6 +93,8 @@ class OpsAssumptions:
     decline_threshold: float = assumption(3.0, "A-OPS-DECLINE", "Decline when the visible-trait mortality multiplier is above this")
     rate_threshold: float = assumption(1.25, "A-OPS-RATETHRESH", "With rating on, applicants whose visible multiplier is above this are accepted at a higher premium")
     rate_share: float = assumption(0.65, "A-OPS-RATESHARE", "Share of the premium that pays for mortality: the loading is this share of the extra mortality")
+    review_guarantee_years: int = assumption(3, "A-OPS-REVGUAR", "Years a reviewable premium is guaranteed from the start of a policy")
+    review_max: float = assumption(0.5, "A-OPS-REVMAX", "Largest single premium increase on reviewable policies (a fraction); at most one review a year per product")
     rate_cap: float = assumption(3.0, "A-OPS-RATECAP", "Largest premium multiple a rated applicant is charged")
     rate_decline: float = assumption(5.0, "A-OPS-RATEDECLINE", "With rating on, decline only above this visible multiplier")
     recruit_share: float = assumption(0.15, "A-OPS-RECRUIT", "Recruitment fee as a share of annual salary")

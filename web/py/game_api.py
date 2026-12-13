@@ -143,7 +143,7 @@ def decisions_from(d: dict) -> Decisions:
     """
     d = dict(d)
     kw = {}
-    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "study", "uw_menu", "rating",
+    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "study", "uw_menu", "rating", "reviewable", "review",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
               "standby_limit", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:

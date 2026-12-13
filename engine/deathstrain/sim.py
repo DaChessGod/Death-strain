@@ -239,6 +239,24 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
         for code in d.launches:  # a launch is two product projects
             queue_project(ins, "launch", {"what": "launch", "code": code, "final": False}, k)
             queue_project(ins, "launch", {"what": "launch", "code": code}, k)
+    spy = state.config.steps_per_year
+    for code, flag in d.reviewable.items():
+        if code not in ins.products:
+            raise ValueError(f"{ins.name} has no product {code!r}")
+        ins.products[code].reviewable = bool(flag)
+    for code, pct in d.review.items():
+        line = ins.products.get(code)
+        if line is None:
+            raise ValueError(f"{ins.name} has no product {code!r}")
+        if pct > w.ops.review_max:
+            raise ValueError(f"a premium review can raise premiums by at most {w.ops.review_max:.0%}")
+        if k - line.last_review_step < spy:
+            raise ValueError(f"{code}: premiums were reviewed less than a year ago")
+        pol = state.policies
+        hit = (pol.in_force & (pol.insurer == ins.id) & (pol.product == list(ins.products).index(code))
+               & (pol.reviewable == 1) & ((k - pol.entry_q.astype(int)) >= w.ops.review_guarantee_years * spy))
+        pol.premium[hit] = (pol.premium[hit].astype(float) * (1.0 + pct)).astype(pol.premium.dtype)
+        line.last_review_step = k
     if "model_upgrade" in d.projects:
         live = [ln for ln in ins.products.values() if ln.status == "live" and ln.model_level < 2]
         if live:
