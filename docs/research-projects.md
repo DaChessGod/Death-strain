@@ -95,3 +95,14 @@ Stages 1, 2 and 4 carry most of the actuarial value; with the demo around 25 Jan
 1. Is it right that reinsurance should lower the SCR (stage 1)? It changes the capital balance: players will be able to grow faster.
 2. For the Cox model, age as the time scale with left truncation (the textbook survival-analysis set-up) or a Poisson GLM with the table as offset (simpler, closer to how A/E is shown)? I recommend Cox as you asked; the GLM can sit behind it as a check.
 3. Demo scope: stages 1 to 4 plus decreasing term before 25 Jan, the rest after?
+
+## 9. Keeping research a decision all game (proposal, 13 Dec 22:50, for Devon)
+
+Problem: with R50m, a R150k report is pocket change, so a player could buy everything in quarter 1. Money alone can't fix that without making fees absurd. Real insurers are limited by **people and data**, not report fees, so the gates should be those.
+
+1. **Team time is the main gate.** Every report needs an analyst or actuary to digest it (one team-quarter) before its findings card opens, and every "Use it" that changes a basis is a project. The research desk competes with repricing, valuation and launches for the same people. A small team can run one or two pieces of research at a time; to research more you must hire, which costs salary every quarter.
+2. **Findings go stale.** Market reports (competitor intelligence, price sensitivity, broker survey, reinsurance survey) are good for 4 quarters, then the card greys out and the "Use it" button goes. Scenario and lapse reports last a year. You keep buying the ones you rely on, so research is a running choice.
+3. **Data and prerequisite gates.** Own studies need a minimum number of expected deaths or lapses to run, and they improve as data grows, so a refit is worth doing again later. A tree: mortality study before Cox; Cox before factor pricing; mortality study before treaty renegotiation; scenario report before the ALM study; one product launch before the next.
+4. **Costs that scale and recur.** Fees scale with book size (consultants price by scope: base fee plus a share of annual premium). Operations projects carry yearly running costs (automated underwriting, retention, claims management, digital platform). Every rand spent shows in the expense ratio and the share price.
+
+Bots face the same gates.
