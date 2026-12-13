@@ -188,6 +188,28 @@ def test_full_underwriting_declines_the_high_multiplier_cases_and_pays_the_medic
     assert (uw["accept"] == (mult <= 1.5)).all() and uw["medical"] == 600 * who.size
 
 
+def test_rating_accepts_risky_applicants_at_a_higher_premium_instead_of_declining():
+    """Rating on: no decline below the rating decline multiple; loading = 1 + share x (m - 1), capped; off: unchanged (decline, no loading)."""
+    s = game()
+    ins = s.insurers["You"]
+    ins.operations.staff["underwriter"] = 100
+    who = _applicants(s)
+    mult = visible_multiplier(s.people, 0.0, s.world.mortality, "full")[who]
+    oa = dataclasses.replace(OA, decline_threshold=1.5, rate_threshold=1.2, rate_decline=3.0)
+    call = lambda: underwrite(ins, s.people, 0.0, s.world.mortality, who, np.full(who.size, "direct"),
+                              np.random.default_rng(1).random(who.size), 1.0, 0.25, oa)
+    off = call()
+    assert (off["loading"] == 1.0).all() and off["rated"] == 0 and off["declined"] == int((mult > 1.5).sum())
+    ins.operations.rating["direct"] = True
+    on = call()
+    assert on["declined"] == int((mult > 3.0).sum())
+    rated = (mult > 1.2) & (mult <= 3.0)
+    assert rated.any() and on["rated"] == int(rated.sum())
+    assert np.allclose(on["loading"][rated], np.minimum(oa.rate_cap, 1 + oa.rate_share * (mult[rated] - 1)))
+    assert (on["loading"][mult <= 1.2] == 1.0).all()
+    assert on["accept"].sum() > off["accept"].sum()
+
+
 def test_simplified_sees_less_than_full_and_costs_less():
     s = game()
     who = _applicants(s, 5_000)

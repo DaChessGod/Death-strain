@@ -90,3 +90,16 @@ def test_fair_price_is_a_profitable_price_that_rises_with_age(market):
     assert all(np.isfinite(p) and p > 0 for p in prices) and prices == sorted(prices)
     assert fair_price(w, basis, 0.25, 34) == prices[1]  # cached and repeatable
     assert FAIR_CRITERION[0] > 0
+
+
+def test_the_expense_survey_reports_cost_ratios_and_the_viewers_own(market):
+    import numpy as np
+    ex = expense_survey(market.state, viewer="You")
+    have = [b for b in ex["by_size"].values() if b["insurers"]]
+    assert have
+    for b in have:
+        for k in ("commission_ratio", "expense_ratio", "cost_ratio"):
+            assert np.isnan(b[k]) or b[k] >= 0
+        if np.isfinite(b["cost_ratio"]):
+            assert b["cost_ratio"] == pytest.approx(b["commission_ratio"] + b["expense_ratio"], rel=1e-6)
+    assert ex["own"] is None or ex["own"]["size_band"] in ex["by_size"]

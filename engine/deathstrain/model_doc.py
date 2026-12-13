@@ -94,6 +94,10 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-COVENANT": ("Placeholder", "sub-loan covenant cover"),
     "A-OPS-COVSURCH": ("Placeholder", "covenant breach surcharge"),
     "A-OPS-DECLINE": ("Placeholder", "underwriting decline threshold"),
+    "A-OPS-RATETHRESH": ("Placeholder", "visible multiplier above which a rated applicant is charged more"),
+    "A-OPS-RATESHARE": ("Assumption", "share of premium that pays for mortality (the rest is expenses, commission, margin): loading = share x extra mortality"),
+    "A-OPS-RATECAP": ("Placeholder", "largest premium multiple charged to a rated applicant"),
+    "A-OPS-RATEDECLINE": ("Placeholder", "with rating on, decline only above this visible multiplier"),
     "A-OPS-FEERATE": ("Placeholder", "price of the interest-rate outlook report"),
     "A-OPS-FEEEXP": ("Placeholder", "price of the industry expense survey"),
     "A-OPS-FEELAPSE": ("Placeholder", "price of the industry lapse study"),
@@ -359,6 +363,8 @@ def _expenses() -> str:
 **Assumed expenses (pricing).** The player sets *I* (initial, rand per policy), *e* (renewal, rand per policy a year), *f* (per claim), *c*<sub>0</sub> and *c*<sub>r</sub> (commission) and λ (margin) per product. The starter plan is *I* = {_R(_SA.initial_expense)} (A-SIM-INIT), *e* = {_R(_SA.renewal_expense)} (A-SIM-RENEW), *f* = {_R(_SA.claim_expense)} (A-SIM-CLAIMEXP), *c*<sub>0</sub> = 50%, *c*<sub>r</sub> = 5% (set in `sim._new_insurer`) and λ = {_PCT(_SA.starter_margin)} (A-SIM-MARGIN). All Placeholders; sources.md lists South African expense levels as a known data gap.
 
 **Actual expenses (the ledger, operations.py).** What the company really spends each step: salaries (underwriter {_R(_OA.salary_underwriter)}, operations clerk {_R(_OA.salary_operations)}, actuary {_R(_OA.salary_actuary)} a year, A-OPS-SAL*), medical evidence ({_R(_OA.medical_full)} full, {_R(_OA.medical_simplified)} simplified), outsourcing above capacity ({_R(_OA.outsource_fee)} a policy a year), rent or building upkeep, head office ({_R(_OA.head_office)} a year), marketing, commission and one-offs. Wages, rent and head office escalate at {_PCT(_OA.inflation, 1)} a year (A-OPS-INFL). Underwriting and operations capacity are {_OA.uw_capacity:,.0f} applications and {_OA.ops_capacity:,.0f} in-force policies per head a year.
+
+**Rating (underwriting, operations.py).** With rating switched on for a channel, an applicant whose visible mortality multiplier *m* is above {_OA.rate_threshold} is accepted at a higher premium instead of being declined: premium × min({_OA.rate_cap}, 1 + {_OA.rate_share} (*m* − 1)) (A-OPS-RATETHRESH, A-OPS-RATESHARE, A-OPS-RATECAP). The {_PCT(_OA.rate_share)} is the share of a premium that pays for mortality, so a risk with double mortality pays about {_PCT(_OA.rate_share)} more. Applicants are declined only above *m* = {_OA.rate_decline} (A-OPS-RATEDECLINE). The loaded premium is fixed when the policy is sold. Buyers are assumed to accept the quote (no walk-away). Simplified underwriting rates only what it can see (smoking, declared conditions); no underwriting cannot rate.
 
 **Allocation keys (growth.md section 6.2).** Initial = underwriters + medical evidence + marketing + underwriters' rent; renewal = {_PCT(_OA.ops_renewal_share)} of operations cost (A-OPS-ALLOC), claim = the other {_PCT(1 - _OA.ops_renewal_share)}; overhead = actuaries, head office, research, remaining rent, building upkeep and interest. The experience analysis reports unit costs Î = initial ÷ new policies, ê = renewal ÷ policy-years, f̂ = claim ÷ claims, so a player can see where the assumed *I*, *e*, *f* are wrong.
 

@@ -114,7 +114,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     """
     cfg, w, people, pol = state.config, state.world, state.people, state.policies
     ma, sim = w.market, w.sim
-    out = {ins.id: {"channel": np.zeros(0, int), "age": np.zeros(0), "lost": 0, "declined": 0, "medical": 0.0,
+    out = {ins.id: {"channel": np.zeros(0, int), "age": np.zeros(0), "lost": 0, "declined": 0, "rated": 0, "medical": 0.0,
                     "uw_units": 0.0, "uw_capacity": 0.0} for ins in state.insurers.values()}
     if not open_ins:
         return out
@@ -180,14 +180,15 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
         chan = np.where(broker, CHANNELS["broker"], CHANNELS["direct"])
         uw = underwrite(ins, people, t, w.mortality, who[idx], np.where(broker, "broker", "direct"),
                         u["uw"][who[idx]], scale_factor(int((in_force & (pol.insurer == ins.id)).sum()), w.ops), dt, w.ops)
-        out[ins.id].update(lost=uw["lost"], declined=uw["declined"], medical=uw["medical"],
+        out[ins.id].update(lost=uw["lost"], declined=uw["declined"], rated=uw["rated"], medical=uw["medical"],
                            uw_units=uw["units_used"], uw_capacity=uw["capacity"])
+        loading = uw["loading"][uw["accept"]]
         idx, chan = idx[uw["accept"]], chan[uw["accept"]]
         if not idx.size:
             continue
         for c, v in (("person", who[idx]), ("insurer", ins.id), ("channel", chan), ("entry_age", a[idx]),
                      ("sex", sex[idx]), ("term_q", terms[idx] * cfg.steps_per_year), ("sum_insured", sa[idx]),
-                     ("product", prod_index[idx, j]), ("premium", price[idx, j] * sa[idx] / 1000.0)):
+                     ("product", prod_index[idx, j]), ("premium", price[idx, j] * sa[idx] / 1000.0 * loading)):
             cols[c].append(np.broadcast_to(v, idx.size))
         out[ins.id]["channel"], out[ins.id]["age"] = chan, a[idx]
     pol.add(entry_q=k, **{c: np.concatenate(v) for c, v in cols.items()})

@@ -143,7 +143,7 @@ def decisions_from(d: dict) -> Decisions:
     """
     d = dict(d)
     kw = {}
-    simple = ("marketing_budget", "marketing_split", "channels_on", "hire", "fire", "underwriting",
+    simple = ("marketing_budget", "marketing_split", "channels_on", "hire", "fire", "underwriting", "rating",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
               "standby_limit", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
@@ -214,7 +214,7 @@ def setup_view() -> str:
         "step": st.step, "status": ins.status,
         "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
         "products": pl, "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget,
-        "staff": ops.staff, "hires_arriving": ops.hires_arriving, "underwriting": ops.underwriting,
+        "staff": ops.staff, "hires_arriving": ops.hires_arriving, "underwriting": ops.underwriting, "rating": ops.rating,
         "office": {"size": ops.office_size, "owned": ops.office_owned, "moving_to": ops.office_move_to,
                    "building_value": ops.building_value},
         "loans": {"mortgage": ops.mortgage, "sub_loan": ops.sub_loan, "standby_limit": ops.standby_limit},
@@ -233,13 +233,21 @@ def setup_view() -> str:
         "ops_info": {"marketing_m0": oa.marketing_m0, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
                      "direct_old_age": w.market.direct_old_age, "direct_old_factor": w.market.direct_old_factor, "broker_pref": w.market.broker_pref,
                      "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
-                     "medical_full": oa.medical_full, "medical_simplified": oa.medical_simplified, "decline_threshold": oa.decline_threshold,
+                     "medical_full": oa.medical_full, "medical_simplified": oa.medical_simplified, "decline_threshold": oa.decline_threshold, "rate_threshold": oa.rate_threshold, "rate_share": oa.rate_share, "rate_cap": oa.rate_cap, "rate_decline": oa.rate_decline,
                      "uw_units": dict(UW_UNITS), "dt": st.config.dt, "recruit_share": oa.recruit_share, "severance_months": oa.severance_months,
                      "scale_max": oa.scale_max, "lapse_broker": list(w.lapse.w_broker), "lapse_direct": list(w.lapse.w_direct)},
         "cover_ratio": ins.cover_ratio, "free_assets": ins.free_assets, "assets": ins.assets,
         "shares": {"price": ins.shareholding.price, "shares": ins.shareholding.shares, "max_dividend": max_dividend(ins),
                    "issue_price": issue_price(ins), "dividend_allowed_now": st.step % st.config.steps_per_year == 0 and len(ins.shareholding.ev_history) >= 2},
     })
+
+
+def research_view() -> str:
+    """What the player has bought: the report findings the Decisions page shows (expense survey), with the fee and step bought."""
+    st = G["market"].state
+    ins = st.insurers[PLAYER]
+    return _dumps({"bought": ins.operations.research_bought, "expense_survey": ins.research_findings.get("expense_survey"),
+                   "fee_expense_survey": st.world.ops.fee_expense_survey, "step": st.step})
 
 
 def rate_view() -> str:

@@ -124,3 +124,12 @@ def test_rate_view_and_the_rate_outlook_report():
     fc = v["outlook"]
     assert fc is not None and len(fc["mean"]) == 20 and all(lo <= m <= hi for lo, m, hi in zip(fc["p10"], fc["mean"], fc["p90"]))
     assert v["history"] and json.loads(game_api.log())[-1]["asset_yield"] > 0
+
+
+def test_rating_decision_flows_through_the_game():
+    game_api.new_game(json.dumps(CFG))
+    game_api.step(json.dumps({"marketing_budget": 1_000_000, "rating": {"direct": True, "broker": False}, "underwriting": {"direct": "full", "broker": "full"}}))
+    v = json.loads(game_api.setup_view())
+    assert v["rating"] == {"broker": False, "direct": True} and v["ops_info"]["rate_cap"] > 1
+    game_api.step("{}")
+    assert json.loads(game_api.last_report())["rated"] >= 0

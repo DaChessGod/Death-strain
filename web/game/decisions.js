@@ -1,7 +1,7 @@
 // Claude-written. Decisions screen (docs/ui-plan.md, stage 4): Core/Advanced sections, change summary, a live impact preview
 // from engine calculations (game_api.impact_preview), key considerations, one "Run quarter" button. The draft is kept.
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
-import { ratesCard, distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
+import { costBenchmark, ratesCard, distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
 import { INTEREST_HELP, LAPSE_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
 
 const num = (id) => parseFloat($(id).value);
@@ -38,7 +38,8 @@ export async function loadDecisions(pyWorker, force = false) {
   if (view && !force) return;
   view = await py.game("setup_view");
   let rep = null, rv = null; try { rep = await py.game("last_report"); } catch {}
-  try { rv = await py.game("rate_view"); } catch {}
+  let rs = null; try { rv = await py.game("rate_view"); } catch {}
+  try { rs = await py.game("research_view"); } catch {}
   const v = view, ch = v.choices, line = v.products.level_term;
   const a = line.assumptions, c = line.criterion, pb = v.pricing_basis, rb = v.reserving_basis, sh = v.shares;
   const panel = (id, body) => `<div class="panel" data-sec="${id}" hidden><div class="hd"><h3>${SEC_TITLE[id]}</h3></div>${body}</div>`;
@@ -75,7 +76,7 @@ export async function loadDecisions(pyWorker, force = false) {
           <label data-tip="${tip(costTip("e"))}"><span>Renewal expense per policy ${q(costTip("e"))}</span> ${U(`<input id="p-e" type="number" value="${a.renewal_expense}">`, "R a year")}</label>
           <label data-tip="${tip(costTip("f"))}"><span>Claim expense ${q(costTip("f"))}</span> ${U(`<input id="p-f" type="number" value="${a.claim_expense}">`, "R per claim")}</label>
           <label data-tip="${tip(costTip("c0"))}"><span>Initial commission ${q(costTip("c0"))}</span> ${U(`<input id="p-c0" type="number" step="0.01" value="${a.commission_initial}">`, "× premium")}</label>
-          <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label></div></details>
+          <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label></div>${costBenchmark(rs, rep)}</details>
         <details class="grp" id="grp-basis"><summary>Pricing basis <span class="note">mortality table, multiplier, interest</span></summary><div class="grid">
           <label><span>Pricing table ${q(tableHelp(pb.table))}</span> <select id="b-table">${opt(v.bases, pb.table)}</select></label>
           <label data-tip="${tip(MULT_HELP)}">Multiplier m ${U(`<input id="b-m" type="number" step="0.01" value="${pb.multiplier}">`, "× table")}</label>
@@ -209,6 +210,7 @@ function describe(d) {
   if (d.marketing_budget !== undefined) out.push(`marketing ${R(view.marketing_budget)} → ${R(d.marketing_budget)}`);
   if (d.channels_on) out.push(`channels broker ${d.channels_on.broker ? "on" : "off"}, direct ${d.channels_on.direct ? "on" : "off"}`);
   if (d.underwriting) out.push(`underwriting ${d.underwriting.broker} / ${d.underwriting.direct}`);
+  if (d.rating) out.push(`rating broker ${d.rating.broker ? "on" : "off"}, direct ${d.rating.direct ? "on" : "off"}`);
   if (d.sign_broker) out.push("sign broker agreement");
   for (const [r, n] of Object.entries(d.hire ?? {})) out.push(`hire ${n} ${r.replaceAll("_", " ")}`);
   for (const [r, n] of Object.entries(d.fire ?? {})) out.push(`let go ${n} ${r.replaceAll("_", " ")}`);
@@ -288,6 +290,8 @@ export function collectDecisions() {
   if (!same(chn, v.channels_on)) d.channels_on = chn;
   const uw = { broker: $("uw-broker").value, direct: $("uw-direct").value };
   if (!same(uw, v.underwriting)) d.underwriting = uw;
+  const rt = { broker: $("rate-broker").checked, direct: $("rate-direct").checked };
+  if (!same(rt, v.rating ?? { broker: false, direct: false })) d.rating = rt;
   if ($("sign-broker").checked) d.sign_broker = true;
   const hire = {}, fire = {};
   for (const r of v.choices.roles) {

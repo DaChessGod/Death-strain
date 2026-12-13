@@ -37,6 +37,10 @@ class OpsAssumptions:
     medical_full: float = assumption(600.0, "A-OPS-MEDFULL", "Medical evidence per fully underwritten application (rand)")
     medical_simplified: float = assumption(100.0, "A-OPS-MEDSIMP", "Evidence per simplified application (rand)")
     decline_threshold: float = assumption(3.0, "A-OPS-DECLINE", "Decline when the visible-trait mortality multiplier is above this")
+    rate_threshold: float = assumption(1.25, "A-OPS-RATETHRESH", "With rating on, applicants whose visible multiplier is above this are accepted at a higher premium")
+    rate_share: float = assumption(0.65, "A-OPS-RATESHARE", "Share of the premium that pays for mortality: the loading is this share of the extra mortality")
+    rate_cap: float = assumption(3.0, "A-OPS-RATECAP", "Largest premium multiple a rated applicant is charged")
+    rate_decline: float = assumption(5.0, "A-OPS-RATEDECLINE", "With rating on, decline only above this visible multiplier")
     recruit_share: float = assumption(0.15, "A-OPS-RECRUIT", "Recruitment fee as a share of annual salary")
     severance_months: float = assumption(1.0, "A-OPS-SEVER", "Severance in months of salary")
     head_office: float = assumption(1_500_000.0, "A-OPS-HEADOFF", "Head office cost (rand a year); it takes head_office_desks desks")
@@ -188,6 +192,8 @@ def apply_levers(ins: Insurer, d: Decisions, k: int, dt: float, oa: OpsAssumptio
         ops.hires_arriving[role] += n
     for ch, level in d.underwriting.items():
         ops.underwriting[ch] = level
+    for ch, on in d.rating.items():
+        ops.rating[ch] = bool(on)
     if d.sign_broker and ops.broker_agreement_step < 0:
         ops.broker_agreement_step = k + 1
         one_offs += oa.broker_fee
@@ -361,17 +367,24 @@ def underwrite(ins: Insurer, people, t: float, model, who: np.ndarray, chan_name
     lost = ~assessed_ok
     accept = assessed_ok.copy()
     declined = np.zeros(n, bool)
+    loading = np.ones(n)  # premium multiple per applicant (rating, Devon 13 Dec: accept a risky applicant at a higher premium)
+    rating_on = np.asarray([bool(ins.operations.rating.get(c, False)) for c in chan_names]) if n else np.zeros(0, bool)
     medical = 0.0
     for lv, fee in (("full", oa.medical_full), ("simplified", oa.medical_simplified)):
         m = assessed_ok & (level_of == lv)
         if m.any():
             medical += fee * int(m.sum())
             mult = visible_multiplier(people, t, model, lv)[who[m]]
+            ix = np.flatnonzero(m)
+            rated_here = rating_on[m]
             bad = np.zeros(n, bool)
-            bad[np.flatnonzero(m)[mult > oa.decline_threshold]] = True
+            bad[ix[mult > np.where(rated_here, oa.rate_decline, oa.decline_threshold)]] = True
+            sub = rated_here & (mult > oa.rate_threshold) & ~bad[ix]
+            loading[ix[sub]] = np.minimum(oa.rate_cap, 1.0 + oa.rate_share * (mult[sub] - 1.0))
             declined |= bad
             accept &= ~bad
     return {"accept": accept, "lost": int(lost.sum()), "declined": int(declined.sum()), "medical": medical,
+            "loading": loading, "rated": int(((loading > 1.0) & accept).sum()),
             "units_used": float(units[assessed_ok].sum()), "capacity": capacity}
 
 

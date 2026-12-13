@@ -109,9 +109,23 @@ def market_overview(state: State, viewer: str | None = None, basis: BasisChoice 
             "under_served": ranked[:top]}
 
 
+def _ratios(state: State, name: str) -> dict[str, float]:
+    """Trailing-year commission, expense and total cost as a share of premium for one insurer (observable from its reports)."""
+    spy = state.config.steps_per_year
+    reps = [h.reports[name] for h in state.history[-spy:] if name in h.reports]
+    prem = sum(r.premiums for r in reps)
+    if prem <= 0:
+        return {"commission_ratio": float("nan"), "expense_ratio": float("nan"), "cost_ratio": float("nan")}
+    comm = sum(r.commission for r in reps)
+    exp = sum(r.expenses + r.overhead for r in reps)
+    return {"commission_ratio": comm / prem, "expense_ratio": exp / prem, "cost_ratio": (comm + exp) / prem}
+
+
 def expense_survey(state: State, viewer: str | None = None) -> dict:
     """Average unit costs of the rivals by size of book (observable: each insurer's own trailing-year
-    I-hat, e-hat, f-hat and overhead per policy-year from its last report), like an ASISA expense survey."""
+    I-hat, e-hat, f-hat and overhead per policy-year from its last report), like an ASISA expense survey.
+    Also the overall cost picture the player has to match: commission, expenses and overhead as a share of premium over the
+    last year, per size band, and the viewer's own figures (Devon, 13 Dec: an industry benchmark for expenses and commission)."""
     if not state.history:
         return {"step": state.step, "by_size": {}}
     last = state.history[-1].reports
@@ -120,13 +134,18 @@ def expense_survey(state: State, viewer: str | None = None) -> dict:
         if name == viewer or state.insurers[name].status == "ruined":
             continue
         uc = rep.unit_costs
-        rows.append((float(rep.in_force_end.sum()), uc))
+        rows.append((float(rep.in_force_end.sum()), {**uc, **_ratios(state, name)}))
     out = {}
     for label, lo, hi in SIZE_BANDS:
         grp = [uc for n, uc in rows if lo <= n < hi]
         stats = {}
-        for key in ("I_hat", "e_hat", "f_hat", "overhead_per_policy_year"):
+        for key in ("I_hat", "e_hat", "f_hat", "overhead_per_policy_year", "commission_ratio", "expense_ratio", "cost_ratio"):
             vals = [u[key] for u in grp if key in u and np.isfinite(u[key])]
             stats[key] = float(np.mean(vals)) if vals else float("nan")
         out[label] = {"insurers": len(grp), **stats}
-    return {"step": state.step, "by_size": out}
+    own = None
+    if viewer in last:
+        n = float(last[viewer].in_force_end.sum())
+        own = {"size_band": next((lab for lab, lo, hi in SIZE_BANDS if lo <= n < hi), SIZE_BANDS[-1][0]), "in_force": n,
+               **{k: last[viewer].unit_costs.get(k, float("nan")) for k in ("I_hat", "e_hat", "f_hat", "overhead_per_policy_year")}, **_ratios(state, viewer)}
+    return {"step": state.step, "by_size": out, "own": own}

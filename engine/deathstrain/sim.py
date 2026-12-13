@@ -479,6 +479,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         n_direct = n_ch(newp)[CHANNELS["direct"]]
         rep.marketing_per_direct_policy = led["marketing"] / n_direct if n_direct > 0 else float("nan")
         rep.lost_sales, rep.declined, rep.capacity_use = mn["nb"]["lost"], mn["nb"]["declined"], mn["use"]
+        rep.rated = mn["nb"].get("rated", 0)
         rep.projects_completed, rep.projects_waiting = done_projects[ins.id]
         rep.reserves_start, rep.reserves_end = reserves_start[ins.id], new_reserves
         rep.free_assets_start = free_start[ins.id]
