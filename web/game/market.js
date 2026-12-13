@@ -42,7 +42,7 @@ export function replayMarketTour() {
   startTour({ id: "market", steps: [
     { target: "#m-heatcard", place: "right", title: "The market heatmap", body: `<p>Every square is a group of adults: their <b>age</b> down the side, their <b>monthly income</b> across the top. The number is the share of that group who already hold <b>${prod}</b> cover.</p>
       <p><b>Darker teal means a bigger gap.</b> Few people there are insured, so there are customers nobody has reached yet. A ★ marks groups that are under-insured and where rivals are not pricing far below a fair, profitable price, so you could compete there and still make money.</p>
-      <p><b>Try it now:</b> hover a square and its exact figures appear in the strip under the map. (Clicking a square to price for it is switched off during the tour.)</p>
+      <p><b>Try it now:</b> hover a square and its exact figures appear in the strip under the map. Click a square to pin its figures, and click it again to unpin. (Clicking to price for a group is switched off during the tour.)</p>
       <p><b>Product menu:</b> top right of the map. Today you sell one product, level term, so there is one map. As you develop and launch other products they appear in this menu and each gets its own heatmap.</p>` },
     { target: "#m-opp", title: "Your team's key opportunity", body: (s
       ? `<p>Your analysts have gone through every square and flagged the best gap: adults aged <b>${s.age_band}</b> earning <b>${incomeOf(s.income_band).range}</b>, where few people hold cover and rivals are not undercutting a fair, profitable price.</p>`
@@ -155,14 +155,23 @@ function draw() {
     <p class="note">Only what the market can see: published rates, channels and policy counts. Hidden risk is never shown. Hover a column heading to see what it means.</p></div>`;
   $("mkt-product").onchange = (e) => { product = e.target.value; draw(); };
   const segOf = (td) => data.segments.find((s) => s.age_band === td.dataset.age && String(s.income_band) === td.dataset.inc && s.product === product);
+  let pinned = null; // during the tour a click pins a cell: the read-out stays on it until it is clicked again
   const read = (td) => { const s = td?.dataset?.age && segOf(td); if (!s) return;
-    $("seg-read").innerHTML = `<b>Ages ${s.age_band}, income ${incomeOf(s.income_band).range}</b>: ${N(s.adults)} adults, ${N(s.insured)} insured (<b>${P(s.insured_share)}</b>), ${N(s.adults - s.insured)} uninsured. Average price ${s.avg_price == null ? "none yet" : s.avg_price.toFixed(2) + " per R1,000"}.${s.under_served ? ' <span class="teal">Under-served.</span>' : ""} <span class="teal">Click to price for this group →</span>`; };
+    $("seg-read").innerHTML = `<b>Ages ${s.age_band}, income ${incomeOf(s.income_band).range}</b>: ${N(s.adults)} adults, ${N(s.insured)} insured (<b>${P(s.insured_share)}</b>), ${N(s.adults - s.insured)} uninsured. Average price ${s.avg_price == null ? "none yet" : s.avg_price.toFixed(2) + " per R1,000"}.${s.under_served ? ' <span class="teal">Under-served.</span>' : ""} ${pinned ? '<span class="teal">Pinned: click this square again to unpin.</span>' : tourActive() ? '<span class="teal">Click to pin this square.</span>' : '<span class="teal">Click to price for this group →</span>'}`; };
   document.querySelector("[data-tour]").onclick = replayMarketTour;
   document.querySelectorAll("[data-buy-stats]").forEach((b) => (b.onclick = () => { if (!tourActive()) document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions", section: "projects" } })); }));
   const heatEl = document.querySelector(".heat");
   if (!heatEl) return;
-  heatEl.onmouseover = (e) => read(e.target.closest("td")); heatEl.onfocusin = (e) => read(e.target.closest("td"));
-  heatEl.onclick = (e) => { if (tourActive()) return; const td = e.target.closest("td[data-age]"); if (td) document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions", section: "pricing", segment: segOf(td) } })); };
+  const unpinIfDone = () => { if (pinned && !tourActive()) { pinned.classList.remove("sel"); pinned = null; } }; // the pin only lives during the tour
+  heatEl.onmouseover = (e) => { unpinIfDone(); if (!pinned) read(e.target.closest("td")); }; heatEl.onfocusin = (e) => { unpinIfDone(); if (!pinned) read(e.target.closest("td")); };
+  heatEl.onclick = (e) => { const td = e.target.closest("td[data-age]");
+    if (tourActive()) { // pin / unpin / move the pin
+      if (!td) return;
+      heatEl.querySelectorAll("td.sel").forEach((x) => x.classList.remove("sel"));
+      pinned = pinned === td ? null : td;
+      if (pinned) pinned.classList.add("sel");
+      read(td); return;
+    } if (td) document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions", section: "pricing", segment: segOf(td) } })); };
   relayoutTour();
   heatEl.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); heatEl.onclick(e); } };
 }

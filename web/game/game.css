@@ -278,3 +278,5 @@ table.reach { font-size: .8rem; width: 100%; } table.reach td { padding: .15rem 
 @media (max-width: 768px) { .mkt-grid { grid-template-columns: 1fr; } .lk-item { flex-direction: column; } }
 table.staff { width: 100%; } table.staff td { vertical-align: top; } table.staff td:first-child { width: 46%; } table.staff td:not(:first-child) { white-space: nowrap; }
 table.staff input { width: 4.2rem; } table.staff .inp { white-space: nowrap; }
+
+.heat td.sel { outline: 3px solid var(--fg); outline-offset: -3px; box-shadow: 0 0 0 2px var(--teal) inset; }
