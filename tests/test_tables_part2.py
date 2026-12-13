@@ -2,9 +2,7 @@
 uploads, ä⁽⁴⁾ and ratio borrowing.
 
 Claude-written draft (13 Dec 2026), to be reviewed by Devon; logged in docs/AUTHORSHIP.md.
-Oracle numbers (from Formulae and Tables) live in FT_* dicts below. The two entered so far
-are the ones recorded in data/README.md and the handoff; Devon should check them against
-his printed F&T and add A and ä at more ages (a test skips while its value is None).
+Oracle numbers (from Formulae and Tables) live in FT_* dicts below. The F&T numbers were typed by Devon (13 Dec 2026).
 """
 
 import numpy as np
@@ -47,30 +45,28 @@ def toy_select():
 # ---------------------------------------------------------------------------
 # F&T oracle values (AM92, 4%). Devon to confirm against the printed book.
 # ---------------------------------------------------------------------------
-FT_ADUE_SELECT_WHOLE = {40: 20.009}      # ä_[40] (data/README.md note 1)
-FT_ADUE_ULT_WHOLE = {40: 20.005}         # ä_40 ultimate (handoff 3.1)
-FT_A_SELECT_WHOLE = {}                   # A_[x]: fill from F&T, e.g. {40: ...}
+FT_ADUE_SELECT_WHOLE = {30: 21.837, 40: 20.009, 50: 17.454, 60: 14.167}  # ä_[x], typed by Devon from F&T 13 Dec
+FT_ADUE_ULT_WHOLE = {40: 20.005}         # ä_40 ultimate, from F&T
+FT_A_SELECT_WHOLE = {30: 0.16011, 40: 0.23041, 50: 0.32868, 60: 0.45510}  # A_[x], from F&T
+FT_A_ULT_WHOLE = {40: 0.23056}           # A_40 ultimate, from F&T
 
 
-def _ft(values, x):
-    if values.get(x) is None:
-        pytest.skip(f"F&T value for age {x} not typed in yet")
-    return values[x]
-
-
-def test_ft_adue_select_whole_life(am92_sel):
-    x = 40
-    assert T.annuity_due(am92_sel, x, 200, I4) == pytest.approx(_ft(FT_ADUE_SELECT_WHOLE, x), abs=5e-4)
+@pytest.mark.parametrize("x", sorted(FT_ADUE_SELECT_WHOLE))
+def test_ft_adue_select_whole_life(am92_sel, x):
+    assert T.annuity_due(am92_sel, x, 200, I4) == pytest.approx(FT_ADUE_SELECT_WHOLE[x], abs=5e-4)
 
 
 def test_ft_adue_ultimate_whole_life(am92):
-    x = 40
-    assert T.annuity_due(am92, x, 200, I4) == pytest.approx(_ft(FT_ADUE_ULT_WHOLE, x), abs=5e-4)
+    assert T.annuity_due(am92, 40, 200, I4) == pytest.approx(FT_ADUE_ULT_WHOLE[40], abs=5e-4)
 
 
-@pytest.mark.parametrize("x", sorted(FT_A_SELECT_WHOLE) or [40])
+@pytest.mark.parametrize("x", sorted(FT_A_SELECT_WHOLE))
 def test_ft_assurance_select_whole_life(am92_sel, x):
-    assert T.assurance(am92_sel, x, 200, I4) == pytest.approx(_ft(FT_A_SELECT_WHOLE, x), abs=5e-5)
+    assert T.assurance(am92_sel, x, 200, I4) == pytest.approx(FT_A_SELECT_WHOLE[x], abs=5e-6)
+
+
+def test_ft_assurance_ultimate_whole_life(am92):
+    assert T.assurance(am92, 40, 200, I4) == pytest.approx(FT_A_ULT_WHOLE[40], abs=5e-6)
 
 
 # ---------------------------------------------------------------------------

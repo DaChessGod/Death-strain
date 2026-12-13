@@ -118,7 +118,7 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 - [x] D · A basis can come from any (age, $q_x$) array, so an uploaded table plugs in exactly like SA85-90
 - [x] D · Upload validation: $0 \le q_x \le 1$, the game's age range covered, warning if far from the data; tests for each rejection; if an uploaded table is open, close it with `close_table`, chart the join, and warn if $q_x$ falls after it
 - [x] D · $\ddot a^{(4)}_{x:\overline{n}|}$ and the quarterly-premium net premium
-- [ ] D · Tests (built; F&T values for A and more ages still to type in): AM92 at 4% matches *Formulae and Tables* ($\ddot a_{[x]}$, $A_{[x]}$ at a few ages); edge cases ($n = 1$, $m = 0$); $\ddot a^{(4)} \approx \ddot a - \tfrac{3}{8}(1 - v^n\,{}_np_x)$
+- [ ] D · Tests (built, F&T A and ä at 4 select ages + ultimate typed by Devon 13 Dec): AM92 at 4% matches *Formulae and Tables* ($\ddot a_{[x]}$, $A_{[x]}$ at a few ages); edge cases ($n = 1$, $m = 0$); $\ddot a^{(4)} \approx \ddot a - \tfrac{3}{8}(1 - v^n\,{}_np_x)$
 - [ ] D · Plot AM92 vs SA85-90 light/heavy vs UN SA on one log chart
 - [ ] D+C · Review of `tables.py`; merge to main
 
