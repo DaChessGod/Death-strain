@@ -4,10 +4,10 @@ import { showHistory } from "./postmortem.js";
 import { openProfit, runProfit, staleProfit } from "./profit.js";
 import { showMarket } from "./market.js";
 import { closeMaths, showReport } from "./report.js";
-import { renderPlay } from "./play.js";
+import { renderPlay, solvency } from "./play.js";
 import { debrief, guideCard, guideOff, setGuide } from "./guide.js";
-import { collectDecisions, loadDecisions, openSection, resetDraft } from "./decisions.js";
-import { $, F2, HEART, ICON, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
+import { collectDecisions, loadDecisions, openSection, resetDraft, showSegment } from "./decisions.js";
+import { $, F2, HEART, ICON, N, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
 const AUTOSAVE = "deathstrain.autosave.v1";
 const SCREENS = {
@@ -59,6 +59,25 @@ function autosavedText() {
   return `<span class="dot"></span>Autosaved ${m < 1 ? "just now" : m + "m ago"}`;
 }
 
+let stripFor = null;
+/** The persistent company snapshot under the title: always visible, so context never needs a tab switch. */
+async function refreshStrip() {
+  const el = $("strip");
+  if (!summary || !summary.played_steps) { el.hidden = true; return; }
+  if (stripFor === summary.step) return;
+  stripFor = summary.step;
+  try {
+    const rows = await py.game("log"), v = await py.game("setup_view"), a = rows.at(-1), s = v.staff;
+    const sv = solvency({ ...summary, status: v.status });
+    const item = (k, val, cls = "") => `<div class="si"><span>${k}</span><b class="${cls}">${val}</b></div>`;
+    el.innerHTML = item("Market cap", Rm(a.market_cap)) + item("Rank", `#${a.rank}/${a.n_ranked}`) + item("Market share", pct(a.market_share)) +
+      item("SCR cover", F2(a.cover_ratio), { good: "up", amber: "amber", bad: "dn" }[sv.tone]) + item("Free assets", Rm(a.free_assets)) +
+      item("Staff", `${s.underwriter} UW · ${s.operations} ops · ${(s.actuary_valuation ?? 0) + (s.actuary_pricing ?? 0) + (s.actuary_product ?? 0)} act`) +
+      item("A/E", a.ae_count == null ? "–" : F2(a.ae_count));
+    el.hidden = false;
+  } catch { el.hidden = true; }
+}
+
 async function refreshGuide() {
   const el = $("guide");
   if (!summary) { el.innerHTML = ""; return; }
@@ -80,6 +99,7 @@ function render() {
   updateTabs();
   if (!summary) return;
   const s = summary;
+  refreshStrip();
   $("clock").hidden = false;
   $("clock").textContent = s.game_over ? "Game over" : `Year ${s.year} · Q${s.quarter}`;
   $("autosaved").innerHTML = autosavedText();
@@ -97,7 +117,7 @@ async function newGame() {
   busy("Building the world and running the incumbents' warm-up years. About 20 seconds at 500,000 lives…");
   try {
     summary = await py.game("new_game", JSON.stringify(cfg));
-    resetDraft(); staleProfit();
+    resetDraft(); staleProfit(); stripFor = null;
     await autosave();
     busy(null); render(); show("market"); return;
   } catch (e) { busy(null); render(); showError(e.message, "Could not start the game"); return; }
@@ -105,7 +125,7 @@ async function newGame() {
 
 async function loadSave(text) {
   busy("Replaying the saved game…");
-  try { summary = await py.game("load_save", text); resetDraft(); staleProfit(); busy(null); render(); show("play"); return; }
+  try { summary = await py.game("load_save", text); resetDraft(); staleProfit(); stripFor = null; busy(null); render(); show("play"); return; }
   catch (e) { busy(null); render(); showError(e.message, "Could not load that save"); return; }
 }
 
@@ -116,7 +136,7 @@ async function runQuarter() {
   try {
     const before = summary;
     const out = await py.game("step", JSON.stringify(dec));
-    summary = out.summary; resetDraft(); staleProfit();
+    summary = out.summary; resetDraft(); staleProfit(); stripFor = null;
     await autosave();
     busy(null); render();
     toast(`<b>Year ${before.year}, Q${before.quarter} done.</b><br>Premiums ${Rm(out.report.premiums)}, cover ${F2(out.report.cover_ratio)}, free assets ${Rm(out.report.free_assets_end)}.`);
@@ -144,7 +164,13 @@ async function main() {
   $("logo-ico").innerHTML = HEART; $("exportsave").innerHTML = ICON.save + "<span>Download save</span>"; $("help").innerHTML = ICON.help + "<span>Guide</span>";
   setInterval(() => { if (savedAt) $("autosaved").innerHTML = autosavedText(); }, 20000);
   $("decisions").addEventListener("click", (e) => { if (e.target.closest("[data-act=run]")) runQuarter(); });
-  document.addEventListener("goto", async (e) => { show(e.detail.screen); await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); });
+  document.addEventListener("goto", async (e) => { show(e.detail.screen); await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); if (e.detail.segment) showSegment(e.detail.segment); });
+  // sidebar: full or icon-only, remembered
+  const side = (on) => { document.body.classList.toggle("collapsed", on); $("collapse").innerHTML = ICON.collapse + `<span>${on ? "Expand" : "Collapse"}</span>`; try { localStorage.setItem("deathstrain.side", on ? "1" : "0"); } catch {} };
+  $("collapse").onclick = () => side(!document.body.classList.contains("collapsed"));
+  side(localStorage.getItem("deathstrain.side") === "1");
+  document.querySelectorAll(".nav[data-screen]").forEach((t) => (t.title = SCREENS[t.dataset.screen][2]));
+  $("play-body").addEventListener("click", (e) => { const b = e.target.closest("[data-goto-screen]"); if (b) show(b.dataset.gotoScreen); });
   $("guide").addEventListener("click", (e) => {
     const g = e.target.closest("[data-guide]"); if (!g) return;
     if (g.dataset.guide === "skip" || g.dataset.guide === "done") { setGuide(true); refreshGuide(); if (current === "play") refreshPlay(); }

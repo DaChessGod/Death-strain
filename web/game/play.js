@@ -18,10 +18,21 @@ const BAR = { good: COLORS.good, amber: COLORS.warn, bad: COLORS.bad };
 export function renderPlay(summary, rows) {
   const a = rows.at(-1), b = rows.at(-2);
   if (!a) {
-    return `<div class="card"><h3>Welcome</h3><p>Nothing has happened yet. Open <b>Decisions</b>, set up your company and run the first quarter.</p></div>
-      <div id="report"></div>`;
+    const mini = {
+      dec: `<svg viewBox="0 0 120 50" width="100%" height="50" aria-hidden="true"><rect x="6" y="10" width="108" height="5" rx="2.5" fill="#223050"/><rect x="6" y="10" width="64" height="5" rx="2.5" fill="#e0414f"/><circle cx="70" cy="12.5" r="6" fill="#e8ecf5"/><rect x="6" y="30" width="48" height="12" rx="4" fill="#223050"/><rect x="62" y="30" width="52" height="12" rx="4" fill="#c8323f"/></svg>`,
+      pt: `<svg viewBox="0 0 120 50" width="100%" height="50" aria-hidden="true">${[[8, 8, 34, "#2fbf8a"], [30, 8, 20, "#c8323f"], [52, 28, 8, "#c8323f"], [74, 28, 6, "#c8323f"], [96, 22, 14, "#2fbf8a"]].map(([x, y, h, c]) => `<rect x="${x}" y="${y}" width="16" height="${h}" rx="2" fill="${c}"/>`).join("")}</svg>`,
+      mkt: `<svg viewBox="0 0 120 50" width="100%" height="50" aria-hidden="true">${[0, 1, 2, 3].flatMap((r) => [0, 1, 2, 3, 4].map((c) => `<rect x="${6 + c * 22}" y="${4 + r * 11}" width="20" height="9" rx="2" fill="#22b8c4" fill-opacity="${(0.15 + ((r * 5 + c * 3) % 7) * 0.12).toFixed(2)}"/>`)).join("")}</svg>`,
+    };
+    const next = (n, t, txt, m, scr, label) => `<div class="card"><div class="hd"><h3>${n}. ${t}</h3></div>${m}<p class="note">${txt}</p><p><button class="${n === 1 ? "" : "ghost"}" data-goto-screen="${scr}">${label}</button></p></div>`;
+    return `<div class="card"><h3>Welcome to your insurer</h3><p>You have no policies yet. Here is how to get going.</p></div>
+      <div class="row cols3">
+        ${next(1, "Set up the company", "Pick a price, marketing, channels and staff. One click applies a recommended starter.", mini.dec, "decisions", "Open Decisions →")}
+        ${next(2, "Find a gap", "The heatmap shows who is already insured. Bright teal is a gap in the market.", mini.mkt, "market", "Open Market →")}
+        ${next(3, "Price a policy", "The profit test shows what one policy earns over its life before you sell any.", mini.pt, "profit", "Open Profit test →")}
+      </div><p class="note">Previews above are illustrations. Your own numbers appear here after the first quarter.</p><div id="report"></div>`;
   }
-  const sv = solvency(summary), tile = (k, v, d, extra = "") => `<div class="card kpi"><span class="k">${k}</span><b>${v}</b><span class="d">${d}</span>${extra}</div>`;
+  const sv = solvency(summary), spark = (f) => (rows.length > 1 ? `<div class="spark">${sparkline(rows.map((r) => r[f]), COLORS.teal, 90, 26)}</div>` : "");
+  const tile = (k, v, d, f) => `<div class="card kpi"><span class="k">${k}</span><b>${v}</b><span class="d">${d}</span>${f ? spark(f) : ""}</div>`;
   const d = (f, kind = "pct", up = true) => (b ? delta(a[f], b[f], kind, up) : `<span class="flat">first quarter</span>`);
   const caps = rows.map((r) => r.market_cap), labels = rows.map((r) => `Y${r.year}Q${r.q}`);
   return `
@@ -39,13 +50,13 @@ export function renderPlay(summary, rows) {
       <div class="progress" style="height:8px"><i style="width:${Math.max(4, sv.frac * 100)}%;margin:0;animation:none;background:${BAR[sv.tone]}"></i></div></div>
   </div>
   <div class="row tiles">
-    ${tile("Policies in force", N(a.in_force), d("in_force"))}
-    ${tile("Premium this quarter", Rm(a.premiums), d("premiums"))}
-    ${tile("Profit this quarter", Rm(a.profit), d("profit"))}
-    ${tile("A/E (deaths vs expected)", a.ae_count == null ? "–" : F2(a.ae_count), d("ae_count", "abs", false))}
-    ${tile("SCR cover", F2(a.cover_ratio), d("cover_ratio", "abs"))}
-    ${tile("Free assets", Rm(a.free_assets), d("free_assets"))}
-    ${tile("Market share", P(a.market_share), d("market_share", "pp"))}
+    ${tile("Policies in force", N(a.in_force), d("in_force"), "in_force")}
+    ${tile("Premium this quarter", Rm(a.premiums), d("premiums"), "premiums")}
+    ${tile("Profit this quarter", Rm(a.profit), d("profit"), "profit")}
+    ${tile("A/E (deaths vs expected)", a.ae_count == null ? "–" : F2(a.ae_count), d("ae_count", "abs", false), "ae_count")}
+    ${tile("SCR cover", F2(a.cover_ratio), d("cover_ratio", "abs"), "cover_ratio")}
+    ${tile("Free assets", Rm(a.free_assets), d("free_assets"), "free_assets")}
+    ${tile("Market share", P(a.market_share), d("market_share", "pp"), "market_share")}
   </div>
   <p class="note" style="margin:-.4rem 0 .4rem">Arrows show the change since last quarter.</p>
   <div class="row cols-main">

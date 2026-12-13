@@ -32,6 +32,7 @@ export const ICON = {
   market: I('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
   history: I('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   save: I('<path d="M5 3h12l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>'),
+  collapse: I('<path d="M15 6l-6 6 6 6"/><path d="M4 4v16"/>'),
   help: I('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/>'),
 };
 export const HEART = `<svg viewBox="0 0 34 24" fill="none" stroke="#e0414f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 13h7l3-9 5 17 4-11 2 3h11"/></svg>`;
