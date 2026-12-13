@@ -1,7 +1,7 @@
 // Claude-written. Decisions screen (docs/ui-plan.md, stage 4): Core/Advanced sections, change summary, a live impact preview
 // from engine calculations (game_api.impact_preview), key considerations, one "Run quarter" button. The draft is kept.
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
-import { RES_HELP, financingPanel, officePanel, projectsPanel, reinsurancePanel, reservingIntro, setTreatyApi, syncTreaty, treatyDecision, wireTreatyFindings } from "./decisions-advanced.js";
+import { RES_HELP, financingPanel, officePanel, projectsPanel, reinsurancePanel, reservingIntro, setTreatyApi, syncCox, syncTreaty, treatyDecision, wireTreatyFindings } from "./decisions-advanced.js";
 import { aidButton, fillAids, livePricePanel, rescaleLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
 import { bandLabel, marketingAimBlock, marketingAim, nichePriceBlock, priceAgeScale, syncAim, syncNichePrice } from "./decisions-niche.js";
 import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncRaise, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
@@ -150,7 +150,7 @@ export async function loadDecisions(pyWorker, force = false) {
 /** Table descriptions and the profit-rule hint follow what is selected. */
 function syncHelp() {
   for (const [sel, box] of [["b-table", "b-table-info"], ["r-table", "r-table-info"]]) if ($(sel)) $(box).innerHTML = tableHelp($(sel).value);
-  syncMarketing(view); syncAim(view); syncNichePrice(view, ctx?.mk); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty();
+  syncMarketing(view); syncAim(view); syncNichePrice(view, ctx?.mk); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty(); syncCox();
   if ($("c-kind")) { $("c-info").innerHTML = ruleHint($("c-kind").value); $("c-target-q").innerHTML = q(ruleHint($("c-kind").value)); const u = { margin: "of premium", npv: "rand", irr: "a year", payback: "years" }[$("c-kind").value]; $("c-target").nextElementSibling.textContent = u; $("c-target").step = $("c-kind").value === "npv" ? "1000" : $("c-kind").value === "payback" ? "1" : "0.01"; }
 }
 
@@ -353,6 +353,14 @@ export function collectDecisions() {
   if (num("s-issue") > 0) d.issue_shares = num("s-issue");
   const projects = [...(($("pr-model").checked) ? ["model_upgrade"] : []), ...(($("pr-mort").checked) ? ["own_mortality_study"] : []), ...(($("pr-lapse")?.checked) ? ["own_lapse_study"] : [])];
   if (projects.length) d.projects = projects;
+  const cf = [...document.querySelectorAll(".cx-f:checked")].map((x) => x.value);
+  if ($("pr-cox")?.checked && cf.length) d.cox_factors = cf;
+  if ($("pr-factor-off")?.checked) d.factor_loadings = {};
+  else if ($("pr-factor")?.checked) {
+    const fl = {};
+    document.querySelectorAll(".fl-in").forEach((el) => { (fl[el.dataset.f] ??= {})[el.dataset.v] = parseFloat(el.value); });
+    d.factor_loadings = fl;
+  }
   const research = [...document.querySelectorAll(".research:checked")].map((x) => x.value);
   if (research.length) d.buy_research = research;
   if ($("t-kind").value) d.reinsure = treatyDecision();

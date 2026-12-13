@@ -31,6 +31,7 @@ from typing import Callable
 
 import numpy as np
 
+from deathstrain.factors import bot_loadings
 from deathstrain.game_state import BasisChoice, Decisions, ProductDecision, Report, State, Treaty
 from deathstrain.reinsurers import RA
 from deathstrain.shareholders import ISSUE_COSTS
@@ -259,6 +260,9 @@ class Market:
         pricer = make_pricer(self.state)
         decisions = {n: b.decide(self.last_reports.get(n), pricer, self.state.world.ops, self.state.config.dt) for n, b in self.bots.items()
                      if n in self.state.insurers}
+        for n, b in self.bots.items():  # credibility bots price by factor once their own book has the deaths for it (the same data gate as the player)
+            if b.spec.kind == "credibility" and n in decisions and n in self.state.insurers and (ld := bot_loadings(self.state, self.state.insurers[n])):
+                decisions[n] = dataclasses.replace(decisions[n], factor_loadings=ld)
         decisions.update(human or {})
         _, self.last_reports = step(self.state, decisions)
         return self.last_reports

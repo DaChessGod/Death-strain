@@ -23,9 +23,10 @@ from deathstrain.game_state import (
     BasisChoice, Decisions, PricingAssumptions, ProductDecision, ProfitCriterion, Treaty,
 )
 from deathstrain.operations import UW_UNITS
+from deathstrain.policies import EXIT_REASONS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
-from deathstrain import findings, lapse_studies, reinsurers, studies
+from deathstrain import factors, findings, lapse_studies, reinsurers, studies
 from deathstrain.reinsurers import retention_limit
 from deathstrain.sim import quote_book, starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
@@ -152,9 +153,11 @@ def decisions_from(d: dict) -> Decisions:
     for k in simple:
         if k in d:
             kw[k] = d.pop(k)
-    for k in ("launches", "consumer_research", "buy_research", "projects", "cancel_treaties"):
+    for k in ("launches", "consumer_research", "buy_research", "projects", "cancel_treaties", "cox_factors"):
         if k in d:
             kw[k] = tuple(d.pop(k))
+    if "factor_loadings" in d:
+        kw["factor_loadings"] = {f: {str(v): float(x) for v, x in t.items()} for f, t in d.pop("factor_loadings").items()}
     for k in ("pricing_basis", "reserving_basis"):
         if k in d:
             kw[k] = BasisChoice(**d.pop(k))
@@ -270,6 +273,11 @@ def setup_view() -> str:
         "queue_names": [p_.get("report") or k_ for k_, p_ in zip(ops.project_queue, ops.queue_payloads)],
         "reports_waiting": [p_["report"] for p_ in ops.queue_payloads if p_.get("report")],
         "gates": {"own_mortality_study": studies.mortality_gate(ins), "own_lapse_study": lapse_studies.lapse_gate(st, ins)},
+        "cox": {"factors": {f: {"name": sp["name"], "how": sp["how"], "levels": [[val, lab] for val, lab in sp["levels"]], "terms": len(sp["levels"]) - (0 if f == "conditions" else 1)} for f, sp in factors.FACTORS.items()},
+                "min_deaths": factors.CA.min_deaths, "per_term": factors.CA.deaths_per_term, "have_deaths": float(((pol.insurer == ins.id) & (pol.exit_reason == EXIT_REASONS["death"])).sum()),
+                "gate": factors.cox_gate(st, ins), "queued": "cox_model" in ins.operations.project_queue, "pricing_queued": "factor_pricing" in ins.operations.project_queue,
+                "have_model": "cox_model" in ins.research_findings, "refit_growth": factors.CA.refit_growth,
+                "last_deaths": (ins.research_findings.get("cox_model") or {}).get("summary", {}).get("deaths"), "mortality_done": "own_mortality_study" in ins.research_findings, "active": ins.factor_pricing},
         "retention_programme": {"on": ins.operations.retention, "cost": oa.retention_cost, "cut": oa.retention_cut},
         "treaties": ins.treaties,
         "findings": [v["card"] for v in ins.research_findings.values() if isinstance(v, dict) and "card" in v],
