@@ -1,11 +1,18 @@
 """Broker-book A/E check: does a broker-style book land between SA85-90 light and heavy?
 
 Claude-assisted (13 Dec 2026), "Add channel selection to mortality" thread.
-Run:  uv run python scripts/broker_ae_check.py [n_lives] [years] [selection=1]
+Run:  uv run python scripts/broker_ae_check.py [n_lives] [years] [selection=1] [improvement=0.01]
 Book: income bands 4-5, HIV-negative, everyone buys through brokers (full engine mortality,
 M_sel on). Expected deaths use the SA85-90 SELECT tables (3-year select then ultimate, entry
 age at the policy's entry, sexes pooled), integrated over each policy's steps in force.
 A/E vs light should be above 1 and A/E vs heavy below 1 for "between".
+
+SA85-90 is a 1985-90 table, so it is a rough guide (Devon, 13 Dec: keep our base mortality). The
+expected deaths are also shown improved to the calendar year of each policy-step:
+q x (1 - i)^(year - 1987.5), i = improvement per year (A-CHK-IMPR, default 1% a year).
+There is NO sourced South African rate for i: the ASSA 1995-98 assured-lives study (Section 4.1,
+6.2.8) reports male mortality WORSE than SA85-90 below age 50 (HIV) and no annual rate, so
+treat i as an assumption. The script also prints the i at which male A/E vs light would be 1.
 """
 
 import sys
@@ -26,7 +33,8 @@ from loaders.traits import load_population_assumptions  # noqa: E402
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 300_000
 YEARS = int(sys.argv[2]) if len(sys.argv) > 2 else 10
 SEL_ON = (sys.argv[3] if len(sys.argv) > 3 else "1") == "1"
-DT, SEED = 0.25, 1
+IMPR = float(sys.argv[4]) if len(sys.argv) > 4 else 0.01
+DT, SEED, START_YEAR, TABLE_YEAR = 0.25, 1, 2026.0, 1987.5
 steps = int(YEARS / DT)
 
 pa = load_population_assumptions()
@@ -57,7 +65,8 @@ def select_q(name):
 
 
 # Expected deaths: every policy-step in force at the start of the step (a death counts in its step).
-exp = {"light": np.zeros(2), "heavy": np.zeros(2)}  # by sex (0 male, 1 female)
+exp = {"light": np.zeros(2), "heavy": np.zeros(2)}
+exp_impr = {"light": np.zeros(2), "heavy": np.zeros(2)}  # by sex (0 male, 1 female)
 qs = {k: select_q(k) for k in exp}
 reason = policies.exit_reason
 for k in range(steps):
@@ -67,9 +76,18 @@ for k in range(steps):
     age_e = policies.entry_age[seen].astype(float)
     for name in exp:
         qa = qs[name](age_e, dur, age_e + dur)
-        exp[name] += np.bincount(policies.sex[seen], weights=1 - (1 - qa) ** DT, minlength=2)
+        qstep = 1 - (1 - qa) ** DT
+        exp[name] += np.bincount(policies.sex[seen], weights=qstep, minlength=2)
+        factor = (1 - IMPR) ** (START_YEAR + k * DT - TABLE_YEAR)
+        exp_impr[name] += np.bincount(policies.sex[seen], weights=qstep * factor, minlength=2)
 dead = (reason == EXIT_REASONS["death"]) & (policies.exit_q < steps)
 actual = np.bincount(policies.sex[dead], minlength=2)
 print(f"book: {len(policies)} policies, {actual.sum()} deaths, selection {'on' if SEL_ON else 'off'}")
 for name, e in exp.items():
     print(f"  SA85-90 {name:5s}: A/E all {actual.sum() / e.sum():.2f}, male {actual[0] / e[0]:.2f}, female {actual[1] / e[1]:.2f}")
+print(f"improved at {IMPR:.1%} a year since {TABLE_YEAR}:")
+for name, e in exp_impr.items():
+    print(f"  SA85-90 {name:5s}: A/E all {actual.sum() / e.sum():.2f}, male {actual[0] / e[0]:.2f}, female {actual[1] / e[1]:.2f}")
+yrs = START_YEAR + YEARS / 2 - TABLE_YEAR  # typical gap in years
+need = 1 - (actual[0] / exp["light"][0]) ** (1 / yrs)
+print(f"male A/E vs light = 1 needs about {need:.2%} a year improvement over {yrs:.0f} years")
