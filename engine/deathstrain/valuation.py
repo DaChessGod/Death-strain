@@ -121,3 +121,54 @@ def reserves(
     else:
         raise ValueError("reserve method must be 'gross' or 'net'")
     return np.maximum(V, 0.0) if zeroise else V
+
+
+def explain_policy(
+    tabs: BasisTables, method: str, zeroise: bool, *, sex: int, entry_age: float, term_steps: int, elapsed: int,
+    sum_insured: float, premium: float, claim_expense: float = 0.0, renewal_expense: float = 0.0,
+    commission_renewal: float = 0.0,
+) -> dict:
+    """Every intermediate value behind one policy's reserve in one step, for the calculation sheet.
+
+    (Claude-assisted, 13 Dec 2026, "Build profit test and experience analysis" thread.) `elapsed` = k, the steps
+    gone; the instalment due at the start of step k is paid, the step's death benefit is paid at its end.
+    Returns the inputs, q (annual and for the step), v, the factors A, D, C at k and k + 1, the reserve before and
+    after the step (before = value at the start of step k, before the instalment), the DSAR S + f - V(k+1), and the
+    one-step recursion check: (V_k + net instalment) = v (q (S + f) + p V_{k+1}); its residual is 0 unless the
+    reserve is floored at 0 (zeroisation) or a net reserve is used with f = e = cr = 0.
+    """
+    ti, ai = int(term_index(np.array([term_steps]), tabs.spy)[0]), int(age_index(np.array([entry_age]))[0])
+    sx, k = int(sex), int(elapsed)
+    K = int(term_steps)
+    if not 0 <= k < K:
+        raise ValueError("elapsed must be at least 0 and below the term (expired policies are not valued)")
+    dt, v = tabs.dt, (1.0 + tabs.i) ** -tabs.dt
+    S = float(sum_insured)
+    if method == "net":
+        f_exp = e_exp = cr = 0.0
+        G = S * tabs.A[ti, sx, ai, 0] / tabs.D[ti, sx, ai, 0]
+    elif method == "gross":
+        f_exp, e_exp, cr, G = claim_expense, renewal_expense, commission_renewal, float(premium)
+    else:
+        raise ValueError("reserve method must be 'gross' or 'net'")
+    A0, A1 = tabs.A[ti, sx, ai, k], tabs.A[ti, sx, ai, k + 1]
+    D0, D1 = tabs.D[ti, sx, ai, k], tabs.D[ti, sx, ai, k + 1]
+    C0, C1 = tabs.C[ti, sx, ai, k], tabs.C[ti, sx, ai, k + 1]
+    V0 = (S + f_exp) * A0 + e_exp * D0 - G * (D0 - cr * C0)
+    V1 = (S + f_exp) * A1 + e_exp * D1 - G * (D1 - cr * C1)
+    V0z, V1z = (max(V0, 0.0), max(V1, 0.0)) if zeroise else (V0, V1)
+    q = float(tabs.q_step[sx, ai, k])
+    instalment = G * dt
+    comm = cr * instalment if k >= tabs.spy else 0.0
+    cash = instalment - comm - e_exp * dt
+    return {
+        "method": method, "zeroised": zeroise, "step": k, "years_elapsed": k * dt, "interest": tabs.i, "dt": dt,
+        "v_step": v, "q_step": q, "p_step": 1.0 - q, "annual_premium": G, "instalment": instalment,
+        "renewal_commission": comm, "renewal_expense": e_exp * dt, "net_cash_in": cash,
+        "sum_insured": S, "claim_expense": f_exp,
+        "A_k": A0, "A_k1": A1, "D_k": D0, "D_k1": D1, "C_k": C0, "C_k1": C1,
+        "reserve_before": V0z, "reserve_after": V1z, "reserve_unfloored_before": V0, "reserve_unfloored_after": V1,
+        "dsar": S + f_exp - V1z,
+        "recursion_lhs": V0 + cash, "recursion_rhs": v * (q * (S + f_exp) + (1.0 - q) * V1),
+        "recursion_residual": V0 + cash - v * (q * (S + f_exp) + (1.0 - q) * V1),
+    }

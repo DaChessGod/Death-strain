@@ -10,6 +10,7 @@ import numpy as np
 
 SCR_Z = 2.576  # one-sided 99.5% normal quantile
 TAX_RATE = 0.27
+TRUSTEE_TAX_RATE = 0.30  # growth.md §4.8: individual policyholder fund (endowments), on investment return
 
 
 def scr_proxy(q_step: np.ndarray, dsar: np.ndarray) -> float:
@@ -30,3 +31,16 @@ def status_for(assets: float, reserves: float, free_assets: float, previous: str
     if previous == "ruined" or assets < reserves:
         return "ruined"
     return "supervision" if free_assets < 0 else "active"
+
+
+def scr_per_policy(q: np.ndarray, dsar: np.ndarray, n_policies: int) -> np.ndarray:
+    """SCR proxy per policy for a book of n identical policies: scr_proxy(q, dsar) / n.
+
+    With n copies of one policy, z sqrt(n q (1 - q) dsar^2) / n = z sqrt(q (1 - q)) |dsar| / sqrt(n): the
+    risk per policy falls like 1 / sqrt(n) (diversification). Used by the profit test's capital view
+    (Claude-assisted, 13 Dec 2026, "Build profit test and experience analysis" thread).
+    """
+    if n_policies < 1:
+        raise ValueError("n_policies must be at least 1")
+    q, dsar = np.asarray(q, dtype=float), np.asarray(dsar, dtype=float)
+    return SCR_Z * np.sqrt(q * (1.0 - q)) * np.abs(dsar) / np.sqrt(n_policies)
