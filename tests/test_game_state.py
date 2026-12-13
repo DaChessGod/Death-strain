@@ -192,7 +192,8 @@ def test_every_treaty_kind_can_be_built():
     Treaty("xol_per_event", retention=2e6, limit=1e7, rate=0.005)
     Treaty("aggregate_xol", retention=5e6, limit=2e7, rate=0.03)
     Treaty("aggregate_quota_share", share=0.5, limit=1e7)
-    assert len(TREATY_KINDS) == 6
+    Treaty("financing_quota_share", share=0.3, commission=0.1, financing=0.8, interest=0.1)
+    assert len(TREATY_KINDS) == 7
 
 
 @pytest.mark.parametrize("bad", [

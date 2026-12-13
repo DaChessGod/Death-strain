@@ -25,7 +25,9 @@ from deathstrain.game_state import (
 from deathstrain.operations import UW_UNITS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
-from deathstrain.sim import starter_price_list
+from deathstrain import findings, reinsurers
+from deathstrain.reinsurers import retention_limit
+from deathstrain.sim import quote_book, starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
 from deathstrain.overview import market_overview
 from deathstrain.preview import new_business_value, preview
@@ -156,8 +158,10 @@ def decisions_from(d: dict) -> Decisions:
     for k in ("pricing_basis", "reserving_basis"):
         if k in d:
             kw[k] = BasisChoice(**d.pop(k))
-    if "reinsure" in d:
-        kw["reinsure"] = tuple(Treaty(**{**{k: v for k, v in t.items() if v is not None}, "products": tuple(t.get("products", ()))})
+    if "reinsure" in d:  # the reinsurer quotes the terms: the player names a reinsurer (or "best"), never a rate
+        kw["reinsure"] = tuple(Treaty(**{**{k: v for k, v in t.items() if v is not None and k not in ("rate", "commission", "financing", "interest")},
+                                         "products": tuple(t.get("products", ())), "reinsurer": t.get("reinsurer") or "best",
+                                         "term_steps": t.get("term_steps") or reinsurers.RA.term})
                                 for t in d.pop("reinsure"))
     if "products" in d:
         ins = G["market"].state.insurers[PLAYER]
@@ -261,6 +265,10 @@ def setup_view() -> str:
         "broker_agreement_step": ops.broker_agreement_step,
         "research_bought": ops.research_bought, "project_queue": ops.project_queue,
         "treaties": ins.treaties,
+        "reins": {"retention_limit": retention_limit(ins), "scr_floor": w.sim.scr_floor, "scr": ins.scr,
+                  "panel": [{"name": n, "about": reinsurers.DESCRIPTIONS[n], "pd": pd} for n, _, _, pd in reinsurers.RA.panel],
+                  "financing": {"advance": reinsurers.RA.fin_advance, "term": reinsurers.RA.fin_term, "spread": reinsurers.RA.fin_spread},
+                  "turned_away": (lambda r: r.over_retention if r else 0)(G["market"].last_reports.get(PLAYER))},
         "choices": {"roles": ROLES, "office_sizes": OFFICE_SIZES, "underwriting": UNDERWRITING_LEVELS,
                     "projects": PROJECT_KINDS, "research": RESEARCH_REPORTS, "treaty_kinds": TREATY_KINDS,
                     "profit_criteria": ["margin", "npv", "irr", "payback"]},
@@ -336,6 +344,27 @@ def staffing_view(st, ins) -> dict:
                             "graduate": [oa.quit_chance("grad_pricing", x, "standard") for x in ratios]},
             "study_levels": [{"level": n, "cost": c, "work": w, "chance": ch} for n, c, w, ch in oa.study_levels],
             "grad_output": oa.grad_output, "grad_per_actuary": oa.ratio(ops.office_size)}
+
+
+def reinsurance_quotes(treaty_json: str) -> str:
+    """The reinsurers' quotes for a treaty the player is thinking of, as a findings card (findings.py), or null."""
+    t = json.loads(treaty_json)
+    if not t.get("kind"):
+        return "null"
+    st = G["market"].state
+    ins = st.insurers[PLAYER]
+    kind = t["kind"]
+    share = t.get("share") or (0.3 if "quota" in kind else 0.0)
+    ret, lim = t.get("retention") or 0.0, t.get("limit")
+    if kind == "surplus":
+        ret = ret or 1_000_000.0
+    if kind in ("xol_per_risk", "xol_per_event", "aggregate_xol"):
+        ret, lim = ret or 2_000_000.0, lim or 4_000_000.0
+    if kind == "aggregate_quota_share":
+        lim = lim or 10_000_000.0
+    proto = Treaty(kind=kind, share=share, retention=ret, limit=lim or float("inf"), term_steps=t.get("term_steps") or reinsurers.RA.term)
+    book = quote_book(st, ins, st.step)
+    return _dumps(findings.reinsurance_quotes(st, ins, proto, book, _rates.prime(st, st.step), st.world.sim.scr_floor))
 
 
 def research_view() -> str:

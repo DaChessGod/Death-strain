@@ -37,7 +37,7 @@ import dataclasses
 
 import numpy as np
 
-from deathstrain.capital import scr_proxy, status_for, tax_due
+from deathstrain.capital import status_for, tax_due
 from deathstrain.experience import credibility, suggested_multiplier, wilson_hilferty_interval
 from deathstrain.game_state import (
     BasisChoice, DebugReport, Decisions, Insurer, NotableClaim, PRICE_AGES, PRICE_TERMS, PricingAssumptions,
@@ -57,6 +57,7 @@ from deathstrain.population import draw_population, new_entrants
 from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
+from deathstrain.reinsurers import Book, net_scr, settle
 from deathstrain.shareholders import (
     COST_OF_EQUITY, apply_shareholder_levers, board_fires, embedded_value, net_worth, outstanding_years, update_price,
 )
@@ -275,12 +276,34 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
     for idx in d.cancel_treaties:
         tr = ins.treaties[idx]
         ins.treaties[idx] = dataclasses.replace(tr, term_steps=max(1, k - tr.start_step))
+        ins.assets -= ins.treaty_acct.pop(idx, 0.0)  # a financing treaty cancelled early: the unrecouped allowance is repaid in cash
+    if any(tr.reinsurer for tr in d.reinsure):
+        book = quote_book(state, ins, k)
     for tr in d.reinsure:
-        ins.treaties.append(dataclasses.replace(tr, start_step=max(tr.start_step, k)))
+        if tr.reinsurer:  # the reinsurer writes the terms (the quote the player saw on the Decisions page)
+            ins.treaties.append(settle(tr, book, ins, rates.prime(state, k), state.config.steps_per_year, k))
+        else:
+            ins.treaties.append(dataclasses.replace(tr, start_step=max(tr.start_step, k)))
     for r in d.buy_research:  # each purchase is a fresh edition (and a fresh fee)
         ins.operations.research_bought[r] = k
     ins.decisions = d
     return one_offs
+
+
+def quote_book(state: State, ins: Insurer, k: int) -> Book:
+    """The insurer's policies in force as a reinsurer sees them: sum insured, premium, and the year's chance of
+    death on the insurer's pricing basis."""
+    w, pol, dt = state.world, state.policies, state.config.dt
+    spy = state.config.steps_per_year
+    mine = pol.in_force & (pol.insurer == ins.id)
+    codes = tuple(ins.products)
+    if not mine.any():
+        z = np.zeros(0)
+        return Book(z, z, z, np.zeros(0, int), codes)
+    tabs = basis_tables(w, ins.pricing_basis, dt)
+    dur = np.minimum(k - pol.entry_q[mine].astype(int), 20 * spy - 1)
+    q = tabs.q_step[pol.sex[mine].astype(int), age_index(pol.entry_age[mine]), dur] * spy
+    return Book(pol.sum_insured[mine].astype(float), pol.premium[mine].astype(float), np.minimum(q, 1.0), pol.product[mine].astype(int), codes)
 
 
 def reference_rates(world: World, dt: float) -> np.ndarray:
@@ -443,7 +466,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         died_m = mine & died_pol
         # reinsurance, with the claims
         res_ins = apply_treaties(ins.treaties, ins.treaty_ytd, k, sum_insured=S[mine], step_premium=step_premium[mine],
-                                 product=pol.product[mine], died=died_pol[mine], product_codes=product_codes[ins.id])
+                                 product=pol.product[mine], died=died_pol[mine], product_codes=product_codes[ins.id],
+                                 first_year=(elapsed0 < spy)[mine], acct=ins.treaty_acct, dt=dt)
         # reserves and strain on the policies that were in force at the start
         V = np.zeros(len(pol))
         for pi, line in enumerate(ins.products.values()):
@@ -462,7 +486,10 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         # next step's q on the reserving basis, for the SCR
         nxt = np.minimum(elapsed_end, 20 * spy - 1)
         q_next = tabs_res[ins.id].q_step[pol.sex[still].astype(int), ages_i[still], nxt[still]]
-        scr = max(scr_proxy(q_next, dsar[still]), w.sim.scr_floor)  # A-SIM-SCRFLOOR
+        parts = net_scr(ins.treaties, k + 1, q_next, S[still], dsar[still], pol.product[still], product_codes[ins.id], spy)  # net of reinsurance
+        scr = max(parts["scr"], w.sim.scr_floor)  # A-SIM-SCRFLOOR
+        if ins.kind == "human":  # kept so the Decisions page can price a treaty's effect on the SCR before it is bought
+            ins.scr_cache = dict(step=k + 1, q_next=q_next, S=S[still], dsar=dsar[still], product=pol.product[still], codes=product_codes[ins.id])
         new_reserves = float(V[still].sum())
 
         mn["re_prem"], mn["re_comm"] = res_ins.premium, res_ins.commission
@@ -508,6 +535,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         n_direct = n_ch(newp)[CHANNELS["direct"]]
         rep.marketing_per_direct_policy = led["marketing"] / n_direct if n_direct > 0 else float("nan")
         rep.lost_sales, rep.declined, rep.capacity_use = mn["nb"]["lost"], mn["nb"]["declined"], mn["use"]
+        rep.over_retention, rep.scr_gross, rep.counterparty = mn["nb"]["over_retention"], parts["gross"], parts["counterparty"]
         rep.rated = mn["nb"].get("rated", 0)
         rep.awareness = ins.awareness
         rep.projects_completed, rep.projects_waiting = done_projects[ins.id]

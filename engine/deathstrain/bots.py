@@ -31,7 +31,8 @@ from typing import Callable
 
 import numpy as np
 
-from deathstrain.game_state import BasisChoice, Decisions, ProductDecision, Report, State
+from deathstrain.game_state import BasisChoice, Decisions, ProductDecision, Report, State, Treaty
+from deathstrain.reinsurers import RA
 from deathstrain.shareholders import ISSUE_COSTS
 from deathstrain.sim import add_insurer, new_game, reference_rates, starter_price_list, step
 from deathstrain.state import GameConfig
@@ -39,6 +40,11 @@ from deathstrain.state import GameConfig
 BOT_PAYOUT = 0.40
 BOT_DIVIDEND_COVER = 2.0
 BOT_ISSUE_BELOW, BOT_ISSUE_TO = 1.3, 1.8
+
+# Treaty buying (Devon, 13 Dec: bots get the player's options). A start-up cedes a quota share for capital, an incumbent buys
+# per-risk excess of loss for its big lives; both take the cheapest quote and renew when the treaty ends.
+BOT_QS_SHARE = 0.25
+BOT_XOL = (2_000_000.0, 4_000_000.0)  # retention, limit: keeps at most R2m on a life, covers sums to R6m
 
 REVIEW_RISE = 0.10  # a reviewable bot's premium increase after a year with a loss (the guarantee and one-a-year limits are the game's)
 
@@ -63,6 +69,7 @@ class BotSpec:
     age_tilt: tuple = ()  # ((lo, hi, factor), ...) on rates at entry ages lo <= age < hi
     reprice_band: float = 0.03  # credibility bots reprice when m moves by more than this
     marketing_budget: float = 250_000.0  # rand per step (a quarter): 63% of full direct reach
+    reinsure: bool = True  # buys treaties by rule (BOT_QS_SHARE, BOT_XOL)
     reviewable: bool = False  # sells on reviewable terms; raises in-force premiums by REVIEW_RISE after a loss-making year
 
     def __post_init__(self) -> None:
@@ -85,6 +92,7 @@ class Bot:
     arriving: dict = field(default_factory=lambda: {"underwriter": 0, "operations": 0})
     office: str = "small"
     borrowed: bool = False  # has taken its subordinated loan
+    treaty_until: int | None = None  # step at which its treaty ends (None = not yet bought)
 
     def _prices(self, pricer: Pricer) -> np.ndarray:
         rates = pricer(BasisChoice(self.spec.table, self.m), self.spec.margin).copy()
@@ -126,6 +134,18 @@ class Bot:
             out["move_office_to"] = move
         return out
 
+    def _treaty(self, report: Report | None) -> tuple:
+        """The treaty to take out now (a 1-tuple), or () while one is running. The engine quotes it."""
+        if not self.spec.reinsure:
+            return ()
+        nxt = 0 if report is None else report.step + 1
+        if self.treaty_until is not None and nxt < self.treaty_until:
+            return ()
+        self.treaty_until = nxt + RA.term
+        if self.spec.entry == "incumbent":
+            return (Treaty("xol_per_risk", retention=BOT_XOL[0], limit=BOT_XOL[1], reinsurer="best", term_steps=RA.term),)
+        return (Treaty("quota_share", share=BOT_QS_SHARE, reinsurer="best", term_steps=RA.term),)
+
     def _capital(self, report: Report, borrowing: bool) -> dict:
         """Dividend after a year end; share issue when cover is low (module docstring)."""
         out = {}
@@ -155,8 +175,10 @@ class Bot:
                 products={"level_term": ProductDecision(price_list=self._prices(pricer))},
                 pricing_basis=BasisChoice(sp.table, self.m), reserving_basis=BasisChoice(sp.table, self.m),
                 channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget, marketing_age=sp.marketing_age or None,
-                sign_broker=sp.broker, reviewable={"level_term": True} if sp.reviewable else {})
+                sign_broker=sp.broker, reviewable={"level_term": True} if sp.reviewable else {}, reinsure=self._treaty(None))
         staffing = self._staffing(report, oa, dt) if report is not None and oa is not None else {}
+        if report is not None and (t := self._treaty(report)):
+            staffing["reinsure"] = t
         if report is not None:
             staffing.update(self._capital(report, "borrow_sub_loan" in staffing))
             if sp.reviewable and report.year_end is not None and report.year_end.profit_after_tax < 0 and report.status == "active":

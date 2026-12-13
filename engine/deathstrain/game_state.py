@@ -57,11 +57,13 @@ RESEARCH_REPORTS = (
 #   xol_per_event    recover above a retention when several lives die in one event (catastrophe)
 #   aggregate_xol    recover when total claims in a year pass a retention (stop loss)
 #   aggregate_quota_share  a quota share with an annual cap on what the reinsurer pays
+#   financing_quota_share  a quota share whose reinsurer pays a first-year allowance up front (financing the
+#                    new-business strain) and recoups it, with interest, from the ceded profit
 TREATY_KINDS = (
     "quota_share", "surplus", "xol_per_risk", "xol_per_event", "aggregate_xol",
-    "aggregate_quota_share",
+    "aggregate_quota_share", "financing_quota_share",
 )
-PROPORTIONAL_KINDS = ("quota_share", "surplus", "aggregate_quota_share")
+PROPORTIONAL_KINDS = ("quota_share", "surplus", "aggregate_quota_share", "financing_quota_share")
 PRICE_AGES = np.arange(18, 66)  # entry age last birthday, 18..65
 PRICE_TERMS = (10, 15, 20)
 LEDGER_LINES = (
@@ -185,6 +187,11 @@ class Treaty:
                  (proportional kinds pay the ceded share of premium instead, so rate is unused)
     commission:  reinsurance commission paid back on ceded premium (proportional kinds)
     products:    product codes covered; empty = all
+    reinsurer:   a name from reinsurers.PANEL, or "best" for the cheapest quote. When set, the engine
+                 quotes the rate, commission, financing and interest itself when the treaty is taken out
+                 (the typed values are ignored); empty means the typed terms stand (engine tests only)
+    financing:   financing quota share: first-year allowance, as a share of the ceded first-year premium
+    interest:    financing quota share: yearly interest charged on the unrecouped allowance
     """
 
     kind: str
@@ -196,13 +203,17 @@ class Treaty:
     products: tuple[str, ...] = ()
     start_step: int = 0
     term_steps: int = 4
+    reinsurer: str = ""
+    financing: float = 0.0
+    interest: float = 0.0
 
     def __post_init__(self) -> None:
         _need(self.kind in TREATY_KINDS, f"treaty kind must be one of {TREATY_KINDS}")
         _need(self.retention >= 0 and self.limit > 0, "retention >= 0 and limit > 0")
         _need(0 <= self.rate < 5 and 0 <= self.commission < 1, "bad rate or commission")
         _need(self.start_step >= 0 and self.term_steps >= 1, "bad treaty timing")
-        if self.kind in ("quota_share", "aggregate_quota_share"):
+        _need(0 <= self.financing <= 2 and 0 <= self.interest < 1, "bad financing terms")
+        if self.kind in ("quota_share", "aggregate_quota_share", "financing_quota_share"):
             _need(0 < self.share <= 1, "quota share needs 0 < share <= 1")
         if self.kind == "surplus":
             _need(self.retention > 0, "surplus needs a retention (the line)")
@@ -368,6 +379,8 @@ class Insurer:
     operations: Operations = field(default_factory=Operations)
     treaties: list[Treaty] = field(default_factory=list)
     treaty_ytd: dict[int, float] = field(default_factory=dict)  # year-to-date totals per treaty index
+    treaty_acct: dict[int, float] = field(default_factory=dict)  # financing treaties: unrecouped allowance per treaty index
+    scr_cache: dict = field(default_factory=dict)  # the player's book at the last SCR (arrays), for what-if reinsurance quotes
     # results of bought research, filled in by sim.py (e.g. {"lapse_survey": {...}})
     research_findings: dict[str, object] = field(default_factory=dict)
     shareholding: Shareholding = field(default_factory=Shareholding)
@@ -610,6 +623,9 @@ class Report:
     marketing_per_direct_policy: float = float("nan")
     lost_sales: int = 0  # turned away for lack of underwriter time
     declined: int = 0  # assessed and declined by underwriting
+    over_retention: int = 0  # applicants turned away because the cover above the retention limit was not reinsured
+    scr_gross: float = 0.0  # the SCR before reinsurance
+    counterparty: float = 0.0  # the counterparty default charge inside the SCR
     rated: int = 0  # accepted at a higher premium (rating)
     awareness: float = 0.0  # brand awareness after this step
     capacity_use: dict[str, float] = field(default_factory=dict)  # underwriter and operations use, 0..

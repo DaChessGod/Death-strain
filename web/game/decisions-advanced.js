@@ -3,15 +3,49 @@
 import { locked } from "./decisions-tabs.js";
 import { $, N, P, R, Rm } from "./ui.js";
 import { q, tip } from "./decisions-help.js";
+import { findingCard, pinnedFinding, wireFindings } from "./findings.js";
 
 const tipped = (label, html) => `<span tabindex="0" data-tip="${tip(html)}">${label} ${q(html)}</span>`;
 const useField = (use, html) => html.replace("<label ", `<label class="tr-use" data-use="${use}" `);
+let treatyPy = null, treatyNow = 0, quoteSeq = 0, quoteTimer = null, lastQuoteKey = "", lastFinding = null;
+/** Give the Reinsurance panel the worker (to fetch quotes) and the current step (to age pinned findings). */
+export function setTreatyApi(py, step) { treatyPy = py; treatyNow = step; lastQuoteKey = ""; }
+const treatyBits = () => ({ kind: $("t-kind").value, share: parseFloat($("t-share").value) || 0, retention: parseFloat($("t-ret").value) || 0, limit: parseFloat($("t-lim").value) || null });
+/** The treaty form from the Decisions draft, with the chosen reinsurer: the engine quotes the terms. */
+export const treatyDecision = () => ($("t-kind").value ? [{ ...treatyBits(), reinsurer: $("t-reinsurer").value || "best" }] : null);
 export function syncTreaty() {
   const k = $("t-kind")?.value, t = TREATY[k], box = $("tr-fields");
   if (!box) return;
   box.hidden = !t;
   box.querySelectorAll(".tr-use").forEach((el) => { el.style.display = t && t.uses.includes(el.dataset.use) ? "" : "none"; });
   $("tr-what").innerHTML = t ? `<b>${t.name}.</b> ${t.what} Fill in the boxes below.` : "Choose a treaty type to see the boxes it needs.";
+  const pin = pinnedFinding("reinsurance"), slot = $("tr-pins");
+  if (slot) slot.innerHTML = pin ? findingCard(pin, { now: treatyNow, pinned: true }) : "";
+  const key = JSON.stringify(treatyBits());
+  if (!t) { $("tr-finding").innerHTML = ""; lastQuoteKey = ""; return; }
+  if (key === lastQuoteKey || !treatyPy) return;
+  lastQuoteKey = key;
+  clearTimeout(quoteTimer);
+  quoteTimer = setTimeout(async () => {
+    const my = ++quoteSeq;
+    try {
+      const f = JSON.parse(await treatyPy.game("reinsurance_quotes", JSON.stringify(treatyBits())));
+      if (my === quoteSeq && f && $("tr-finding")) { lastFinding = f; $("tr-finding").innerHTML = findingCard(f, { now: treatyNow }); }
+    } catch (e) { if ($("tr-finding")) $("tr-finding").innerHTML = `<p class="note">Quotes are not available: ${e.message ?? e}</p>`; }
+  }, 250);
+}
+/** The "Use it" button on a quote: fill the treaty form with that quote's treaty (the player still presses Run quarter). */
+export function wireTreatyFindings(form, onChange) {
+  if (form.dataset.fw) return;
+  form.dataset.fw = "1";
+  wireFindings(form, () => lastFinding, (pre, slot) => {
+    if (slot !== "reinsurance") return;
+    if (pre) {
+      $("t-kind").value = pre.kind; $("t-share").value = pre.share ?? 0; $("t-ret").value = pre.retention ?? 0; $("t-lim").value = pre.limit ?? 0; $("t-reinsurer").value = pre.reinsurer;
+      lastQuoteKey = "";
+    }
+    onChange();
+  });
 }
 const fieldLabel = (text, help, input) => `<label data-tip="${tip(help)}"><span>${text} ${q(help)}</span> ${input}</label>`;
 
@@ -33,23 +67,28 @@ export const TREATY = {
   xol_per_risk: { name: "Excess of loss, per risk", what: "The reinsurer pays the part of any single claim above the retention, up to the limit. You pay a premium as a share of your premium.", why: "Protects you from one very large claim. Cheap relative to the cover when large sums insured are rare.", cost: "The premium is paid every year whether or not there is a claim.", uses: ["ret", "lim", "rate"] },
   xol_per_event: { name: "Excess of loss, per event", what: "Cover for a single event that kills many insureds at once, such as a disaster or pandemic wave.", why: "Protects against an event hitting many policies together.", cost: "You pay a premium, but the game has no such events yet, so it pays nothing for now (planned with mortality shocks).", uses: ["ret", "lim", "rate"] },
   aggregate_xol: { name: "Aggregate excess of loss", what: "The reinsurer pays the part of your year's total claims above the retention, up to the limit.", why: "A cap on a bad year: if deaths run far above expectation, the reinsurer pays the excess.", cost: "A yearly premium, paid in good years too.", uses: ["ret", "lim", "rate"] },
+  financing_quota_share: { name: "Financing quota share", what: "A quota share whose reinsurer pays you most of the first-year premium you cede as an allowance up front, to cover the cost of writing new business. You pay it back, with interest, out of the profit on the ceded business.", why: "The way a young insurer pays for growth without raising shares: new business strain is financed, not borne from capital.", cost: "Interest on what you owe, and the ceded profit goes to the reinsurer until it is repaid. Whatever is still owed when the treaty ends is repaid in cash.", uses: ["share"] },
   aggregate_quota_share: { name: "Aggregate quota share", what: "A quota share whose payments stop at a yearly limit.", why: "A cheaper way to share risk when you want the share but not an open-ended commitment.", cost: "You keep claims above the limit.", uses: ["share", "lim", "com"] },
 };
 const treatyHtml = (k) => { const t = TREATY[k]; return `<b>${t.name}</b><p>${t.what}</p><p><b>Why use it:</b> ${t.why}</p><p><b>Cost:</b> ${t.cost}</p>`; };
-export const reinsurancePanel = (v) => `<div class="info" style="margin-bottom:.8rem"><b>What reinsurance is.</b> You buy insurance for your insurance company. A <b>reinsurer</b> agrees to take on part of your risk, either a share of everything or the big or unusual claims, in return for part of the premium. It lowers the <b>capital</b> you must hold (your SCR), steadies your results and lets a small insurer take on a bigger book. It costs you some of the profit, and a ceded risk is no longer your upside.</div>
+export const reinsurancePanel = (v) => `<div class="info" style="margin-bottom:.8rem"><b>What reinsurance is.</b> You buy insurance for your insurance company. A <b>reinsurer</b> agrees to take on part of your risk, either a share of everything or the big or unusual claims, in return for part of the premium. It lowers the <b>capital</b> you must hold (your SCR), steadies your results and lets a small insurer take on a bigger book. It costs you some of the profit, and a ceded risk is no longer your upside.
+  <p><b>Two rules to know.</b> Reinsurers set the price, not you: each quotes from its own view of your book (below). And you may keep at most <b>${Rm(v.reins.retention_limit)}</b> of cover on one life: bigger applicants (sums of R5m) are only accepted when a treaty takes the excess${v.reins.turned_away ? `, and <b>${v.reins.turned_away}</b> ${v.reins.turned_away === 1 ? "was" : "were"} turned away last quarter for that` : ""}. Your SCR is ${Rm(v.reins.scr)} against a minimum of ${Rm(v.reins.scr_floor)}: reinsurance only frees capital above the minimum.</p></div>
+  <div id="tr-pins"></div>
   <p class="note">Hover each treaty type for how it works. Pick one, fill in only the boxes it uses, and the impact preview shows the effect on your cover.</p>
   <div class="tr-cards">${Object.entries(TREATY).map(([k, t]) => `<div class="tr-card" tabindex="0" data-tip="${tip(treatyHtml(k))}"><b>${t.name}</b><span class="note">${t.what}</span></div>`).join("")}</div>
   <div class="grid">
     <label data-tip="${tip("Choose the kind of treaty to take out. Leave on none to change nothing. Hover the cards above to compare.")}">New treaty ${q("Choose the kind of treaty to take out. Leave on none to change nothing. Hover the cards above to compare.")}
       <select id="t-kind"><option value="">none</option>${v.choices.treaty_kinds.map((k) => `<option value="${k}">${TREATY[k]?.name ?? k}</option>`).join("")}</select></label>
+    <label data-tip="${tip("Who writes it. The cheapest quote is the default. A cheaper reinsurer may be a weaker credit, which costs you capital (the counterparty charge in the quotes).")}">Reinsurer ${q("Who writes it. The cheapest quote is the default. A cheaper reinsurer may be a weaker credit, which costs you capital (the counterparty charge in the quotes).")}
+      <select id="t-reinsurer"><option value="best">Cheapest quote</option>${v.reins.panel.map((r) => `<option>${r.name}</option>`).join("")}</select></label>
   </div>
   <div id="tr-what" class="note" style="margin:.5rem 0"></div>
   <div class="grid" id="tr-fields" hidden>
     ${useField("share", fieldLabel("Share ceded", "Quota shares: the fraction of premium and claims you hand over (0.3 is 30%).", `<span class="inp"><input id="t-share" type="number" step="0.05" value="0.3"><em>fraction</em></span>`))}
     ${useField("ret", fieldLabel("Retention", "What you keep: surplus, the cover per policy you hold yourself; excess of loss, the size of claim (or yearly total) before the reinsurer pays.", `<span class="inp"><input id="t-ret" type="number" step="100000" value="0"><em>R</em></span>`))}
     ${useField("lim", fieldLabel("Limit", "The most the reinsurer pays per claim (or per year for aggregate treaties).", `<span class="inp"><input id="t-lim" type="number" step="1000000" value="0"><em>R</em></span>`))}
-    ${useField("rate", fieldLabel("Rate (excess of loss)", "What an excess-of-loss treaty costs: a share of your premium, paid whether or not there is a claim.", `<span class="inp"><input id="t-rate" type="number" step="0.005" value="0"><em>of premium</em></span>`))}
-    ${useField("com", fieldLabel("Commission", "Proportional treaties: the share of ceded premium the reinsurer pays back to you for the business you wrote. Higher is better for you.", `<span class="inp"><input id="t-com" type="number" step="0.01" value="0.2"><em>× premium</em></span>`))}</div>
+  </div>
+  <div id="tr-finding"></div>
   <p class="note">In force: ${v.treaties.length ? v.treaties.map((t) => TREATY[t.kind]?.name ?? t.kind).join(", ") : "none"}. Your solvency cover is ${v.cover_ratio == null ? "not yet measured" : v.cover_ratio.toFixed(2)}.</p>`;
 
 // ---------- research and projects ----------

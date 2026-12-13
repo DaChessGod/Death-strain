@@ -32,6 +32,7 @@ from deathstrain.mortality import N_NORM_BANDS, MortalityAssumptions
 from deathstrain.operations import OpsAssumptions
 from deathstrain.policies import SelectionAssumptions, StubAssumptions
 from deathstrain.population import PopulationAssumptions
+from deathstrain.reinsurers import ReinsAssumptions
 from deathstrain.progression import ProgressionAssumptions
 from deathstrain.world import SimAssumptions
 
@@ -89,6 +90,20 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-MORT-TAPERFROM": ("Assumption", _MORT + "; relative risks fade at old ages"),
     "A-MORT-TAPERTO": ("Assumption", _MORT),
     "A-MORT-TAPER": ("Assumption", _MORT),
+    "A-REINS-EXPENSE": ("Placeholder", "reinsurer expense load; typical 2% to 5% of ceded premium"),
+    "A-REINS-LR": ("Placeholder", "claims ratio a reinsurer assumes for an empty book"),
+    "A-REINS-PRIOR": ("Assumption", "reinsurers trust your pricing basis until your A/E is credible"),
+    "A-REINS-COMMCAP": ("Placeholder", "cap on reinsurance commission"),
+    "A-REINS-XOLMIN": ("Placeholder", "minimum excess-of-loss rate"),
+    "A-REINS-EVENT": ("Placeholder", "per-event cover rate (pays nothing yet)"),
+    "A-REINS-LGD": ("Assumption", "SAM counterparty risk uses loss given default about 50% on reinsurance recoverables; simplified here"),
+    "A-REINS-RETFLOOR": ("Placeholder", "retention limit on one life, floor"),
+    "A-REINS-RETSHARE": ("Placeholder", "retention limit as a share of own funds"),
+    "A-REINS-FINADV": ("Placeholder", "financing quota share allowance"),
+    "A-REINS-FINSPREAD": ("Placeholder", "financing quota share interest over prime"),
+    "A-REINS-FINTERM": ("Placeholder", "financing quota share term"),
+    "A-REINS-TERM": ("Placeholder", "ordinary treaty term"),
+    "A-REINS-PANEL": ("Placeholder", "three fictional reinsurers: house view, margin, default probability (ratings-style one-year PDs, rounded)"),
     "A-OPS-ALLOC": ("Placeholder", "allocation key, operations cost to renewal"),
     "A-OPS-BROKERFEE": ("Placeholder", "broker signing fee"),
     "A-OPS-COVENANT": ("Placeholder", "sub-loan covenant cover"),
@@ -236,6 +251,7 @@ _CLASSES = (
     ("policies", "SelectionAssumptions", SelectionAssumptions),
     ("policies", "StubAssumptions", StubAssumptions),
     ("operations", "OpsAssumptions", OpsAssumptions),
+    ("reinsurers", "ReinsAssumptions", ReinsAssumptions),
     ("progression", "ProgressionAssumptions", ProgressionAssumptions),
     ("population", "PopulationAssumptions", PopulationAssumptions),
 )
@@ -311,7 +327,7 @@ def _v(tag: str) -> str:
 # The prose. Numbers come from the objects below; the text around them is hand-written.
 # ---------------------------------------------------------------------------
 
-_MA, _LA, _SEL, _SA, _OA = MortalityAssumptions(), LapseAssumptions(), SelectionAssumptions(), SimAssumptions(), OpsAssumptions()
+_MA, _LA, _SEL, _SA, _OA, _RA = MortalityAssumptions(), LapseAssumptions(), SelectionAssumptions(), SimAssumptions(), OpsAssumptions(), ReinsAssumptions()
 _I, _RDR = BasisChoice('t').interest, ProfitCriterion().rdr
 _PCT = lambda x, d=0: f"{x * 100:.{d}f}%"  # noqa: E731
 _R = lambda x: "R" + f"{x:,.0f}".replace(",", " ")  # noqa: E731
@@ -453,7 +469,11 @@ def _capital() -> str:
 
 &nbsp;&nbsp;&nbsp;SCR = *z* √( Σ *q*<sub>*i*</sub> (1 − *q*<sub>*i*</sub>) DSAR<sub>*i*</sub><sup>2</sup> )
 
-over the policies in force at the start of the step (`capital.scr_proxy`). For *n* identical policies the risk per policy falls like 1/√*n*, which is diversification (`scr_per_policy`). This is a simple proxy, not the SAM standard formula (which shocks mortality rates): it has no market, lapse, expense, catastrophe or counterparty risk and no diversification between risks, and it uses the insurer's own *q*.
+over the policies in force at the start of the step (`capital.scr_proxy`). For *n* identical policies the risk per policy falls like 1/√*n*, which is diversification (`scr_per_policy`). This is a simple proxy, not the SAM standard formula (which shocks mortality rates): it has no market, lapse, expense or catastrophe risk and no diversification between risks, and it uses the insurer's own *q*.
+
+**Net of reinsurance (`reinsurers.net_scr`).** The SCR is worked out on the book after reinsurance, as SAM does. A proportional treaty scales each policy's DSAR by the share kept; a surplus treaty keeps min(1, retention ÷ *S*); a per-risk excess of loss takes the layer off the claim; an aggregate excess of loss takes its layer off the year's stress claim. A **counterparty default charge** is added: loss given default ({_v('A-REINS-LGD')}, A-REINS-LGD) × the reinsurers' average one-year default probability (A-REINS-PANEL) × the sum at risk ceded. The R15m minimum SCR (A-SIM-SCRFLOOR) still applies, so reinsurance frees no capital while the book is small. A **retention limit** (the larger of {_R(_RA.retention_floor)} and {_PCT(_RA.retention_share)} of own funds; A-REINS-RETFLOOR, A-REINS-RETSHARE) caps what you keep on one life: an applicant above it is only accepted when a treaty brings the amount kept under it.
+
+**Quotes.** Three fictional reinsurers each price a treaty from their own estimate of your book: your expected claims on your pricing basis × their house view × (Z × your A/E + (1 − Z) × {_RA.prior}), plus margin (A-REINS-PANEL, A-REINS-PRIOR). A proportional treaty is quoted as a commission = 1 − claims ratio × (1 + margin) − {_PCT(_RA.expense_load)} expenses; an excess of loss as a rate = expected layer loss × (1 + margin) ÷ your premium.
 
 **Cover and status.**
 
