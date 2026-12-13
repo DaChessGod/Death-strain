@@ -7,22 +7,19 @@ docs/AUTHORSHIP.md.
 `step(state, decisions)` changes the State in place (use State.copy() to keep a copy) and returns
 (state, reports). One step is dt years (a quarter). Order in a step:
   A  apply decisions (reinsurance, price lists, launches, bases, channels, marketing)
-  B  new business (stub buyer, see below), premiums, commission, expenses, reinsurance premium,
+  B  new business (market.py), premiums, commission, expenses, reinsurance premium,
      interest on assets
   C  deaths for everyone alive, claims, reinsurance recoveries, experience (A and E)
   D  expiries and lapses
   E  reserves, death strain, SCR, tax at year end, status, A/E and credibility at year end, reports
   F  trait progression, new 18-year-olds, yearly renormalisation of the mortality model, clock
 
-Stubs until the real modules exist (all A-SIM / A-STUB assumptions in world.py and policies.py):
-  - new business: a fixed share of eligible uninsured adults buys each step, spread evenly over
-    the insurers that are open for business (market.py replaces this);
+New business is market.py and lapses are lapses.py. Stubs until the real modules exist (A-SIM assumptions in world.py):
   - expenses: actual cost per new policy, per policy per year, per claim, plus a fixed overhead
     (operations.py replaces this);
-  - lapses: flat rate (lapses.py replaces this).
 Decision fields not applied yet (operations.py, projects): hire, fire, underwriting,
-move_office_to, buy_office, borrow_*, standby_limit, sign_broker, buy_research, projects,
-consumer_research, marketing_split. Bases change at once (no Pricing/Valuation project delay yet).
+move_office_to, buy_office, borrow_*, standby_limit, sign_broker, projects,
+consumer_research, marketing_split (buy_research: only the lapse survey, via lapses.py). Bases change at once (no Pricing/Valuation project delay yet).
 
 Pricing uses the pricing basis; A/E and credibility compare with the PRICING basis (m is the
 multiplier the player changes); death strain, reserves and SCR use the RESERVING basis.
@@ -41,7 +38,9 @@ from deathstrain.game_state import (
     ProductLine, Report, State, YearEnd, YearRecord, Experience,
 )
 from deathstrain.mortality import build_mortality_model
-from deathstrain.policies import CHANNELS, Policies, selection_factor, stub_lapse_and_expire
+from deathstrain.lapses import best_market_rates, lapse_and_expire, lapse_survey
+from deathstrain.market import new_business, risk_index
+from deathstrain.policies import CHANNELS, Policies, selection_factor
 from deathstrain.population import draw_population, new_entrants
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
@@ -82,7 +81,7 @@ def new_game(config: GameConfig, seed: int, inputs: WorldInputs, names: tuple[st
     people = draw_population(config.n_lives, inputs.population, rng_for(seed, 0, "population"))
     model = build_mortality_model(people, inputs.wpp_tables, inputs.e0_targets)
     world = World(model, inputs.population, inputs.progression_rates, inputs.progression, dict(inputs.bases),
-                  inputs.selection, inputs.stub, inputs.sim)
+                  inputs.selection, inputs.stub, inputs.sim, market=inputs.market, lapse=inputs.lapse)
     table = default_basis or ("SA85-90 light" if "SA85-90 light" in world.bases else next(iter(world.bases)))
     basis = BasisChoice(table)
     pa = PricingAssumptions(
@@ -144,63 +143,23 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> None:
         ins.treaties[idx] = dataclasses.replace(tr, term_steps=max(1, k - tr.start_step))
     for tr in d.reinsure:
         ins.treaties.append(dataclasses.replace(tr, start_step=max(tr.start_step, k)))
+    for r in d.buy_research:
+        if r == "lapse_survey" and r not in ins.operations.research_bought:
+            ins.operations.research_bought[r] = k
     ins.decisions = d
 
 
-# ---------------------------------------------------------------------------
-# B: new business (stub)
-# ---------------------------------------------------------------------------
-
-
-def _new_business(state: State, open_ins: list[Insurer], k: int) -> dict[int, dict]:
-    """Write this step's new policies. Returns {insurer id: {"channel": array, "age": array}}."""
-    cfg, w, people, pol = state.config, state.world, state.people, state.policies
-    out = {ins.id: {"channel": np.zeros(0, int), "age": np.zeros(0)} for ins in state.insurers.values()}
-    if not open_ins:
-        return out
-    n = len(people)
-    t = state.t
-    age = people.age(t)
-    covered = pol.count_by_person(n) > 0
-    eligible = people.alive & ~covered & (age >= 18) & (np.floor(age) <= w.sim.max_buy_age)
-    rng = rng_for(state.seed, k, "demand")
-    u_buy, u_chan, u_ins, u_prod, u_sa, u_term = (rng.random(n) for _ in range(6))
-    who = np.flatnonzero(eligible & (u_buy < w.stub.buy_share))
-    if not who.size:
-        return out
-    ins_pick = np.minimum((u_ins[who] * len(open_ins)).astype(int), len(open_ins) - 1)
-    chan = np.where(u_chan[who] < w.stub.broker_share, CHANNELS["broker"], CHANNELS["direct"])
-    sa = np.asarray(w.sim.sum_insured_choices)[np.searchsorted(np.cumsum(w.sim.sum_insured_probs), u_sa[who], side="right").clip(0, len(w.sim.sum_insured_choices) - 1)]
-    terms = np.asarray(w.sim.term_choices)[np.searchsorted(np.cumsum(w.sim.term_probs), u_term[who], side="right").clip(0, len(w.sim.term_choices) - 1)]
-    ai = age_index(age[who])
-    sex = people.sex[who].astype(int)
-    ti = term_index(terms * cfg.steps_per_year, cfg.steps_per_year)
-    cols = {c: [] for c in ("person", "insurer", "channel", "entry_age", "sex", "term_q", "sum_insured", "product", "premium")}
-    for j, ins in enumerate(open_ins):
-        live = [(pi, line) for pi, line in enumerate(ins.products.values()) if line.status == "live"]
-        mine = ins_pick == j
-        if not live or not mine.any():
-            continue
-        prod = np.minimum((u_prod[who] * len(live)).astype(int), len(live) - 1)
-        for lj, (pi, line) in enumerate(live):
-            m = mine & (prod == lj) & np.array([ins.channels_on[c] for c in ("broker", "direct")])[chan]
-            if not m.any():
-                continue
-            rate = line.price_list[sex[m], ai[m], ti[m]]
-            ok = ~np.isnan(rate)
-            idx = np.flatnonzero(m)[ok]
-            if not idx.size:
-                continue
-            for c, v in (("person", who[idx]), ("insurer", ins.id), ("channel", chan[idx]),
-                         ("entry_age", age[who[idx]]), ("sex", sex[idx]),
-                         ("term_q", terms[idx] * cfg.steps_per_year), ("sum_insured", sa[idx]),
-                         ("product", pi), ("premium", rate[ok] * sa[idx] / 1000.0)):
-                cols[c].append(np.broadcast_to(v, idx.size))
-            out[ins.id]["channel"], out[ins.id]["age"] = (
-                np.concatenate([out[ins.id]["channel"], chan[idx]]), np.concatenate([out[ins.id]["age"], age[who[idx]]]))
-    if cols["person"]:
-        pol.add(entry_q=k, **{c: np.concatenate(v) for c, v in cols.items()})
-    return out
+def reference_rates(world: World, dt: float) -> np.ndarray:
+    """Gbar per R1,000 for [sex, age, term]: the population-basis rate shoppers judge prices against
+    (default table, starter loading A-MKT-REFMARGIN). Cached."""
+    if "ref_rates" not in world.table_cache:
+        table = "SA85-90 light" if "SA85-90 light" in world.bases else next(iter(world.bases))
+        s = world.sim
+        pa = PricingAssumptions(initial_expense=s.initial_expense, renewal_expense=s.renewal_expense,
+                                claim_expense=s.claim_expense, commission_initial=0.5, commission_renewal=0.05,
+                                margin=world.market.ref_margin)
+        world.table_cache["ref_rates"] = starter_price_list(world, BasisChoice(table), pa, dt)
+    return world.table_cache["ref_rates"]
 
 
 # ---------------------------------------------------------------------------
@@ -241,7 +200,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
 
     # --- B: money in -----------------------------------------------------
     open_ins = [i for i in insurers if i.status == "active"]
-    new = _new_business(state, open_ins, k)
+    risk = risk_index(state, t)  # hidden: used by the market and lapse draws only
+    new = new_business(state, open_ins, k, reference_rates(w, dt), risk)
     live = pol.in_force.copy()  # in force at the start of the step, new business included
     elapsed0 = k - pol.entry_q.astype(int)
     ages_i = age_index(pol.entry_age)
@@ -266,9 +226,10 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             commission += a.commission_renewal * float(step_premium[renewal_mask & mine & pm].sum())
         n_new, n_mine = int(newp.sum()), int(mine.sum())
         sim = w.sim
-        expenses = (sim.initial_expense * n_new + sim.renewal_expense * dt * n_mine + ins.marketing_budget)
+        fee = w.lapse.survey_fee if ins.operations.research_bought.get("lapse_survey") == k else 0.0
+        expenses = (sim.initial_expense * n_new + sim.renewal_expense * dt * n_mine + ins.marketing_budget + fee)
         overhead = sim.overhead * dt
-        money[ins.id] = dict(mine=mine, newp=newp, premiums=premiums, commission=commission, expenses=expenses,
+        money[ins.id] = dict(fee=fee, mine=mine, newp=newp, premiums=premiums, commission=commission, expenses=expenses,
                              overhead=overhead)
     # --- C: deaths -------------------------------------------------------
     m_sel = selection_factor(len(people), pol, k, dt, w.selection)
@@ -287,7 +248,10 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
 
     # --- D: exits --------------------------------------------------------
     before = pol.in_force.copy()
-    stub_lapse_and_expire(pol, k, dt, rng_for(state.seed, k, "lapses"), w.stub)
+    lapse_and_expire(pol, k, dt, spy, rng_for(state.seed, k, "lapses"), w.lapse, risk, best_market_rates(open_ins or insurers))
+    for ins in insurers:  # a bought lapse survey arrives this step, after the year's exits
+        if ins.operations.research_bought.get("lapse_survey") == k:
+            ins.research_findings["lapse_survey"] = lapse_survey(pol, k, spy, risk)
     exited = before & ~pol.in_force
     expired = exited & (pol.exit_reason == 3)
     lapsed = exited & (pol.exit_reason == 2)
@@ -356,7 +320,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         rep.expenses, rep.overhead, rep.investment_income = expenses, mn["overhead"], invest
         rep.reinsurance_premium, rep.reinsurance_recoveries, rep.reinsurance_commission = mn["re_prem"], res_ins.recoveries, mn["re_comm"]
         rep.eds, rep.ads = eds, ads
-        rep.ledger = {"commission_initial": mn["commission"], "marketing": ins.marketing_budget,
+        rep.ledger = {"commission_initial": mn["commission"], "marketing": ins.marketing_budget, "research": money[ins.id]["fee"],
                       "reinsurance_premium": mn["re_prem"], "one_offs": 0.0}
         rep.reserves_start, rep.reserves_end = reserves_start[ins.id], new_reserves
         rep.free_assets_start = free_start[ins.id]

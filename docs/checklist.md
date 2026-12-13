@@ -228,15 +228,15 @@ Within a week, do tasks top to bottom: each one only needs things above it.
 ## Week 4 · Fri 9 – Thu 15 Jan · *Market and rivals*
 
 **`market.py`**
-- [ ] D · Who shops (probability $s$)
-- [ ] D · Channel reach by income band and age
-- [ ] D · Logit choice with reference price and self-knowledge $\kappa$; one uniform per shopper
-- [ ] D · Write new policies (sum insured draw, price lookup)
-- [ ] D · Tests: choice shares match logit probabilities across seeds; $\kappa = 0$ means no anti-selection
+- [x] D · Who shops (probability $s$)
+- [x] D · Channel reach by income band and age
+- [x] D · Logit choice with reference price and self-knowledge $\kappa$; one uniform per shopper
+- [x] D · Write new policies (sum insured draw, price lookup)
+- [x] D · Tests: choice shares match logit probabilities across seeds; $\kappa = 0$ means no anti-selection
 
 **`lapses.py`**
-- [ ] D · Lapse rates by duration and channel; lapsed people rejoin the uninsured pool
-- [ ] D · Tests: lapse counts ≈ rates across seeds
+- [x] D · Lapse rates by duration and channel; lapsed people rejoin the uninsured pool
+- [x] D · Tests: lapse counts ≈ rates across seeds
 
 **`bots.py`**
 - [ ] D · Naive bot ($m = 1$, SA85-90 light, 10% margin)

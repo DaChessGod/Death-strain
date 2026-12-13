@@ -1,0 +1,181 @@
+"""market.py: who shops, who they can reach, and which insurer they buy from (spec §5).
+
+Claude-assisted (13 Dec 2026): written in the "Build market, lapses and rival bots" thread to Devon's
+answers (price drives only insurer choice and buy / don't buy; product, sum insured and term come from a
+fixed demand profile). Logged in docs/AUTHORSHIP.md.
+
+Each step, every uninsured adult aged 18 to max_buy_age is "in the market" with probability
+1-(1-s)^dt. Each shopper is reached by a channel with a probability that depends on income band
+(and, for direct, age); an insurer is on the shopper's menu if it has the product live, has the
+channel switched on and reaches them through it, and has a rate in the price list. Utility of insurer j:
+
+    V_ij = beta0 - beta_P ln(G_ij / Gbar_i) + beta_B B_j + kappa ln(q_i / qbar_cell(i))      V_i0 = 0
+
+P(i -> j) = exp(V_ij) / (1 + sum_k exp(V_ik)), drawn with ONE uniform per person and cumulative
+probabilities. ln(q_i / qbar) is the person's hidden risk against the average person of the same sex and
+age: kappa > 0 is the ONLY place anti-selection enters, so the book's mortality rises above the
+population's by itself when kappa > 0 and not when kappa = 0. Nothing here reads a policyholder's
+hidden risk after the sale.
+
+Not here yet: the marketing-budget scaling of direct reach and broker agreements (operations.py),
+and underwriting (which would decline or reprice part of the risk).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from deathstrain.game_state import Insurer, State
+from deathstrain.policies import CHANNELS
+from deathstrain.state import assumption, rng_for
+from deathstrain.valuation import age_index, term_index
+
+
+@dataclass(frozen=True)
+class MarketAssumptions:
+    shop_share: float = assumption(0.08, "A-MKT-SHOP", "Share of uninsured adults in the market each year (s)")
+    reach_broker: tuple = assumption((0.02, 0.10, 0.25, 0.45, 0.60), "A-MKT-REACHB", "Broker reach by income band 1 to 5")
+    reach_direct: tuple = assumption((0.15, 0.20, 0.25, 0.30, 0.35), "A-MKT-REACHD", "Direct reach by income band 1 to 5")
+    direct_old_age: float = assumption(55.0, "A-MKT-OLDAGE", "Age from which direct reach is cut")
+    direct_old_factor: float = assumption(0.6, "A-MKT-OLDFAC", "Factor on direct reach at and above that age")
+    beta0: float = assumption(-1.0, "A-MKT-B0", "Logit intercept: the taste for cover at the reference price")
+    beta_price: float = assumption(3.0, "A-MKT-BP", "Logit price sensitivity (on ln of price over reference price)")
+    beta_brand: float = assumption(0.0, "A-MKT-BB", "Logit weight on brand strength (all insurers 0 in the demo)")
+    kappa: float = assumption(0.3, "A-MKT-KAPPA", "Self-knowledge: weight of own hidden risk in the decision (0 to 1)")
+    broker_pref: float = assumption(0.5, "A-MKT-BPREF", "Chance of buying through the broker when both channels reach the person")
+    product_mix: tuple = assumption((("level_term", 1.0),), "A-MKT-PMIX", "Demand for each product type among buyers")
+    sa_probs_by_band: tuple = assumption(
+        ((0.70, 0.25, 0.05, 0.00), (0.50, 0.35, 0.13, 0.02), (0.40, 0.35, 0.20, 0.05),
+         (0.25, 0.35, 0.30, 0.10), (0.15, 0.30, 0.35, 0.20)),
+        "A-MKT-SA", "Probability of each sum insured (sim.sum_insured_choices) by income band 1 to 5")
+    term_age_cuts: tuple = assumption((35.0, 50.0), "A-MKT-TERMCUT", "Ages that split the term-demand groups")
+    term_probs_by_age: tuple = assumption(
+        ((0.2, 0.3, 0.5), (0.3, 0.3, 0.4), (0.6, 0.3, 0.1)),
+        "A-MKT-TERMP", "Probability of each term (sim.term_choices) for the three age groups")
+    ref_margin: float = assumption(0.15, "A-MKT-REFMARGIN", "Loading in the reference price Gbar (the population-basis rate)")
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.shop_share <= 1 or not 0 <= self.kappa <= 1:
+            raise ValueError("shop_share and kappa must be between 0 and 1")
+        if len(self.reach_broker) != 5 or len(self.reach_direct) != 5 or len(self.sa_probs_by_band) != 5:
+            raise ValueError("reach and sum-insured tables need one entry per income band (5)")
+        if abs(sum(p for _, p in self.product_mix) - 1) > 1e-9:
+            raise ValueError("product_mix must add up to 1")
+        for row in (*self.sa_probs_by_band, *self.term_probs_by_age):
+            if abs(sum(row) - 1) > 1e-9:
+                raise ValueError("every sum-insured and term probability row must add up to 1")
+
+
+def risk_index(state: State, t: float) -> np.ndarray:
+    """ln(q_i / mean q of alive people of the same sex and age last birthday), 0 for the dead.
+
+    q_i is the true death probability this step with no selection discount. Hidden: only the market
+    and lapse draws read it, never a report."""
+    people, w, dt = state.people, state.world, state.config.dt
+    q = w.mortality.probabilities(people, t, dt)
+    alive = people.alive
+    cell = people.sex.astype(int) * 400 + np.floor(people.age(t)).astype(int).clip(0, 399)
+    n_cell = np.bincount(cell[alive], minlength=800).astype(float)
+    sum_q = np.bincount(cell[alive], weights=q[alive], minlength=800)
+    mean_q = np.divide(sum_q, n_cell, out=np.ones(800), where=n_cell > 0)
+    ratio = np.maximum(q, 1e-12) / np.maximum(mean_q[cell], 1e-12)
+    return np.where(alive, np.log(ratio), 0.0)
+
+
+def _pick(u: np.ndarray, probs: np.ndarray) -> np.ndarray:
+    """Index of the first cumulative probability above u, row by row (probs is n x k)."""
+    return np.minimum((u[:, None] >= np.cumsum(probs, axis=1)).sum(axis=1), probs.shape[1] - 1)
+
+
+def choice_probabilities(price: np.ndarray, ref: np.ndarray, risk: np.ndarray, ma: MarketAssumptions,
+                         brand: np.ndarray | None = None) -> np.ndarray:
+    """P(i -> j) for the shoppers' menus. price is n x J rates (NaN = not offered), ref and risk are
+    length n. Returns n x J, so 1 - row sum is the chance of buying nothing."""
+    offered = ~np.isnan(price)
+    b = np.zeros(price.shape) if brand is None else np.broadcast_to(brand, price.shape)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        v = ma.beta0 - ma.beta_price * np.log(price / ref[:, None]) + ma.beta_brand * b + ma.kappa * risk[:, None]
+    e = np.where(offered, np.exp(np.where(offered, v, 0.0)), 0.0)
+    return e / (1.0 + e.sum(axis=1, keepdims=True))
+
+
+def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.ndarray,
+                 risk: np.ndarray) -> dict[int, dict]:
+    """Write this step's new policies. Returns {insurer id: {"channel": array, "age": array}}.
+
+    ref_rates is the reference price list [sex, age 18..65, term] (Gbar per R1,000); risk comes from
+    risk_index. Draws: one stream per decision, each of length n people, so a person's draws don't move
+    when others are added.
+    """
+    cfg, w, people, pol = state.config, state.world, state.people, state.policies
+    ma, sim = w.market, w.sim
+    out = {ins.id: {"channel": np.zeros(0, int), "age": np.zeros(0)} for ins in state.insurers.values()}
+    if not open_ins:
+        return out
+    n, t, dt = len(people), state.t, cfg.dt
+    age = people.age(t)
+    uninsured = pol.count_by_person(n) == 0
+    eligible = people.alive & uninsured & (age >= 18) & (np.floor(age) <= sim.max_buy_age)
+    rng = rng_for(state.seed, k, "demand")
+    u = {name: rng.random(n) for name in ("shop", "reach_b", "reach_d", "choice", "chan", "prod", "sa", "term")}
+    who = np.flatnonzero(eligible & (u["shop"] < 1 - (1 - ma.shop_share) ** dt))
+    if not who.size:
+        return out
+
+    band = people.income_band[who].astype(int) - 1
+    a = age[who]
+    reach_d = np.asarray(ma.reach_direct)[band] * np.where(a >= ma.direct_old_age, ma.direct_old_factor, 1.0)
+    reached = {"broker": u["reach_b"][who] < np.asarray(ma.reach_broker)[band], "direct": u["reach_d"][who] < reach_d}
+
+    # demand profile: product type, sum insured, term (price plays no part)
+    codes = [c for c, _ in ma.product_mix]
+    prod_code = np.asarray(codes)[_pick(u["prod"][who], np.tile([p for _, p in ma.product_mix], (who.size, 1)))]
+    sa = np.asarray(sim.sum_insured_choices)[_pick(u["sa"][who], np.asarray(ma.sa_probs_by_band)[band])]
+    group = np.searchsorted(ma.term_age_cuts, a, side="right")
+    terms = np.asarray(sim.term_choices)[_pick(u["term"][who], np.asarray(ma.term_probs_by_age)[group])]
+    sex = people.sex[who].astype(int)
+    ai = age_index(a)
+    ti = term_index(terms * cfg.steps_per_year, cfg.steps_per_year)
+    ref = ref_rates[sex, ai, ti]
+
+    # menus: rate of each insurer for each shopper, NaN where it is not on the menu
+    price = np.full((who.size, len(open_ins)), np.nan)
+    avail = np.zeros((2, who.size, len(open_ins)), bool)  # [broker, direct]
+    prod_index = np.full((who.size, len(open_ins)), -1)
+    for j, ins in enumerate(open_ins):
+        for pi, (code, line) in enumerate(ins.products.items()):
+            if line.status != "live":
+                continue
+            m = prod_code == code
+            ch_b = m & reached["broker"] & ins.channels_on["broker"]
+            ch_d = m & reached["direct"] & ins.channels_on["direct"]
+            rate = line.price_list[sex, ai, ti]
+            ok = (ch_b | ch_d) & ~np.isnan(rate)
+            price[ok, j] = rate[ok]
+            avail[0, :, j] |= ch_b & ok
+            avail[1, :, j] |= ch_d & ok
+            prod_index[ok, j] = pi
+    probs = choice_probabilities(price, ref, risk[who], ma)
+    pick = _pick(u["choice"][who], probs)
+    bought = u["choice"][who] < probs.sum(axis=1)  # below the total chance of buying anything
+    pick = np.where(bought, pick, -1)
+    if not bought.any():
+        return out
+
+    cols = {c: [] for c in ("person", "insurer", "channel", "entry_age", "sex", "term_q", "sum_insured", "product", "premium")}
+    for j, ins in enumerate(open_ins):
+        idx = np.flatnonzero(pick == j)
+        if not idx.size:
+            continue
+        both = avail[0, idx, j] & avail[1, idx, j]
+        broker = np.where(both, u["chan"][who[idx]] < ma.broker_pref, avail[0, idx, j])
+        chan = np.where(broker, CHANNELS["broker"], CHANNELS["direct"])
+        for c, v in (("person", who[idx]), ("insurer", ins.id), ("channel", chan), ("entry_age", a[idx]),
+                     ("sex", sex[idx]), ("term_q", terms[idx] * cfg.steps_per_year), ("sum_insured", sa[idx]),
+                     ("product", prod_index[idx, j]), ("premium", price[idx, j] * sa[idx] / 1000.0)):
+            cols[c].append(np.broadcast_to(v, idx.size))
+        out[ins.id]["channel"], out[ins.id]["age"] = chan, a[idx]
+    pol.add(entry_q=k, **{c: np.concatenate(v) for c, v in cols.items()})
+    return out

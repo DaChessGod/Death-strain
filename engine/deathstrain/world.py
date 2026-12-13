@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from deathstrain.lapses import LapseAssumptions
+from deathstrain.market import MarketAssumptions
 from deathstrain.mortality import MortalityModel
 from deathstrain.policies import SelectionAssumptions, StubAssumptions
 from deathstrain.population import PopulationAssumptions
@@ -65,6 +67,8 @@ class WorldInputs:
     selection: SelectionAssumptions = field(default_factory=SelectionAssumptions)
     stub: StubAssumptions = field(default_factory=lambda: StubAssumptions(buy_share=0.01, term_years=20))
     sim: SimAssumptions = field(default_factory=SimAssumptions)
+    market: MarketAssumptions = field(default_factory=MarketAssumptions)
+    lapse: LapseAssumptions = field(default_factory=LapseAssumptions)
 
 
 @dataclass
@@ -80,3 +84,5 @@ class World:
     stub: StubAssumptions
     sim: SimAssumptions
     table_cache: dict = field(default_factory=dict)  # (table, m, i, dt) -> BasisTables
+    market: MarketAssumptions = field(default_factory=MarketAssumptions)
+    lapse: LapseAssumptions = field(default_factory=LapseAssumptions)
