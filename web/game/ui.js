@@ -20,7 +20,7 @@ export function delta(now, before, kind = "pct", goodWhenUp = true) {
   else txt = Math.abs(v).toFixed(2);
   if (Math.abs(v) < 1e-9) return `<span class="flat">no change</span>`;
   const up = v > 0, good = up === goodWhenUp;
-  return `<span class="${good ? "up" : "dn"}">${up ? "▲" : "▼"} ${txt}</span> <span class="flat">vs last quarter</span>`;
+  return `<span class="${good ? "up" : "dn"}">${up ? "▲" : "▼"} ${txt}</span> <span class="flat vs">vs last quarter</span>`;
 }
 
 const I = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;

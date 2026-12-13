@@ -11,9 +11,11 @@ function nice(lo, hi, n = 4) {
   return t;
 }
 
+const ticksLen = (series, fmt) => { const v = series.flatMap((s) => s.values).filter((x) => x != null && isFinite(x)); return v.length ? [String(fmt(Math.min(...v))).length, String(fmt(Math.max(...v))).length] : [4]; };
+
 /** series: [{name, color, values (null = gap), dashed, fill}]; labels: x labels; markers: [{i, label}] vertical event lines. */
-export function lineChart({ series, labels, fmt = (v) => v, height = 200, markers = [], title = "" }) {
-  const W = 620, H = height, L = 52, Rr = 12, T = 10, B = 24;
+export function lineChart({ series, labels, fmt = (v) => v, height = 200, markers = [], title = "", width = 620 }) {
+  const W = width, H = height, L = Math.max(52, 6.5 * Math.max(...ticksLen(series, fmt)) + 10), Rr = 12, T = 10, B = 24;
   const all = series.flatMap((s) => s.values).filter((v) => v != null && isFinite(v));
   if (!all.length || labels.length < 2) return `<p class="note">Needs two or more quarters of play.</p>`;
   const ticks = nice(Math.min(...all), Math.max(...all)), lo = ticks[0], hi = ticks.at(-1);

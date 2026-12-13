@@ -154,3 +154,8 @@ svg.chart text { fill: var(--muted); font-size: 11px; font-family: inherit; }
 }
 .grid label:has(> input[type=checkbox]) { flex-direction: row; align-items: center; gap: .5rem; color: var(--fg); font-size: .9rem; }
 .actions { z-index: 5; }
+.tiles { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .7rem; }
+.tiles .kpi b { font-size: 1.25rem; } .tiles .vs { display: none; } .tiles .card { padding: .7rem .8rem; }
+button.maths { line-height: 1.3; }
+@media (max-width: 1100px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 768px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

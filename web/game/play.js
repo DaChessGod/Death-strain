@@ -23,22 +23,22 @@ export function renderPlay(summary, rows) {
   }
   const sv = solvency(summary), tile = (k, v, d, extra = "") => `<div class="card kpi"><span class="k">${k}</span><b>${v}</b><span class="d">${d}</span>${extra}</div>`;
   const d = (f, kind = "pct", up = true) => (b ? delta(a[f], b[f], kind, up) : `<span class="flat">first quarter</span>`);
-  const evs = rows.map((r) => r.ev), labels = rows.map((r) => `Y${r.year}Q${r.q}`);
+  const caps = rows.map((r) => r.market_cap), labels = rows.map((r) => `Y${r.year}Q${r.q}`);
   return `
   <div class="row cols-main">
     <div class="card kpi hero">
-      <span class="k">Company value (embedded value) · your rank</span>
-      <b>${Rm(a.ev)} <span class="pill ${a.rank === 1 ? "up" : "flat"}" style="font-size:.8rem;vertical-align:middle">#${a.rank} of ${a.n_ranked}</span></b>
-      <span class="d">${d("ev")} · ${a.top_rival_ev == null ? "" : `top rival ${Rm(a.top_rival_ev)}`}</span>
-      <div style="position:absolute;right:1rem;top:1rem">${sparkline(evs)}</div>
-      <p class="note" style="margin-top:.5rem">Free assets plus the after-tax present value of future profits on your in-force book. The goal is to be the biggest company; a share price will replace this once shares exist.</p>
+      <span class="k">Market cap · your rank by value created</span>
+      <b>${Rm(a.market_cap)} <span class="pill ${a.rank === 1 ? "up" : "flat"}" style="font-size:.8rem;vertical-align:middle">#${a.rank} of ${a.n_ranked}</span></b>
+      <span class="d">${d("market_cap")} · share price ${F2(a.share_price)} · value created ${Rm(a.value_created)}${a.top_rival_cap == null ? "" : ` · top rival ${Rm(a.top_rival_cap)}`}</span>
+      <div style="position:absolute;right:1rem;top:1rem">${sparkline(caps)}</div>
+      <p class="note" style="margin-top:.5rem">Share price times shares. Embedded value ${Rm(a.ev)} is free assets plus the value of the in-force book. The winner is whoever has created the most value: market cap plus dividends paid, less capital raised and starting capital.</p>
     </div>
     <div class="card"><div class="hd"><h3>Solvency</h3></div>
       <div class="kpi"><b class="${TONE[sv.tone]}" style="font-size:1.3rem">${sv.word}</b></div>
       <p class="note">${sv.text}</p>
       <div class="progress" style="height:8px"><i style="width:${Math.max(4, sv.frac * 100)}%;margin:0;animation:none;background:${BAR[sv.tone]}"></i></div></div>
   </div>
-  <div class="row cols4 kpis" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+  <div class="row tiles">
     ${tile("Policies in force", N(a.in_force), d("in_force"))}
     ${tile("Premium this quarter", Rm(a.premiums), d("premiums"))}
     ${tile("Profit this quarter", Rm(a.profit), d("profit"))}
@@ -47,16 +47,17 @@ export function renderPlay(summary, rows) {
     ${tile("Free assets", Rm(a.free_assets), d("free_assets"))}
     ${tile("Market share", P(a.market_share), d("market_share", "pp"))}
   </div>
+  <p class="note" style="margin:-.4rem 0 .4rem">Arrows show the change since last quarter.</p>
   <div class="row cols-main">
     <div class="card"><div class="hd"><h3>Profit trend</h3><span class="note">operating profit per quarter, before tax</span></div>
       ${lineChart({ labels, fmt: Rm, title: "Profit trend", series: [
         { name: "Your company", color: COLORS.you, values: rows.map((r) => r.profit), fill: true },
         { name: "Industry average", color: COLORS.industry, values: rows.map((r) => r.industry_profit), dashed: true }] })}</div>
-    <div class="card"><div class="hd"><h3>Value vs rivals</h3></div>
-      ${lineChart({ labels, fmt: Rm, height: 200, title: "Company value", series: [
-        { name: "You", color: COLORS.you, values: evs },
-        { name: "Industry average", color: COLORS.industry, values: rows.map((r) => r.industry_ev), dashed: true },
-        { name: "Top rival", color: COLORS.blue, values: rows.map((r) => r.top_rival_ev), dashed: true }] })}</div>
+    <div class="card"><div class="hd"><h3>Market cap vs rivals</h3></div>
+      ${lineChart({ labels, fmt: Rm, height: 230, width: 340, title: "Market cap", series: [
+        { name: "You", color: COLORS.you, values: caps },
+        { name: "Industry average", color: COLORS.industry, values: rows.map((r) => r.industry_cap), dashed: true },
+        { name: "Top rival", color: COLORS.blue, values: rows.map((r) => r.top_rival_cap), dashed: true }] })}</div>
   </div>
   ${a.lost_sales > 0 ? `<p class="warn"><b>You turned away ${N(a.lost_sales)} applicants</b> for lack of underwriter time. Hire underwriters (and desks) or move to simplified underwriting.</p>` : ""}
   <div class="card"><div class="hd"><h3>Last quarter's report</h3><span class="note">Quarters are run from the Decisions screen</span></div>
