@@ -1,7 +1,7 @@
 // Claude-written. Explanations for the Decisions page: tooltips (data-tip), the pricing-table descriptions, the starter-preset
 // philosophies, the profit-test rule help, and the guided tour (tour.js). Text only; decisions.js wires it in.
 // Facts about the mortality tables come from data/README.md, docs/sources.md and the SOA table database pages (checked 13 Dec 2026).
-import { startTour } from "./tour.js";
+import { startTour, tourText } from "./tour.js";
 import { $ } from "./ui.js";
 
 /** Escape a string for use inside a data-tip="..." attribute. */
@@ -123,53 +123,84 @@ export function startDecisionsTour(api) {
   const pricing = () => { closeGroups(); hideAids(); openSection("pricing"); };
   const group = (id) => () => { openSection("pricing"); closeGroups(); hideAids(); openGroup(id); };
   startTour({ id: "decisions", steps: [
-    { target: null, title: "The Decisions page", body: `<p>This is where you run the company. Each quarter you change what you want, see what it would do, then press <b>Run quarter</b>.</p>
-      <p>The page has <b>key levers</b> at the top (the few things that move results most), a set of <b>decision tabs</b> down the left, and an <b>impact preview</b> on the right that recalculates as you type.</p>
-      <p class="note">Nothing is final until you run the quarter, and your draft is kept if you visit other pages.</p>` },
-    { target: ".lev-grid", title: "The key levers", body: `<p>Three numbers do most of the work, so they sit at the top:</p>
-      <p><b>Margin:</b> the profit you build into the price. It decides how many people buy and how much you keep on each. Try about 10 to 20%.</p>
-      <p><b>Marketing budget:</b> money spent on being found. No marketing, no direct sales. Roughly match what your underwriters can handle.</p>
-      <p><b>Distribution channels:</b> broker and/or direct, as covered by the (?) tips. Brokers give reach, direct gives cheaper policies.</p>
-      <p><b>You can change all of them, any quarter.</b> Hover over each name for a fuller explanation.</p>` },
-    { target: "#preset-label", title: "Starter presets", body: `<p>A preset fills the key levers in one click, so you can begin with a plan.</p>
-      <p><b>Recommended starter</b>: balanced, a 15% margin, R1m marketing, both channels. <b>Cautious</b>: a 20% margin, half the marketing, direct only: protect capital, grow slowly. <b>Aggressive growth</b>: an 8% margin and R3m marketing: buy market share and wait for profit.</p>
-      <p>They are three philosophies, not the only choices. Anything between, or a niche from the Market page, may be better for your plan.</p>` },
-    { target: ".dec-nav", place: "right", title: "Several decision tabs", body: `<p>There is more than pricing. <b>Core decisions</b>: Pricing, Marketing, Distribution, Underwriting, Staffing, and Research and projects. <b>Advanced</b> (click to open): Reserving basis, Reinsurance, Loans and financing, and Office.</p>
-      <p>Click any name to see its options. Right now we are on <b>Pricing</b>, so we will go through it line by line.</p>`, before: pricing },
-    { target: ".slider", title: "Pricing: premium level", body: `<p>The <b>rate card</b> is your price list, built from your assumptions and margin. This slider multiplies every price on it by one number.</p>
-      <p><b>Why it matters:</b> price is the biggest reason a buyer picks you or a rival. <b>How to decide:</b> start at 1.00 and look at your prices against rivals on the Market page. A little under the cheapest rival wins sales; check the NPV in the impact preview stays positive.</p>`, before: pricing },
-    { target: "#grp-expenses", title: "Pricing: expenses and commission", body: `<p>What you <b>assume</b> a policy costs. The price has to cover them, so each one moves your rates.</p>
-      <ul><li><b>Initial expense</b>: set-up cost of a new policy. Higher if you underwrite fully.</li><li><b>Renewal expense</b>: yearly running cost per policy. Starts high with a small book.</li><li><b>Claim expense</b>: cost of handling a claim. Small effect.</li><li><b>Initial / renewal commission</b>: share of premium paid to brokers in year one / every later year.</li></ul>
-      <p><b>How to decide:</b> start from the defaults, which are the game's starter figures. After a few quarters the experience analysis shows what you really pay per policy: move the assumptions towards it. The industry expense survey shows what rivals spend. Set too low and you lose money on every sale; too high and rivals undercut you.</p>`, before: group("grp-expenses") },
-    { target: "#aid-costs", title: "Pricing: what do costs and commission really look like?", body: `<p>Under expenses there is a <b>statistics button</b>. It opens, right here, your own costs per policy from last year, what rivals of your size spend, and what commission is normal, so you can set these numbers without leaving the page.</p><p>Every decision that has a number behind it gets a button like this, with a pointer to the full page when you want more.</p>`, before: () => { group("grp-expenses")(); showAid("costs"); } },
-    { target: "#grp-basis", title: "Pricing: the pricing basis", body: `<p>The mortality assumptions behind your price.</p>
-      <ul><li><b>Table</b>: whose deaths your price assumes. Hover each table for the lives studied. SA85-90 are South African insured lives; AM92/AF92 are British.</li><li><b>Multiplier m</b>: scales the table up or down. Start at 1 and change it as your A/E builds up.</li><li><b>Interest i</b>: the rate used to discount future costs. Higher i gives cheaper prices but riskier ones. The box below shows where market interest rates are now and how they have moved: they change every quarter.</li></ul>
-      <p><b>How to decide:</b> use a table that matches who you sell to (heavy for mass market, light for wealthy buyers), and an interest rate a point or two below what you expect to earn.</p>`, before: group("grp-basis") },
-    { target: "#aid-basis", title: "Pricing: compare tables and see my own experience", body: `<p>This button puts the mortality tables side by side, death rates per 1,000 by age, and shows <b>your own experience</b>: actual against expected deaths and how much to trust them. It also suggests a multiplier once you have a year of data.</p><p>The <b>multiplier</b> and <b>interest</b> labels above are clickable too: they open options for scaling mortality, and the history and forecast of interest rates.</p>`, before: () => { group("grp-basis")(); showAid("basis"); } },
-    { target: "#grp-profit", title: "Pricing: the profit-test rule", body: `<p>The standard your price must meet, which is how the rate card is built.</p>
-      <ul><li><b>Rule</b>: margin, NPV, IRR or payback: how profit is measured.</li><li><b>Target</b>: the number you want to hit on that rule. Its meaning changes with the rule: hover it.</li><li><b>Lapses</b>: whether pricing assumes some policyholders leave. Hover it for the pros and cons.</li></ul>
-      <p><b>How to decide:</b> margin of 5 to 10% is a reasonable aim at first. IRR above your RDR (12%) means the policy beats your cost of capital.</p>`, before: group("grp-profit") },
-    { target: "#aid-profit", title: "Pricing: where my policy stands against this rule", body: `<p>This panel shows a model policy's <b>profit margin, NPV, IRR and payback</b> against the target you chose, and explains the <b>RDR</b>, the yearly return you demand. Change the rule or the target above and you can see straight away whether the price passes.</p>`, before: () => { group("grp-profit")(); showAid("profit"); } },
-    { target: "#grp-review", title: "Pricing: reviewable premiums", body: `<p>Normally a policy keeps its premium for life. Tick <b>reviewable</b> and new policies can have their premium raised after a guarantee period, so you can start cheaper.</p><p>The <b>raise</b> box lifts premiums on reviewable policies past their guarantee, once a year, up to a cap. <b>Beware:</b> a raise makes people lapse, healthiest first, so the book that remains is riskier.</p>`, before: group("grp-review") },
-    { target: ".panel[data-sec=marketing] .mkt-grid", title: "Marketing tab", body: `<p>Marketing is how people hear of you on the <b>direct</b> channel. The slider here is the same budget as the key lever; the readout shows how much of the market it reaches, with diminishing returns, and how far each extra R100,000 goes.</p>
-      <p><b>What to do here:</b> set the budget, then look at last quarter's results below it: applicants lost for lack of underwriter time means you are spending more than you can process. Brand building, below the readout, builds awareness slowly over years. Faded items marked 🔒 are what you can unlock later.</p>`, before: () => openSection("marketing") },
-    { target: ".panel[data-sec=distribution] table.reach", title: "Distribution tab", body: `<p>Compares the <b>broker</b> and <b>direct</b> channels: who they reach, what they cost and how long customers stay. <b>Signing a broker agreement</b> costs a one-off fee and opens the broker channel from the next quarter; after that you pay commission only on policies brokers sell.</p>`, before: () => openSection("distribution") },
-    { target: ".panel[data-sec=underwriting] table.uwm", title: "Underwriting tab", body: `<p>Instead of one level for everyone, you now offer a <b>menu</b>: full medical, simplified or none, each with its own premium adjustment, and <b>each applicant chooses</b>. A discount for a full medical attracts healthy buyers; a loading on "none" is the price of not knowing who you are insuring.</p><p>Tick which levels to offer, set the adjustment, and watch the share of sales and deaths per 1,000 policy-years for each level as the data builds. Hover a level for what it means. Rivals offer menus too.</p>`, before: () => openSection("underwriting") },
-    { target: ".panel[data-sec=staffing] details.team", title: "Staffing tab", body: `<p>Your actuaries work in <b>three teams</b>: a qualified actuary gives a project a quarter, and <b>junior analysts</b> add 0.4 each and can qualify if you pay for exams. You <b>choose everyone's pay</b> as a % of the market rate; pay well and they stay, pay badly and rivals poach them. Hover a job for what it does. Hires arrive next quarter.</p>`, before: () => openSection("staffing") },
-    { target: ".panel[data-sec=projects] .info", title: "Research and projects", body: `<p>This is <b>how your company makes progress</b>.</p>
-      <p><b>Research</b> costs money and gives you knowledge: market statistics, what rivals spend, where interest rates may go, why people lapse. <b>Projects</b> cost your actuaries' time: repricing, model upgrades, new products. Hover any report for what it does, what it costs and how heavy it is.</p>
-      <p>More actuaries means more projects a quarter; better knowledge means better decisions on every other tab.</p>`, before: () => openSection("projects") },
-    { target: ".panel[data-sec=reserving] .info", title: "Advanced: reserving basis", body: `<p>The <b>Advanced</b> tabs are used less often but matter. <b>Reserving</b> is the money you hold back for policies already sold.</p>
-      <p>You may reserve on different assumptions from your pricing ones: prices can be hopeful to win business, reserves should be honest or cautious. Heavier assumptions lower profit and cover today and cushion you later; lighter ones flatter today and risk a correction at the year-end.</p>`, before: () => { $("adv-list").hidden = false; openSection("reserving"); } },
-    { target: ".panel[data-sec=reinsurance] .info", title: "Advanced: reinsurance", body: `<p><b>Reinsurance is insurance for your insurance company.</b> A reinsurer takes part of your risk for part of your premium. It lowers the capital you must hold and steadies results, at the cost of some profit.</p>
-      <p>Hover each treaty card to see how that kind works: a share of everything (quota share), only the big policies (surplus), or only the big claims or bad years (excess of loss).</p>`, before: () => { $("adv-list").hidden = false; openSection("reinsurance"); } },
-    { target: ".panel[data-sec=financing] .info", title: "Advanced: loans and financing", body: `<p>You borrow, or raise shares, to <b>get capital you cannot earn fast enough</b>: to grow, to lift a low solvency cover, to buy an office or to survive a cash squeeze. Debt costs interest every quarter and has to be repaid, so borrow for a reason you can name.</p>
-      <p>Each card shows what the option costs and when it is allowed.</p>`, before: () => { $("adv-list").hidden = false; openSection("financing"); } },
-    { target: ".panel[data-sec=office] .off-grid", title: "Advanced: office", body: `<p>The office decides how big each team can grow: a number of <b>leaders</b> (qualified people) and <b>juniors</b> under them, in every team. Each card shows an office size with those limits, its rent, moving cost and purchase price. Hiring above the limits is refused, so move up a size before you grow a team. Renting is flexible; buying ties up capital but stops the rent.</p>`, before: () => { $("adv-list").hidden = false; openSection("office"); } },
-    { target: "#note-field", title: "Your note", body: `<p>A line on <b>why</b> you made these changes. It is saved with the quarter in your History, so later you can check whether your reasoning held up. A decision you cannot remember the reason for is one you cannot learn from.</p>`, before: pricing },
-    { target: "#impact", place: "left", title: "The impact preview", body: `<p>Every change on this page flows into this panel, <b>as you type</b>:</p>
-      <ul><li><b>Rates</b> per R1,000: your new price list against the old one (margin, expenses, commission and table all move it).</li><li><b>Share of new sales</b>: how the market would react to your prices, if rivals keep theirs.</li><li><b>Profit per policy (NPV), IRR and margin</b>: what your assumptions and rule give. Needs a model upgrade.</li><li><b>SCR cover and free assets</b>: whether you can afford the growth.</li></ul>
-      <p><b>Try it:</b> change the margin or an expense now and watch the numbers move. The arrows show before → after. They are expected values: the quarter still has random deaths.</p>`, before: pricing },
-    { target: null, title: "That is the Decisions page", body: `<p>Pick a preset or set your own numbers, check the preview, add a note and press <b>Run quarter</b>. You can replay this tour from the button at the top of the page.</p>` },
+    { target: null, title: "The Decisions page", body: tourText({
+      look: "This is where you run the company. The page has <b>key levers</b> at the top, <b>decision tabs</b> down the left and an <b>impact preview</b> on the right.",
+      act: ["Change what you want.", "Watch the preview react.", "Press <b>Run quarter</b>."], note: "Nothing is final until you run the quarter, and your draft is kept if you visit other pages." }) },
+    { target: ".lev-grid", title: "The key levers", body: tourText({
+      look: `Three numbers do most of the work:
+        <ul><li><b>Margin</b>: the profit built into your price. Try 10 to 20%.</li><li><b>Marketing budget</b>: money spent on being found. No marketing, no direct sales.</li><li><b>Channels</b>: <b>broker</b> gives reach, <b>direct</b> gives cheaper policies.</li></ul>` }),
+      task: { text: "Change the <b>margin</b>: drag the slider or type a number.", on: ".lev-grid input", event: "input",
+        done: "The impact preview moves as you type. Only your draft changes until you run the quarter." } },
+    { target: "#preset-label", title: "Starter presets", body: tourText({
+      look: `A preset fills the key levers in one click:
+        <ul><li><b>Recommended starter</b>: 15% margin, R1m marketing, both channels.</li><li><b>Cautious</b>: 20% margin, half the marketing, direct only. Slow, safe.</li><li><b>Aggressive growth</b>: 8% margin, R3m marketing. Buys share, waits for profit.</li></ul>`,
+      note: "Three philosophies, not the only choices. Anything in between, or a niche from the Market page, may suit your plan better." }) },
+    { target: ".dec-nav", place: "right", title: "The decision tabs", body: tourText({
+      look: "<b>Core</b>: Pricing, Marketing, Distribution, Underwriting, Staffing, Research and projects. <b>Advanced</b> (click to open): Reserving, Reinsurance, Loans, Office." }),
+      task: { text: "Click <b>Marketing</b>, then any other tab.", on: ".dec-nav button[data-sec]", done: "Each tab holds its own decisions. We will walk through them in a moment, starting with Pricing." }, before: pricing },
+    { target: ".slider", title: "Pricing: premium level", body: tourText({
+      look: "Your <b>rate card</b> is your price list. This slider multiplies every price on it by one number.",
+      act: ["Start at <b>1.00</b>.", "Compare your prices with rivals on the Market page.", "Go a little below the cheapest rival to win sales, but keep the NPV in the preview positive."] }), before: pricing },
+    { target: "#grp-expenses", title: "Pricing: expenses and commission", body: tourText({
+      look: `What you <b>assume</b> a policy costs. The price must cover it.
+        <ul><li><b>Initial</b>: set-up cost of a new policy.</li><li><b>Renewal</b>: yearly running cost per policy.</li><li><b>Claim</b>: cost of handling a claim.</li><li><b>Commission</b>: share of premium paid to brokers, in year one and later.</li></ul>`,
+      act: "Start with the defaults. After a few quarters, move them towards what you really pay.", note: "Too low and you lose money on every sale. Too high and rivals undercut you." }), before: group("grp-expenses") },
+    { target: "#aid-costs", title: "Pricing: cost statistics", body: tourText({
+      look: "The statistics button under expenses opens, right here, <b>your own costs per policy</b>, what <b>rivals of your size</b> spend and what <b>commission</b> is normal.",
+      note: "Any decision with a number behind it gets a button like this, with a link to the full page." }), before: () => { group("grp-expenses")(); showAid("costs"); } },
+    { target: "#grp-basis", title: "Pricing: the pricing basis", body: tourText({
+      look: `The mortality assumptions behind your price:
+        <ul><li><b>Table</b>: whose deaths your price assumes. Hover each for the lives studied.</li><li><b>Multiplier m</b>: scales the table up or down. Start at 1.</li><li><b>Interest i</b>: discounts future costs. Higher gives cheaper but riskier prices.</li></ul>`,
+      act: "Pick a table that matches who you sell to, and an interest rate a point or two below what you expect to earn." }), before: group("grp-basis") },
+    { target: "#aid-basis", title: "Pricing: tables and your experience", body: tourText({
+      look: "This button lays the tables side by side (death rates per 1,000 by age) and shows <b>your own experience</b>: actual against expected deaths, and how far to trust them.",
+      note: "The multiplier and interest labels are clickable too: they open ways to scale mortality, and the history and forecast of interest rates." }), before: () => { group("grp-basis")(); showAid("basis"); } },
+    { target: "#grp-profit", title: "Pricing: the profit-test rule", body: tourText({
+      look: `The standard your price must meet. It is how the rate card is built.
+        <ul><li><b>Rule</b>: margin, NPV, IRR or payback.</li><li><b>Target</b>: the number to hit on that rule. Hover it.</li><li><b>Lapses</b>: whether pricing assumes some policyholders leave.</li></ul>`,
+      act: "A margin of 5 to 10% is a fair first aim. An IRR above your RDR (12%) beats your cost of capital." }), before: group("grp-profit") },
+    { target: "#aid-profit", title: "Pricing: does the policy pass?", body: tourText({
+      look: "A model policy's <b>margin, NPV, IRR and payback</b> against your target, and what the <b>RDR</b> (the yearly return you demand) means.",
+      act: "Change the rule or target above and see at once whether the price passes." }), before: () => { group("grp-profit")(); showAid("profit"); } },
+    { target: "#grp-review", title: "Pricing: reviewable premiums", body: tourText({
+      look: "Normally a policy keeps its premium for life. <b>Reviewable</b> policies can be raised after a guarantee period, so you can start cheaper.",
+      note: "<b>Beware:</b> a raise makes people lapse, healthiest first, so the book left behind is riskier." }), before: group("grp-review") },
+    { target: ".panel[data-sec=marketing] .mkt-grid", title: "Marketing tab", body: tourText({
+      look: "Marketing is how people hear of you on the <b>direct</b> channel. The budget is the same as the key lever. The readout shows how much of the market it reaches, with diminishing returns.",
+      act: "Set the budget, then check last quarter's results: applicants lost for lack of underwriter time means you spend more than you can process.", note: "Items marked 🔒 are what you can unlock later." }), before: () => openSection("marketing") },
+    { target: ".panel[data-sec=distribution] table.reach", title: "Distribution tab", body: tourText({
+      look: "Compares <b>broker</b> and <b>direct</b>: who they reach, what they cost, how long customers stay.",
+      note: "Signing a broker agreement costs a one-off fee and opens the channel from next quarter. After that you pay commission only on what brokers sell." }), before: () => openSection("distribution") },
+    { target: ".panel[data-sec=underwriting] table.uwm", title: "Underwriting tab", body: tourText({
+      look: "You offer a <b>menu</b>: full medical, simplified or none, each with its own premium adjustment. <b>Each applicant chooses.</b>",
+      act: ["Tick the levels to offer.", "Set the adjustments: a discount for a full medical attracts healthy buyers, and a loading on none is the price of not knowing who you insure."], note: "Hover a level for what it means." }), before: () => openSection("underwriting") },
+    { target: ".panel[data-sec=staffing] details.team", title: "Staffing tab", body: tourText({
+      look: "Actuaries work in <b>three teams</b>. A qualified actuary gives a project a quarter; <b>junior analysts</b> add 0.4 each and can qualify with paid exams.",
+      act: "Set everyone's pay as a % of the market rate. Pay well and they stay; pay badly and rivals poach them.", note: "Hover a job for what it does. Hires arrive next quarter." }), before: () => openSection("staffing") },
+    { target: ".panel[data-sec=projects] .info", title: "Research and projects", body: tourText({
+      look: `This is <b>how your company makes progress</b>.
+        <ul><li><b>Research</b> costs money and buys knowledge: market statistics, rival costs, interest rates, why people lapse.</li><li><b>Projects</b> cost actuary time: repricing, model upgrades, new products.</li></ul>`,
+      note: "Hover any report for what it does and costs. More actuaries means more projects a quarter." }), before: () => openSection("projects") },
+    { target: ".panel[data-sec=reserving] .info", title: "Advanced: reserving basis", body: tourText({
+      look: "<b>Reserves</b> are the money held back for policies already sold. You may reserve on different assumptions from your pricing ones.",
+      note: "Prices can be hopeful to win business; reserves should be honest or cautious. Heavier assumptions cut profit today and cushion you later." }), before: () => { $("adv-list").hidden = false; openSection("reserving"); } },
+    { target: ".panel[data-sec=reinsurance] .info", title: "Advanced: reinsurance", body: tourText({
+      look: "<b>Insurance for your insurance company.</b> A reinsurer takes part of your risk for part of your premium. It lowers the capital you must hold and steadies results, at some cost to profit.",
+      note: "Hover a treaty card: a share of everything (quota share), only big policies (surplus), or only big claims or bad years (excess of loss)." }), before: () => { $("adv-list").hidden = false; openSection("reinsurance"); } },
+    { target: ".panel[data-sec=financing] .info", title: "Advanced: loans and financing", body: tourText({
+      look: "Borrow, or raise shares, to <b>get capital you cannot earn fast enough</b>: to grow, lift solvency cover, buy an office or survive a cash squeeze.",
+      note: "Debt costs interest every quarter and must be repaid, so borrow for a reason you can name. Each card shows its cost and when it is allowed." }), before: () => { $("adv-list").hidden = false; openSection("financing"); } },
+    { target: ".panel[data-sec=office] .off-grid", title: "Advanced: office", body: tourText({
+      look: "The office caps how big each team can grow: <b>leaders</b> and <b>juniors</b> in every team. Each card shows the limits, rent, moving cost and purchase price.",
+      act: "Move up a size before you grow a team: hiring above the limit is refused.", note: "Renting is flexible. Buying ties up capital but stops the rent." }), before: () => { $("adv-list").hidden = false; openSection("office"); } },
+    { target: "#note-field", title: "Your note", body: tourText({
+      look: "A line on <b>why</b> you made these changes. It is saved with the quarter in your History.",
+      note: "A decision you cannot remember the reason for is one you cannot learn from." }), before: pricing },
+    { target: "#impact", place: "left", title: "The impact preview", body: tourText({
+      look: `Every change flows in here <b>as you type</b>:
+        <ul><li><b>Rates</b> per R1,000, old against new.</li><li><b>Share of new sales</b>, if rivals keep their prices.</li><li><b>Profit per policy</b> (NPV, IRR, margin). Needs a model upgrade.</li><li><b>SCR cover and free assets</b>: can you afford the growth?</li></ul>`,
+      note: "Expected values: the quarter still has random deaths." }), before: pricing },
+    { target: null, title: "That is the Decisions page", body: tourText({
+      look: "You have seen every tab and the preview.", act: ["Pick a preset or set your own numbers.", "Check the preview and add a note.", "Press <b>Run quarter</b>."], note: "Replay this tour from the button at the top of the page." }) },
   ] });
 }

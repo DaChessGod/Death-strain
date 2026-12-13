@@ -2,7 +2,7 @@
 // "your position", share trend, your rates against rivals', key opportunity from the niche finder. Teal = opportunity.
 import { $, F2, N, P } from "./ui.js";
 import { COLORS, donut, lineChart } from "./charts.js";
-import { relayoutTour, startTour, tourActive } from "./tour.js";
+import { relayoutTour, startTour, tourActive, tourText } from "./tour.js";
 
 // Income bands are monthly personal income including grants (data/*/a_pop_inc_cutoffs.csv, 2025 rand), not quintiles:
 // the share of Gauteng adults in each band is very uneven. Keep these in step with that file.
@@ -39,26 +39,36 @@ export function replayMarketTour() {
   if (!data) return;
   const s = data.under_served[0], prod = productName(product);
   const toDecisions = () => document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions" } }));
+  const cell = data.segments.find((x) => x.age_band === "40-49" && x.income_band === 1 && x.product === product);
   startTour({ id: "market", steps: [
-    { target: "#m-heatcard", place: "right", title: "The market heatmap", body: `<p>Every square is a group of adults: their <b>age</b> down the side, their <b>monthly income</b> across the top. The number is the share of that group who already hold <b>${prod}</b> cover.</p>
-      <p><b>Darker teal means a bigger gap.</b> Few people there are insured, so there are customers nobody has reached yet. A ★ marks groups that are under-insured and where rivals are not pricing far below a fair, profitable price, so you could compete there and still make money.</p>
-      <p><b>Try it now:</b> hover a square and its exact figures appear in the strip under the map. Click a square to pin its figures, and click it again to unpin. Once pinned, a \"Price this segment\" button appears (switched off during the tour).</p>
-      <p><b>Product menu:</b> top right of the map. Today you sell one product, level term, so there is one map. As you develop and launch other products they appear in this menu and each gets its own heatmap.</p>` },
-    { target: "#m-opp", title: "Your team's key opportunity", body: (s
-      ? `<p>Your analysts have gone through every square and flagged the best gap: adults aged <b>${s.age_band}</b> earning <b>${incomeOf(s.income_band).range}</b>, where few people hold cover and rivals are not undercutting a fair, profitable price.</p>`
-      : `<p>Your analysts scan every square of the heatmap for a group that is both under-insured and not already undercut by rivals. Right now none stands out, since rivals have thin books early on. Check back after a few quarters.</p>`)
-      + `<p>Treat it as a lead, not an order: ask whether you can serve them profitably.</p>
-      <p><b>It comes from your industry statistics report.</b> Your first edition is free, but the market keeps moving: the map and this opportunity age until you buy a fresh edition (R150k, under Research on the Decisions page).</p>
-      <p><b>More to come</b> (planned, not built yet): consumer research on how buyers react to price for each product, and later a research analyst on your payroll who produces reports for you.</p>` },
-    { target: "#m-pos", title: "Your position", body: `<p>Your share of all policies in force, next to the industry average and the biggest rival. It is empty until you have sold something.</p>` },
-    { target: "#m-trend", title: "Market share over time", body: `<p>One point per quarter. The <b>solid line is you</b>; the dashed lines are the industry average and the top rival.</p>
-      <p>Climbing above the average means you are winning customers. A flat line means rivals are matching you; a falling one means you are losing business, usually on price or reach.</p>
-      <p class="note">${rows.length < 2 ? "Your chart is empty until you have played two quarters. Here is an example of what it will look like, not your data:" : "Example of the three lines, not your data:"}</p>${exampleTrend()}` },
-    { target: "#m-rates", title: "Your prices against rivals", body: `<p>What each of you charges a year for R1,000 of cover, by the age of the buyer. <b>You</b> are the solid line; the dashed lines are the rivals' average and the cheapest rival.</p>
-      <p>Sitting below the cheapest line wins sales but thin margins can lose money on every policy. Sitting far above gives profit per policy but few sales.</p>` },
-    { target: "#m-rivals", title: "The rivals", body: `<p>Who you are competing against. <b>Incumbents</b> already have books of policies when you arrive; <b>start-ups</b> open on the same day as you.</p>
-      <p>You see only what the market sees: their published rates, how they sell and how many policies they hold. Hover a column heading for what it means, including how to read the rate per R1,000.</p>` },
-    { target: null, title: "That is the Market page", body: `<p>Now you can go to the <b>Decisions</b> page to set up your company: pricing, marketing, distribution and staff.</p><p class="note">You can replay this tour any time from the Guide button.</p>`,
+    { target: "#m-heatcard", place: "right", title: "Read the heatmap", body: tourText({
+      look: `Each square is a group of adults: <b>age</b> down the side, <b>monthly income</b> across the top. The number is the share who already hold <b>${prod}</b> cover.
+        <ul><li><b>Darker teal</b> = a bigger gap: fewer people insured.</li><li><b>★</b> = a gap where rivals are not pricing far below a fair price, so you could compete and still profit.</li></ul>` }) },
+    { target: "#m-heatcard", place: "right", title: "Try a square", body: tourText({
+      look: "The strip under the map shows exact figures for the square you point at." }),
+      task: { text: "Click the <b>40–49</b> row, <b>Under R1,000</b> column.", on: 'td[data-age="40-49"][data-inc="1"]',
+        done: () => cell ? `${N(cell.adults - cell.insured)} of the ${N(cell.adults)} adults here hold no cover: that is your potential market. The square is pinned. Click it again to unpin.` : "Pinned. Click it again to unpin." } },
+    { target: "#mkt-product", title: "The product menu", body: tourText({
+      look: "This menu switches the map to another product.", note: "Today you sell only level term. Each product you launch later appears here with its own map." }) },
+    { target: "#m-opp", title: "Your team's key opportunity", body: tourText({
+      look: s ? `Your analysts flagged the best gap: adults aged <b>${s.age_band}</b> earning <b>${incomeOf(s.income_band).range}</b>.`
+              : "Your analysts scan the map for a group that is under-insured and not already undercut. None stands out yet: rivals have thin books early on.",
+      act: "Treat it as a lead: can you serve this group at a profit?",
+      note: "It comes from your <b>industry statistics</b>. The first edition is free; a fresh one costs R150k (Decisions, Research). Planned, not built: consumer research and a research analyst." }) },
+    { target: "#m-pos", title: "Your position", body: tourText({
+      look: "Your share of all policies in force, beside the <b>industry average</b> and the <b>top rival</b>.", note: "It stays empty until you have sold something." }) },
+    { target: "#m-trend", title: "Market share over time", body: tourText({
+      look: `One point a quarter. <b>You</b> are the solid line; the <b>industry average</b> and <b>top rival</b> are dashed.
+        <ul><li><b>Above the average</b>: you are winning customers.</li><li><b>Flat</b>: rivals are matching you.</li><li><b>Falling</b>: you are losing business, usually on price or reach.</li></ul>`,
+      note: rows.length < 2 ? "Yours is empty until you have played two quarters. An example, not your data:" : "An example of the three lines, not your data:", extra: exampleTrend() }) },
+    { target: "#m-rates", title: "Your prices against rivals", body: tourText({
+      look: `What each of you charges a year per R1,000 of cover, by buyer age. <b>You</b> are solid; the <b>rival average</b> and <b>cheapest rival</b> are dashed.
+        <ul><li><b>Below the cheapest line</b>: wins sales, but can lose money on each policy.</li><li><b>Far above</b>: more profit per policy, few sales.</li></ul>` }) },
+    { target: "#m-rivals", title: "The rivals", body: tourText({
+      look: "Who you compete with. <b>Incumbents</b> arrive with books of policies; <b>start-ups</b> open the same day as you. You only see what the market sees." }),
+      task: { text: "Point at the <b>Rate per R1,000</b> heading, far right.", on: "#m-rivals th:last-child", event: "mouseover", done: "Every heading explains itself when you point at it." } },
+    { target: null, title: "That is the Market page", body: tourText({
+      look: "You know where the gaps are and who you are up against.", act: "Go to <b>Decisions</b> to set up pricing, marketing, distribution and staff.", note: "Replay this tour any time from the Page tour button." }),
       actions: [{ label: "Go to Decisions →", run: toDecisions }, { label: "Stay on this page", ghost: true }] },
   ] });
 }
