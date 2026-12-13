@@ -24,6 +24,7 @@ from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insu
 from deathstrain.sim import starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
 from deathstrain.overview import market_overview
+from deathstrain.preview import preview
 from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
 
@@ -196,6 +197,8 @@ def setup_view() -> str:
                   "offices": oa.offices, "broker_fee": oa.broker_fee, "launch_cover": oa.launch_cover,
                   "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years},
         "cover_ratio": ins.cover_ratio, "free_assets": ins.free_assets, "assets": ins.assets,
+        "shares": {"price": ins.shareholding.price, "shares": ins.shareholding.shares, "max_dividend": max_dividend(ins),
+                   "issue_price": issue_price(ins), "dividend_allowed_now": st.step % st.config.steps_per_year == 0 and len(ins.shareholding.ev_history) >= 2},
     })
 
 
@@ -241,15 +244,29 @@ def log() -> str:
     return _dumps(G["log"])
 
 
+def _with_starter_plan(raw: dict) -> dict:
+    """Stepping with no decisions at set-up: modest marketing so you sell."""
+    if not raw and G["market"].state.insurers[PLAYER].decisions is None:
+        return {"marketing_budget": 1_000_000, "sign_broker": True, "channels_on": {"broker": True, "direct": True},
+                "move_office_to": "large", "note": "starter defaults"}
+    return raw
+
+
+def impact_preview(decisions_json: str = "{}") -> str:
+    """Expected effect of the draft decisions, from engine calculations on a copy (preview.py). Changes nothing."""
+    raw = _with_starter_plan(json.loads(decisions_json or "{}"))
+    try:
+        dec = decisions_from(raw)
+    except (ValueError, TypeError, KeyError) as e:
+        return _dumps({"refused": str(e)})
+    return _dumps(preview(G["market"].state, PLAYER, dec))
+
+
 def step(decisions_json: str = "{}") -> str:
     m = G["market"]
     if m is None:
         raise RuntimeError("no game running")
-    raw = json.loads(decisions_json or "{}")
-    ins = m.state.insurers[PLAYER]
-    if not raw and ins.decisions is None:  # stepping with no decisions at set-up: modest marketing so you sell
-        raw = {"marketing_budget": 1_000_000, "sign_broker": True, "channels_on": {"broker": True, "direct": True},
-               "move_office_to": "large", "note": "starter defaults"}
+    raw = _with_starter_plan(json.loads(decisions_json or "{}"))
     dec = decisions_from(raw)
     reports = m.play({PLAYER: dec})
     _log(reports, m.state)
