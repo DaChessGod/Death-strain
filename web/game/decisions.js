@@ -40,7 +40,7 @@ export async function loadDecisions(pyWorker, force = false) {
   const panel = (id, body) => `<div class="panel" data-sec="${id}" hidden><div class="hd"><h3>${SEC_TITLE[id]}</h3></div>${body}</div>`;
   const nav = (list) => list.map(([id, t]) => `<button class="subnav" data-sec="${id}">${t}</button>`).join("");
   $("decisions-form").innerHTML = `
-  ${v.first_set_up ? `<p class="info" style="margin-bottom:1rem"><b>Set-up quarter.</b> Price, basis and launch changes are free and immediate this quarter. After this, each pricing or basis change is an actuarial project that waits for a free actuary. Leave everything as it is and run the quarter to get a sensible starter plan (R1m marketing, a broker agreement, both channels, a larger office).</p>` : ""}
+  ${v.first_set_up ? `<p class="info" style="margin-bottom:1rem"><b>Set-up quarter.</b> Price, basis and launch changes are free and immediate now. After this they are actuarial projects that wait for a free actuary. Running with no changes applies a starter plan.</p>` : ""}
   <div class="dec-layout">
     <nav class="dec-nav card">
       <div class="subhead">Core decisions</div>${nav(CORE)}

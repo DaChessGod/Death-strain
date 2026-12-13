@@ -87,3 +87,9 @@ Each stage is one or two PRs, built by coding threads. Every stage keeps `tests/
 | 8 | Swap EV for market cap and share price once the engine delivers it | share-price thread |
 
 Engine additions needed by stages 3–5 (EV, preview calls, VNB) go in `web/py/game_api.py` and the engine with tests, in the same PR as the screen that uses them.
+
+## 4. Status (13 Dec 2026)
+
+Stages 1 to 8 are built in PR 65 (the share price from PR 64 made stage 8 free: the headline is market cap and the rank is by value created).
+Engine additions with tests: `preview.py` (`impact_preview`, `new_business_value`), `game_api.impact_preview`, `new_business`, `decision_history`, `last_report`, and a richer `log`.
+Not done: a designed phone experience (only "does not break" at 360 px, checked), a light theme, rand ranges on the income bands (the data has quintiles only), consumer research in the preview.

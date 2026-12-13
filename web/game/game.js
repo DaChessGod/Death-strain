@@ -5,6 +5,7 @@ import { openProfit, runProfit, staleProfit } from "./profit.js";
 import { showMarket } from "./market.js";
 import { closeMaths, showReport } from "./report.js";
 import { renderPlay } from "./play.js";
+import { debrief, guideCard, guideOff, setGuide } from "./guide.js";
 import { collectDecisions, loadDecisions, openSection, resetDraft } from "./decisions.js";
 import { $, F2, HEART, ICON, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
@@ -25,6 +26,7 @@ function show(screen) {
   showError(null);
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== screen;
   for (const t of document.querySelectorAll(".nav[data-screen]")) t.setAttribute("aria-current", String(t.dataset.screen === screen));
+  refreshGuide();
   $("title").textContent = SCREENS[screen][0];
   $("subtitle").textContent = SCREENS[screen][1];
   if (screen === "play") refreshPlay();
@@ -55,6 +57,16 @@ function autosavedText() {
   if (!savedAt) return "";
   const m = Math.floor((Date.now() - savedAt) / 60000);
   return `<span class="dot"></span>Autosaved ${m < 1 ? "just now" : m + "m ago"}`;
+}
+
+async function refreshGuide() {
+  const el = $("guide");
+  if (!summary) { el.innerHTML = ""; return; }
+  try {
+    const rows = summary.played_steps ? await py.game("log") : [];
+    const report = summary.played_steps ? await py.game("last_report") : null;
+    el.innerHTML = (current === "play" ? debrief(summary, rows, report) : "") || guideCard(current, summary, rows, report);
+  } catch { el.innerHTML = ""; }
 }
 
 async function refreshPlay() {
@@ -129,10 +141,16 @@ async function main() {
     t.innerHTML = ICON[t.dataset.screen] + `<span>${label}</span>`;
     t.addEventListener("click", () => show(t.dataset.screen));
   });
-  $("logo-ico").innerHTML = HEART; $("exportsave").innerHTML = ICON.save + "<span>Download save</span>";
+  $("logo-ico").innerHTML = HEART; $("exportsave").innerHTML = ICON.save + "<span>Download save</span>"; $("help").innerHTML = ICON.help + "<span>Guide</span>";
   setInterval(() => { if (savedAt) $("autosaved").innerHTML = autosavedText(); }, 20000);
   $("decisions").addEventListener("click", (e) => { if (e.target.closest("[data-act=run]")) runQuarter(); });
   document.addEventListener("goto", async (e) => { show(e.detail.screen); await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); });
+  $("guide").addEventListener("click", (e) => {
+    const g = e.target.closest("[data-guide]"); if (!g) return;
+    if (g.dataset.guide === "skip" || g.dataset.guide === "done") { setGuide(true); refreshGuide(); if (current === "play") refreshPlay(); }
+    if (g.dataset.guide === "goto") show("decisions");
+  });
+  $("help").onclick = () => { setGuide(false); if (summary) show(summary.played_steps === 0 ? "market" : "play"); toast("Guide switched back on. It covers your first year."); };
   $("go").onclick = newGame;
   $("drawer-close").onclick = closeMaths;
   $("pt-run").onclick = () => runProfit(py);
