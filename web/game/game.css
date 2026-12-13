@@ -1,0 +1,14 @@
+/* Claude-written. Game shell layout (desktop first). */
+body { max-width: none; }
+.bar { display: flex; gap: 1.5rem; align-items: center; padding: .6rem 1.5rem; border-bottom: 1px solid var(--line); }
+.bar nav { display: flex; gap: .4rem; flex: 1; }
+.tab[aria-current="true"] { background: var(--fg); color: var(--bg); }
+.screen, #loading { max-width: 1100px; margin: 1.5rem auto; padding: 0 1.5rem; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem 1.5rem; }
+.grid label { display: flex; flex-direction: column; margin: 0; font-size: .9rem; color: var(--muted); }
+input, select { font: inherit; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--fg); }
+.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+.kpi { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .9rem; }
+.kpi b { display: block; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.kpi span { color: var(--muted); font-size: .8rem; }

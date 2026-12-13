@@ -33,6 +33,10 @@ async function fetchText(rel) {
   return res.text();
 }
 
+async function fs_write(name, rel) {
+  pyodide.FS.writeFile(`/home/pyodide/web_py/${name}`, await fetchText(rel));
+}
+
 async function init() {
   const t = {};
   let t0 = now();
@@ -49,6 +53,7 @@ async function init() {
   // Placeholder benchmark module lives in web/py/, written into Pyodide's file system.
   pyodide.FS.mkdirTree("/home/pyodide/web_py");
   pyodide.FS.writeFile("/home/pyodide/web_py/bench_step.py", await fetchText("./py/bench_step.py"));
+  await fs_write("game_api.py", "./py/game_api.py");
   pyodide.runPython("import sys; sys.path.insert(0, '/home/pyodide/web_py')");
 
   // Engine package, if the site build bundled it (scripts/build_site.py).
@@ -101,6 +106,16 @@ async function handle(msg) {
       const value = out?.toJs ? out.toJs({ dict_converter: Object.fromEntries }) : out;
       out?.destroy?.();
       return value;
+    }
+    case "game": {
+      // {fn, args}: call web/py/game_api.py; every function takes and returns JSON text.
+      await (initPromise ??= init());
+      pyodide.globals.set("_game_args", pyodide.toPy([msg.fn, msg.args ?? []]));
+      return await pyodide.runPythonAsync(`
+import game_api
+_fn, _args = _game_args
+getattr(game_api, _fn)(*_args)
+`);
     }
     case "bench": {
       await (initPromise ??= init());
