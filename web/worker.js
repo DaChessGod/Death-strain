@@ -28,7 +28,7 @@ function heapBytes() {
 }
 
 async function fetchText(rel) {
-  const res = await fetch(new URL(rel, import.meta.url));
+  const res = await fetch(new URL(rel, import.meta.url), { cache: "no-cache" });
   if (!res.ok) throw new Error(`fetch ${rel}: HTTP ${res.status}`);
   return res.text();
 }
@@ -61,11 +61,11 @@ async function init() {
   let engine = { found: false };
   let build = { engine: false, commit: "dev" };
   try {
-    const b = await fetch(new URL("./build.json", import.meta.url));
+    const b = await fetch(new URL("./build.json", import.meta.url), { cache: "no-cache" });
     if (b.ok) build = await b.json();
   } catch {}
   try {
-    const res = build.engine ? await fetch(new URL("./engine.zip", import.meta.url)) : null;
+    const res = build.engine ? await fetch(new URL("./engine.zip", import.meta.url), { cache: "no-cache" }) : null;
     if (res?.ok) {
       progress("engine", "Loading the Death Strain engine…");
       pyodide.unpackArchive(await res.arrayBuffer(), "zip", { extractDir: "/home/pyodide/engine" });

@@ -6,12 +6,22 @@
 import datetime
 import json
 import os
+import re
 import shutil
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB, ENGINE, OUT = ROOT / "web", ROOT / "engine" / "deathstrain", ROOT / "_site"
+
+
+def stamp_versions(v: str) -> None:
+    """Cache-busting for GitHub Pages (a browser may keep old files for minutes): every relative .js/.css reference in the
+    built copy gets ?v=<build>, so a new deploy can never mix with cached old modules. Only touches _site, not web/."""
+    ref = re.compile(r'(from\s+"|import\("|href="|src="|new URL\(")(\.{0,2}/?[\w./-]+\.(?:js|css))(")')
+    for f in list(OUT.rglob("*.js")) + list(OUT.rglob("*.html")):
+        text = f.read_text()
+        f.write_text(ref.sub(lambda m: f"{m.group(1)}{m.group(2)}?v={v}{m.group(3)}", text))
 
 
 def main():
@@ -39,6 +49,7 @@ def main():
         "built": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
     }
     (OUT / "build.json").write_text(json.dumps(build, indent=2))
+    stamp_versions(build["commit"] + build["built"][11:19].replace(":", ""))
     print(f"built {OUT}: {build}")
 
 
