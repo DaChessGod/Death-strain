@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Death Strain: phone preview</title>
-<meta name="claude:search" content="A phone-friendly viewer for a life insurance simulation. Pick one of several precomputed 20-year runs and step through it quarter by quarter, watching policies, deaths, premiums, claims, reserves, capital cover and actual-versus-expected mortality with a confidence interval. Dark, compact, with small charts.">
+<meta name="claude:search" content="A phone-friendly viewer for a life insurance market simulation. Pick one of several precomputed 20-year runs against 12 rival insurers and step through it quarter by quarter, watching market share, prices against the market, policies, deaths, premiums, claims, reserves, capital cover and actual-versus-expected mortality with a confidence interval. Dark, compact, with small charts.">
 <style>
+.bar{display:flex;align-items:center;gap:8px;font-size:12px;margin:3px 0}.bar .nm{width:108px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mut)}.bar .tr{flex:1;background:#222b36;border-radius:4px;height:10px}.bar .f{height:10px;border-radius:4px;background:#5a6b7d}.bar .pc{width:40px;text-align:right;font-variant-numeric:tabular-nums}.bar.me .nm{color:var(--ink);font-weight:600}.bar.me .f{background:var(--acc)}
 :root{--bg:#0f1318;--card:#181e26;--ink:#e8edf2;--mut:#8a97a6;--line:#2a323d;--acc:#5fb0ff;--good:#4cc38a;--bad:#ff6b6b;--warn:#f2b84b}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;padding:12px;max-width:640px;margin:auto}
@@ -38,12 +39,17 @@ tr:last-child td{border:0}
 </head>
 <body>
 <h1>Death <span>Strain</span> · preview</h1>
-<div class="sub">One insurer, 20 years, precomputed runs from the current engine. Not the real game UI.</div>
+<div class="sub">You against 12 rival insurers, 20 years, precomputed runs of the current engine. Not the real game UI.</div>
 <select id="sc" aria-label="Scenario"></select>
+<div class="sub" id="blurb" style="margin:6px 2px 0"></div>
 <div class="when"><b id="when"></b><span id="badge" class="badge"></span></div>
 <input id="sl" type="range" min="0" max="79" value="0">
 <div class="ctl"><button id="b4">−1y</button><button id="b1">◀</button><button id="play">▶ Play</button><button id="f1">▶</button><button id="f4">+1y</button></div>
 
+<h2>Market</h2>
+<div class="grid" id="km"></div>
+<div class="chart" style="margin-top:8px"><div class="t" id="lbt">Market share by insurer</div><div id="lb" style="padding:4px 4px 6px"></div></div>
+<div class="chart" style="margin-top:8px"><div class="t">Your market share (% of policies in force)</div><svg id="c3" viewBox="0 0 320 90"></svg></div>
 <h2>This quarter</h2>
 <div class="grid" id="kq"></div>
 <h2>Position</h2>
@@ -86,6 +92,14 @@ function render(){
   $('sl').value=i;$('when').textContent=`Year ${yr} · Q${qq}`;
   const b=$('badge');b.textContent=q.status;b.className='badge'+(q.status==='ruined'?' bad':q.status!=='active'?' warn':'');
   const r=net(q);
+  const px=q.px,rel=px[2]?px[0]/px[2]-1:null;
+  $('km').innerHTML=card('Your share',(q.share*100).toFixed(1)+'%',`of all policies, ${q.mkt.length} insurers`)
+   +card('Price vs market',rel==null?'–':(rel>=0?'+':'−')+Math.abs(rel*100).toFixed(0)+'%','male 35, 20y: R'+px[0].toFixed(2)+' vs median R'+(px[2]==null?'–':px[2].toFixed(2))+' per R1000',rel==null?'':rel>0.02?'neg':rel<-0.02?'pos':'')
+   +card('Your multiplier m',q.m.toFixed(2),'on '+cur.table);
+  const top=q.mkt.slice().sort((a,b)=>b[1]-a[1]),mx=top[0][1]||1;
+  const show=top.slice(0,7);if(!show.some(z=>z[0]==='You'))show.push(top.find(z=>z[0]==='You'));
+  $('lb').innerHTML=show.map(z=>`<div class="bar ${z[0]==='You'?'me':''}"><span class="nm">${z[0]==='You'?'You (#'+(top.indexOf(z)+1)+')':z[0]}</span><span class="tr"><div class="f" style="width:${(z[1]/mx*100).toFixed(0)}%"></div></span><span class="pc">${(z[1]*100).toFixed(1)}%</span></div>`).join('');
+  line($('c3'),[{d:Q.map(z=>z.share*100),c:'#5fb0ff'}],i,{h:90,fmt:v=>v.toFixed(0)+'%'});
   $('kq').innerHTML=card('Policies in force',n(q.inforce),`+${n(q.new)} new · −${n(q.lapses)} lapsed · −${n(q.expiries)} expired`)
    +card('Deaths',n(q.deaths),`expected ${q.exp_deaths.toFixed(1)}`)
    +card('Premiums',m(q.premiums),'')
@@ -111,7 +125,8 @@ function render(){
   line($('c2'),[{d:Q.map(z=>z.inforce),c:'#5fb0ff'}],i,{h:90,fmt:v=>v>=1000?(v/1000).toFixed(0)+'k':Math.round(v)});
 }
 function pick(id){stop();cur=D[id];Q=cur.quarters;i=0;$('sl').max=Q.length-1;
-  $('note').textContent=`${cur.n_lives.toLocaleString('en-ZA')} lives in the population · pricing table ${cur.table}, m = ${cur.m}, margin ${(cur.margin*100).toFixed(0)}% · seed ${cur.seed}`;render()}
+  $('blurb').textContent=cur.blurb;
+  $('note').textContent=`${cur.n_lives.toLocaleString('en-ZA')} lives in the population · pricing table ${cur.table}, m = ${cur.m}, margin ${(cur.margin*100).toFixed(0)}% · seed ${cur.seed} · ${cur.n_rivals} rival bots (4 incumbents warmed up for 3 years, 8 start-ups) · Year 1 starts when you open for business`;render()}
 function go(d){i=Math.max(0,Math.min(Q.length-1,i+d));render()}
 function stop(){if(timer){clearInterval(timer);timer=null;$('play').textContent='▶ Play'}}
 $('play').onclick=()=>{if(timer)return stop();if(i>=Q.length-1)i=0;$('play').textContent='❚❚ Pause';timer=setInterval(()=>{if(i>=Q.length-1)return stop();go(1)},350)};
