@@ -3,6 +3,7 @@
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
 import { RES_HELP, financingPanel, officePanel, projectsPanel, reinsurancePanel, reservingIntro, syncTreaty } from "./decisions-advanced.js";
 import { aidButton, fillAids, livePricePanel, rescaleLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
+import { bandLabel, marketingAimBlock, marketingAim, nichePriceBlock, priceAgeScale, syncAim, syncNichePrice } from "./decisions-niche.js";
 import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncRaise, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
 import { INTEREST_HELP, LAPSE_HELP, REVIEWABLE_HELP, REVIEW_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
 
@@ -78,6 +79,7 @@ export async function loadDecisions(pyWorker, force = false) {
           <div class="note">Current: 1.00 × rate card. Below 1 sells more; above 1 sells less. The margin (key levers above) sets the rate card itself.</div></div>
         ${livePricePanel()}
         ${aidButton("ratecard", "📊 Rivals' prices and where you stand")}
+        ${nichePriceBlock(v)}
         <details class="grp" id="grp-expenses"><summary>Expenses and commission <span class="note">per-policy cost assumptions</span></summary><div class="grid">
           <label data-tip="${tip(costTip("I"))}"><span>Initial expense per policy ${q(costTip("I"))}</span> ${U(`<input id="p-I" type="number" value="${a.initial_expense}">`, "R")}</label>
           <label data-tip="${tip(costTip("e"))}"><span>Renewal expense per policy ${q(costTip("e"))}</span> ${U(`<input id="p-e" type="number" value="${a.renewal_expense}">`, "R a year")}</label>
@@ -96,7 +98,7 @@ export async function loadDecisions(pyWorker, force = false) {
           <label class="inline" data-tip="${tip(REVIEWABLE_HELP)}"><input id="p-reviewable" type="checkbox" ${line.reviewable ? "checked" : ""}> Sell new policies on reviewable terms ${q(REVIEWABLE_HELP)}</label>
           <label data-tip="${tip(REVIEW_HELP)}"><span>Raise in-force premiums ${q(REVIEW_HELP)}</span> ${U(`<input id="p-review" type="number" min="0" max="${v.ops_info.review_max * 100}" step="1" value="0" style="width:5rem" ${line.review_ok_now ? "" : "disabled"}>`, "% (once a year)")}</label></div>
           <div class="note" id="review-info">Reviewable policies keep their premium for ${v.ops_info.review_guarantee_years} years from the start, then you can raise them by up to ${Math.round(v.ops_info.review_max * 100)}%, once a year. ${line.review_ok_now ? "A review is allowed now." : "You reviewed premiums less than a year ago, so the next review has to wait."} <b>Lapse risk:</b> a raise pushes some policyholders to leave, healthiest first, and rivals' cheaper prices win them. Only policies sold after you switch this on are reviewable.</div></details>`)}
-      ${panel("marketing", marketingPanel(v, rep))}
+      ${panel("marketing", marketingPanel(v, rep) + marketingAimBlock(v))}
       ${panel("distribution", distributionPanel(v))}
       ${panel("underwriting", underwritingPanel(v, rep))}
       ${panel("staffing", staffingPanel(v))}
@@ -124,6 +126,8 @@ export async function loadDecisions(pyWorker, force = false) {
   f.onclick = (e) => {
     if (e.target.closest("[data-act=reset]")) { loadDecisions(py, true); return; }
     if (e.target.closest("[data-act=tour]")) { replayDecisionsTour(); return; }
+    const on = e.target.closest("[data-open-niche]"); if (on) { $("grp-niche").open = true; $("grp-niche").scrollIntoView({ block: "center" }); $(`p-age-${on.dataset.openNiche}`).focus(); return; }
+    const ab = e.target.closest("[data-aim-band]"); if (ab) { openSection("marketing"); $("aim-band").value = ab.dataset.aimBand; if (!(num("aim-share") >= 25)) $("aim-share").value = 60; syncHelp(); touched(); $("aim-card").scrollIntoView({ block: "center" }); return; }
     const aid = e.target.closest("[data-aid]"); if (aid) { toggleAid(aid.dataset.aid, ctx); return; }
     const mv = e.target.closest("[data-move]"); if (mv) { $("o-move").value = mv.dataset.move; syncHelp(); touched(); return; }
     const sm = e.target.closest("[data-setm]"); if (sm) { $("b-m").value = sm.dataset.setm; syncHelp(); touched(); fillAids(ctx); return; }
@@ -142,7 +146,7 @@ export async function loadDecisions(pyWorker, force = false) {
 /** Table descriptions and the profit-rule hint follow what is selected. */
 function syncHelp() {
   for (const [sel, box] of [["b-table", "b-table-info"], ["r-table", "r-table-info"]]) if ($(sel)) $(box).innerHTML = tableHelp($(sel).value);
-  syncMarketing(view); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty();
+  syncMarketing(view); syncAim(view); syncNichePrice(view, ctx?.mk); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty();
   if ($("c-kind")) { $("c-info").innerHTML = ruleHint($("c-kind").value); $("c-target-q").innerHTML = q(ruleHint($("c-kind").value)); const u = { margin: "of premium", npv: "rand", irr: "a year", payback: "years" }[$("c-kind").value]; $("c-target").nextElementSibling.textContent = u; $("c-target").step = $("c-kind").value === "npv" ? "1000" : $("c-kind").value === "payback" ? "1" : "0.01"; }
 }
 
@@ -180,7 +184,9 @@ function applyPreset(name) {
 /** Called from the Market heatmap: show which segment the player is pricing for. */
 export function showSegment(seg) {
   if (!$("seg-banner") || !seg) return;
-  $("seg-banner").innerHTML = `<div class="info" style="margin-bottom:.8rem">🎯 <b>Pricing for ages ${seg.age_band}, income ${seg.income_band}</b>: ${P(seg.insured_share)} insured, ${N(seg.adults)} adults${seg.avg_price == null ? "" : `, average price ${seg.avg_price.toFixed(2)} per R1,000`}. Use the price level or margin, and watch the share of new sales in the impact preview.</div>`;
+  const lo = parseInt(seg.age_band, 10), bi = view.age_bands.findIndex((b) => b[0] === lo);
+  $("seg-banner").innerHTML = `<div class="info" style="margin-bottom:.8rem">🎯 <b>Pricing for ages ${seg.age_band}, income ${seg.income_band}</b>: ${P(seg.insured_share)} insured, ${N(seg.adults)} adults${seg.avg_price == null ? "" : `, average price ${seg.avg_price.toFixed(2)} per R1,000`}. Use the price level, the age-band prices or the margin, and watch the share of new sales in the impact preview.
+    ${bi < 0 ? "" : `<div style="margin-top:.5rem;display:flex;gap:.5rem;flex-wrap:wrap"><button type="button" class="ghost" data-open-niche="${bi}">Price this age band →</button><button type="button" class="ghost" data-aim-band="${bi}">Aim marketing at ages ${bandLabel(view.age_bands[bi])} →</button></div>`}</div>`;
 }
 
 function toggleAdv(force) {
@@ -207,6 +213,8 @@ function describe(d) {
   const out = [], line = view.products.level_term, pd = d.products?.level_term;
   if (pd?.assumptions) for (const [k, val] of Object.entries(pd.assumptions)) if (val !== line.assumptions[k]) out.push(`${k.replaceAll("_", " ")} ${line.assumptions[k]} → ${val}`);
   if (pd?.price_scale) out.push(`premium level ${(pd.price_scale * 100).toFixed(0)}%`);
+  if (pd?.price_age_scale) out.push(`age-band prices ${pd.price_age_scale.map((x) => "×" + x.toFixed(2)).join(" / ")}`);
+  if (d.marketing_age) out.push(`marketing aim ${d.marketing_age.map((x) => Math.round(x * 100) + "%").join(" / ")}`);
   if (pd?.criterion) out.push("profit test rule");
   if (pd?.lapses_in_pricing !== undefined) out.push("lapses in pricing");
   if (d.pricing_basis) out.push(`pricing basis ${d.pricing_basis.table} ×${d.pricing_basis.multiplier} @ ${d.pricing_basis.interest}`);
@@ -298,6 +306,8 @@ export function collectDecisions() {
   if (!same(crit, line.criterion)) pd.criterion = crit;
   if ($("p-lapses").checked !== line.lapses_in_pricing) pd.lapses_in_pricing = $("p-lapses").checked;
   if (num("p-scale") !== 1) pd.price_scale = num("p-scale");
+  const byAge = priceAgeScale(v); if (byAge) pd.price_age_scale = byAge;
+  const aim = marketingAim(v); if (aim) d.marketing_age = aim;
   if ($("p-reviewable").checked !== !!line.reviewable) d.reviewable = { level_term: $("p-reviewable").checked };
   if (num("p-review") > 0) d.review = { level_term: num("p-review") / 100 };
   if (Object.keys(pd).length) d.products = { level_term: pd };
@@ -318,7 +328,7 @@ export function collectDecisions() {
     if (num(`fire-${r}`) > 0) fire[r] = num(`fire-${r}`);
   }
   const pay = {}, study = {};
-  for (const r of v.choices.roles) if (Math.abs(num(`pay-${r}`) / 100 - v.staffing.pay[r]) > 1e-9) pay[r] = num(`pay-${r}`) / 100;
+  for (const r of v.choices.roles) if (Math.round(num(`pay-${r}`)) !== Math.round(v.staffing.pay[r] * 100)) pay[r] = num(`pay-${r}`) / 100; // the box shows whole percent: pay drifts by a fraction with inflation, which is not a change
   for (const t of ["valuation", "pricing", "product", "underwriter", "operations"]) if ($(`study-${t}`).value !== v.staffing.study[t]) study[t] = $(`study-${t}`).value;
   if (Object.keys(pay).length) d.pay = pay;
   if (Math.abs(num("raise-rate") / 100 - v.staffing.raise_rate) > 1e-9) d.raise_rate = num("raise-rate") / 100;
@@ -342,4 +352,11 @@ export function collectDecisions() {
   }
   if ($("d-note").value.trim()) d.note = $("d-note").value.trim();
   return d;
+}
+
+/** Open a Decisions section, a group inside it and an info panel, for a tour that points at a freshly unlocked feature. */
+export function openFeature(section, group, aid) {
+  openSection(section);
+  if (group && $(group)) $(group).open = true;
+  if (aid && $("aid-" + aid)?.hidden) toggleAid(aid, ctx);
 }

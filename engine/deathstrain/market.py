@@ -29,7 +29,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from deathstrain.game_state import Insurer, State
-from deathstrain.operations import UW_CODE, broker_open, choose_levels, marketing_factor, scale_factor, underwrite
+from deathstrain.operations import UW_CODE, broker_open, choose_levels, marketing_factor_by_age, scale_factor, underwrite
 from deathstrain.policies import CHANNELS
 from deathstrain.state import assumption, rng_for
 from deathstrain.valuation import age_index, term_index
@@ -149,7 +149,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     avail = np.zeros((2, who.size, len(open_ins)), bool)  # [broker, direct]
     prod_index = np.full((who.size, len(open_ins)), -1)
     in_force = pol.in_force
-    mkt = [marketing_factor(ins, dt, w.ops) for ins in open_ins]
+    mkt = [marketing_factor_by_age(ins, a, dt, w.ops) for ins in open_ins]  # per shopper: the aim by age band
     for j, ins in enumerate(open_ins):
         for pi, (code, line) in enumerate(ins.products.items()):
             if line.status != "live":

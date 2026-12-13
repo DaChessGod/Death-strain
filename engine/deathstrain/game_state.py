@@ -132,6 +132,10 @@ class ProfitCriterion:
         _need(0 < self.rdr < 1, "risk discount rate must be between 0 and 1")
 
 
+AGE_BANDS = ((18, 30), (30, 40), (40, 50), (50, 66))  # entry-age bands (lo <= age < hi): the market heatmap's bands, for niche pricing and marketing aim
+EVEN_AIM = (0.25,) * len(AGE_BANDS)
+
+
 def empty_price_list() -> np.ndarray:
     """Rate per R1,000 of sum insured: [sex, entry age 18..65, term index]. NaN = not priced."""
     return np.full((2, PRICE_AGES.size, len(PRICE_TERMS)), np.nan)
@@ -358,6 +362,7 @@ class Insurer:
     suggested_m: float = 1.0
     channels_on: dict[str, bool] = field(default_factory=lambda: {"broker": False, "direct": True})
     marketing_budget: float = 0.0  # rand per step
+    marketing_age: tuple = EVEN_AIM  # share of the direct marketing aimed at each age band (adds to 1; even = no aim)
     brand_budget: float = 0.0  # rand per step spent on brand building (operations.next_awareness)
     awareness: float = 0.0  # brand awareness 0..1: builds slowly from brand spend, decays; lifts reach
     operations: Operations = field(default_factory=Operations)
@@ -390,6 +395,8 @@ class Insurer:
         _need(self.reserves >= 0 and self.scr >= 0, f"{self.name}: reserves and SCR must be >= 0")
         _need(0 <= self.credibility <= 1, f"{self.name}: credibility Z must be in [0, 1]")
         _need(self.marketing_budget >= 0, f"{self.name}: negative marketing budget")
+        _need(len(self.marketing_age) == len(AGE_BANDS) and min(self.marketing_age) >= 0 and abs(sum(self.marketing_age) - 1) < 1e-9,
+              f"{self.name}: marketing aim needs one share per age band, adding to 1")
         _need(set(self.channels_on) == set(CHANNELS), "channels_on needs broker and direct")
         shares = sum(p.marketing_share for p in self.products.values())
         _need(not self.products or abs(shares - 1) < 1e-9 or shares == 0,
@@ -433,6 +440,7 @@ class Decisions:
     channels_on: dict[str, bool] | None = None
     marketing_budget: float | None = None
     marketing_split: dict[str, float] | None = None  # product code -> share
+    marketing_age: tuple | None = None  # share of direct marketing per age band (AGE_BANDS)
     brand_budget: float | None = None  # rand per step for brand building
     consumer_research: tuple[str, ...] = ()  # product codes to research
     # operations levers (growth.md §3)
@@ -482,6 +490,9 @@ class Decisions:
             _need(self.marketing_budget >= 0, "marketing budget must be >= 0")
         if self.brand_budget is not None:
             _need(np.isfinite(self.brand_budget) and self.brand_budget >= 0, "brand budget must be >= 0")
+        if self.marketing_age is not None:
+            _need(len(self.marketing_age) == len(AGE_BANDS) and min(self.marketing_age) >= 0 and abs(sum(self.marketing_age) - 1) < 1e-9,
+                  "marketing aim needs one share per age band, adding to 1")
         if self.marketing_split is not None:
             _need(all(v >= 0 for v in self.marketing_split.values())
                   and abs(sum(self.marketing_split.values()) - 1) < 1e-9,

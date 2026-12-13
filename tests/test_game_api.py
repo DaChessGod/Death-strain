@@ -1,4 +1,5 @@
 """Browser game API (web/py/game_api.py): new game, step, save and replay give the same game."""
+import pytest
 import json
 import sys
 from pathlib import Path
@@ -151,3 +152,21 @@ def test_interest_sensitivity_lower_i_gives_higher_premium_and_reserve():
     assert s["steps"] == [-0.01, 0.0, 0.01]
     assert s["premium"][0] > s["premium"][1] > s["premium"][2] > 0
     assert s["reserve"][0] > s["reserve"][1] > s["reserve"][2]
+
+
+def test_niche_price_and_marketing_aim():
+    """Age-band price factors scale only those ages, and an aim shifts direct reach to its band."""
+    import numpy as np
+    game_api.new_game(json.dumps(CFG))
+    base = json.loads(game_api.setup_view())
+    assert len(base["age_bands"]) == 4 and base["marketing_age"] == [0.25] * 4 and len(base["products"]["level_term"]["band_rates"]) == 4
+    d = game_api.decisions_from({"products": {"level_term": {"price_age_scale": [0.9, 1, 1, 1.1]}}, "marketing_age": [0.1, 0.1, 0.1, 0.7]})
+    pl = d.products["level_term"].price_list
+    plain = game_api.decisions_from({"products": {"level_term": {"price_scale": 1.0}}}).products["level_term"].price_list
+    ages = np.arange(18, 66)
+    assert np.allclose(pl[:, ages < 30], plain[:, ages < 30] * 0.9) and np.allclose(pl[:, (ages >= 30) & (ages < 50)], plain[:, (ages >= 30) & (ages < 50)])
+    assert np.allclose(pl[:, ages >= 50], plain[:, ages >= 50] * 1.1)
+    with pytest.raises(ValueError):
+        game_api.decisions_from({"products": {"level_term": {"price_age_scale": [1, 1, 1]}}})
+    game_api.step(json.dumps({"marketing_age": [0.1, 0.1, 0.1, 0.7], "marketing_budget": 300000}))
+    assert json.loads(game_api.setup_view())["marketing_age"] == [0.1, 0.1, 0.1, 0.7]

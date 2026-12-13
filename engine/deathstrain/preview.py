@@ -134,7 +134,7 @@ def _inflow(state, ins0, ins, share_ratio: float) -> dict:
     """Expected cash in for the coming quarter: premiums on the book you hold (known), premiums on new business
     (last quarter's sales scaled by your share of sales and your direct reach), and investment income on your assets.
     Before lapses, claims and costs: this is money in, not profit."""
-    from deathstrain.operations import marketing_factor
+    from deathstrain.operations import marketing_factor_by_age
     pol, dt, k = state.policies, state.config.dt, state.step
     book = pol.in_force & (pol.insurer == ins0.id) & (pol.entry_q < k)
     book_prem = float(pol.premium[book].astype(float).sum()) * dt
@@ -144,8 +144,13 @@ def _inflow(state, ins0, ins, share_ratio: float) -> dict:
     nb_broker = float(pol.premium[last & ~direct].astype(float).sum()) * dt
     oa = state.world.ops
 
-    def reach(i):
-        return marketing_factor(i, dt, oa) * (1.0 + oa.brand_lift_direct * i.awareness)
+    from deathstrain.game_state import AGE_BANDS
+    ages = np.asarray([(lo + hi) / 2 for lo, hi in AGE_BANDS])
+    wts = np.asarray([float(pol.premium[direct & (pol.entry_age >= lo) & (pol.entry_age < hi)].astype(float).sum()) for lo, hi in AGE_BANDS])
+    wts = wts / wts.sum() if wts.sum() > 0 else np.full(len(AGE_BANDS), 1.0 / len(AGE_BANDS))
+
+    def reach(i):  # the aim by age band, averaged over where last quarter's direct sales came from
+        return float((marketing_factor_by_age(i, ages, dt, oa) * wts).sum()) * (1.0 + oa.brand_lift_direct * i.awareness)
 
     r0 = reach(ins0)
     direct_ratio = reach(ins) / r0 if r0 > 0 else 1.0

@@ -59,6 +59,7 @@ class BotSpec:
     margin: float = 0.10
     broker: bool = True
     direct: bool = True
+    marketing_age: tuple = ()  # share of direct marketing per age band (game_state.AGE_BANDS); () = spread evenly
     age_tilt: tuple = ()  # ((lo, hi, factor), ...) on rates at entry ages lo <= age < hi
     reprice_band: float = 0.03  # credibility bots reprice when m moves by more than this
     marketing_budget: float = 250_000.0  # rand per step (a quarter): 63% of full direct reach
@@ -153,7 +154,7 @@ class Bot:
             return Decisions(
                 products={"level_term": ProductDecision(price_list=self._prices(pricer))},
                 pricing_basis=BasisChoice(sp.table, self.m), reserving_basis=BasisChoice(sp.table, self.m),
-                channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget,
+                channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget, marketing_age=sp.marketing_age or None,
                 sign_broker=sp.broker, reviewable={"level_term": True} if sp.reviewable else {})
         staffing = self._staffing(report, oa, dt) if report is not None and oa is not None else {}
         if report is not None:
@@ -179,17 +180,17 @@ def default_rivals(n_incumbents: int = 4, n_startups: int = 8) -> list[BotSpec]:
         BotSpec("Karoo Life", "naive", "incumbent", margin=0.10, reviewable=True),
         BotSpec("Highveld Mutual", "credibility", "incumbent", margin=0.12),
         BotSpec("Jacaranda Assurance", "naive", "incumbent", margin=0.08, direct=False),
-        BotSpec("Protea Life", "credibility", "incumbent", margin=0.15, age_tilt=((18, 35, 0.9), (50, 66, 1.1)), reviewable=True),
+        BotSpec("Protea Life", "credibility", "incumbent", margin=0.15, age_tilt=((18, 35, 0.9), (50, 66, 1.1)), marketing_age=(0.1, 0.2, 0.3, 0.4), reviewable=True),
     ]
     start = [
-        BotSpec("Aloe Cover", "naive", margin=0.05, broker=False, age_tilt=((18, 40, 0.85),)),
+        BotSpec("Aloe Cover", "naive", margin=0.05, broker=False, age_tilt=((18, 40, 0.85),), marketing_age=(0.5, 0.3, 0.1, 0.1)),
         BotSpec("Baobab Life", "credibility", margin=0.10),
         BotSpec("Fynbos Assure", "naive", margin=0.20, multiplier=1.1),
         BotSpec("Marula Cover", "credibility", margin=0.07, broker=False),
-        BotSpec("Sabie Life", "naive", margin=0.12, direct=False, age_tilt=((40, 66, 0.9),)),
+        BotSpec("Sabie Life", "naive", margin=0.12, direct=False, age_tilt=((40, 66, 0.9),), marketing_age=(0.1, 0.2, 0.35, 0.35)),
         BotSpec("Tsitsikamma Life", "credibility", margin=0.15, multiplier=0.9),
         BotSpec("Umgeni Assurance", "naive", margin=0.03, multiplier=0.95),
-        BotSpec("Vaal Cover", "credibility", margin=0.10, age_tilt=((18, 30, 1.1), (30, 50, 0.92))),
+        BotSpec("Vaal Cover", "credibility", margin=0.10, age_tilt=((18, 30, 1.1), (30, 50, 0.92)), marketing_age=(0.15, 0.4, 0.3, 0.15)),
     ]
     def pick(base: list[BotSpec], n: int, entry: str) -> list[BotSpec]:
         out = []

@@ -598,3 +598,24 @@ def test_a_review_cannot_exceed_the_cap_and_the_flag_only_marks_new_sales():
     go(s, Decisions(reviewable={"level_term": True}))
     assert s.insurers["You"].products["level_term"].reviewable
     assert (s.policies.reviewable == 0).all()
+
+
+def test_marketing_aim_by_age_band():
+    """An even aim reaches every age as before; aiming at one band lifts that band and starves the rest."""
+    from deathstrain.game_state import AGE_BANDS
+    from deathstrain.operations import marketing_factor_by_age
+    s = game()
+    ins = s.insurers["You"]
+    ins.marketing_budget = 250_000.0
+    ages = np.array([a for a, _ in AGE_BANDS], dtype=float)
+    even = marketing_factor_by_age(ins, ages, 0.25, OA)
+    assert even == pytest.approx(marketing_factor(ins, 0.25, OA))
+    ins.marketing_age = (0.0, 0.0, 0.0, 1.0)
+    aimed = marketing_factor_by_age(ins, ages, 0.25, OA)
+    assert aimed[3] > even[3] and (aimed[:3] == 0).all()
+
+
+def test_marketing_aim_must_add_to_one():
+    from deathstrain.game_state import Decisions
+    with pytest.raises(ValueError):
+        Decisions(marketing_age=(0.5, 0.5, 0.5, 0)).check()
