@@ -366,6 +366,7 @@ STREAMS = {
     "lapses": 2,
     "demand": 3,
     "progression": 4,
+    "staff": 5,
 }
 
 

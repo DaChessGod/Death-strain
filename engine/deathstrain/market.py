@@ -191,6 +191,8 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
                      ("product", prod_index[idx, j]), ("premium", price[idx, j] * sa[idx] / 1000.0 * loading)):
             cols[c].append(np.broadcast_to(v, idx.size))
         out[ins.id]["channel"], out[ins.id]["age"] = chan, a[idx]
+    if not cols["person"]:  # everyone was lost or declined (for example no underwriter on the staff)
+        return out
     pol.add(entry_q=k, **{c: np.concatenate(v) for c, v in cols.items()})
     return out
 

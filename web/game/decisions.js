@@ -2,7 +2,7 @@
 // from engine calculations (game_api.impact_preview), key considerations, one "Run quarter" button. The draft is kept.
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
 import { aidButton, fillAids, livePricePanel, rescaleLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
-import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
+import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
 import { INTEREST_HELP, LAPSE_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
 
 const num = (id) => parseFloat($(id).value);
@@ -145,6 +145,7 @@ export async function loadDecisions(pyWorker, force = false) {
   };
   openSection(section);
   wireLive();
+  syncStudy(v);
   syncScale();
   syncHelp();
   touched();
@@ -225,6 +226,8 @@ function describe(d) {
   if (d.sign_broker) out.push("sign broker agreement");
   for (const [r, n] of Object.entries(d.hire ?? {})) out.push(`hire ${n} ${r.replaceAll("_", " ")}`);
   for (const [r, n] of Object.entries(d.fire ?? {})) out.push(`let go ${n} ${r.replaceAll("_", " ")}`);
+  for (const [r, x] of Object.entries(d.pay ?? {})) out.push(`pay ${r.replaceAll("_", " ")} at ${Math.round(x * 100)}% of market`);
+  for (const [t, l] of Object.entries(d.study ?? {})) out.push(`${t} team exam support: ${l}`);
   if (d.move_office_to) out.push(`move to a ${d.move_office_to} office`);
   if (d.buy_office) out.push("buy the office"); if (d.sell_office) out.push("sell the office");
   if (d.borrow_mortgage) out.push(`mortgage ${R(d.borrow_mortgage)}`); if (d.borrow_sub_loan) out.push(`sub loan ${R(d.borrow_sub_loan)}`);
@@ -270,6 +273,7 @@ async function refreshImpact(d, err) {
   const lvl = b?.level ?? 0;
   body.className = "";
   body.innerHTML = `<table class="impact"><tbody>
+    ${r.inflow ? row("Expected money in this quarter", chg(r.inflow.before.total, r.inflow.after.total, R), `book ${R(r.inflow.after.book)} + new sales ${R(r.inflow.after.new_business)} + investment ${R(r.inflow.after.investment)}`, "inflow") : ""}
     ${r.rates ? `<tr><td colspan="2" style="text-align:left">Rate per R1,000, 20-year term, ages ${r.rates.ages.join(" / ")}<br><span class="flat">${rate(r.rates.before)}</span> → <b>${rate(r.rates.after)}</b></td></tr>` : ""}
     ${s?.before != null ? row("Share of new sales", chg(s.before, s.after, (x) => P(x)), "if rivals keep their rates", "share_of_sales") : ""}
     ${a?.available ? row("Profit per policy (NPV)", lvl >= 1 ? chg(b.npv, a.npv, R) : `<span class="note">Needs a model upgrade (level 1)</span>`, `model policy: male 40, 20 years, R500k`) : ""}
@@ -313,6 +317,11 @@ export function collectDecisions() {
     if (num(`hire-${r}`) > 0) hire[r] = num(`hire-${r}`);
     if (num(`fire-${r}`) > 0) fire[r] = num(`fire-${r}`);
   }
+  const pay = {}, study = {};
+  for (const r of v.choices.roles) if (Math.abs(num(`pay-${r}`) / 100 - v.staffing.pay[r]) > 1e-9) pay[r] = num(`pay-${r}`) / 100;
+  for (const t of ["valuation", "pricing", "product"]) if ($(`study-${t}`).value !== v.staffing.study[t]) study[t] = $(`study-${t}`).value;
+  if (Object.keys(pay).length) d.pay = pay;
+  if (Object.keys(study).length) d.study = study;
   if (Object.keys(hire).length) d.hire = hire;
   if (Object.keys(fire).length) d.fire = fire;
   if ($("o-move").value) d.move_office_to = $("o-move").value;

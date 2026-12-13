@@ -1,0 +1,71 @@
+"""Actuarial teams with graduates, chosen pay and poaching (Devon, 13 Dec 2026). Claude-assisted; logged in docs/AUTHORSHIP.md."""
+
+import numpy as np
+import pytest
+
+from deathstrain.game_state import Decisions
+from deathstrain.operations import OpsAssumptions, apply_levers, staff_turnover, step_ledger, team_capacity
+from deathstrain.sim import new_game
+from deathstrain.state import GameConfig
+from loaders.world import load_world_inputs
+
+OA = OpsAssumptions()
+
+
+def ins_():
+    s = new_game(GameConfig(n_lives=5_000, horizon_years=3), 3, load_world_inputs(), ("You",))
+    return s.insurers["You"]
+
+
+def test_a_graduate_adds_two_fifths_of_a_project_less_study_time():
+    ops = ins_().operations
+    ops.staff["grad_pricing"] = 5
+    assert team_capacity(ops, OA, "pricing") == 0.0  # no qualified actuary: nothing finishes
+    ops.staff["actuary_pricing"] = 1
+    ops.study["pricing"] = "off"
+    assert team_capacity(ops, OA, "pricing") == pytest.approx(1 + 0.4 * 3)  # supervision cap: 3 per actuary
+    ops.study["pricing"] = "standard"
+    assert team_capacity(ops, OA, "pricing") == pytest.approx(1 + 0.4 * 3 * 0.9)
+
+
+def test_better_pay_means_fewer_leave_and_a_higher_wage_bill():
+    assert OA.quit_chance("actuary_pricing", 1.3, "off") < OA.quit_chance("actuary_pricing", 1.0, "off") < OA.quit_chance("actuary_pricing", 0.8, "off")
+    assert OA.quit_chance("grad_pricing", 1.0, "standard") < OA.quit_chance("grad_pricing", 1.0, "off")
+    i = ins_()
+    led = lambda: step_ledger(i, 0, 0.25, OA, medical=0, in_force=0, scale=1, commission_initial=0, commission_renewal=0, research=0, one_offs=0)["salaries_actuary"]
+    base = led()
+    i.operations.pay["actuary_valuation"] = 1.5
+    assert led() == pytest.approx(1.5 * base)
+
+
+def test_pay_and_study_are_set_by_decisions_and_hiring_fee_follows_pay():
+    i = ins_()
+    cost0 = apply_levers(i, Decisions(hire={"grad_pricing": 1}), 0, 0.25, OA)
+    assert cost0 == pytest.approx(450_000 * 0.15)
+    i2 = ins_()
+    cost1 = apply_levers(i2, Decisions(hire={"grad_pricing": 1}, pay={"grad_pricing": 1.2}, study={"pricing": "full"}), 0, 0.25, OA)
+    assert cost1 == pytest.approx(450_000 * 1.2 * 0.15)
+    assert i2.operations.study["pricing"] == "full" and i2.operations.pay["grad_pricing"] == 1.2
+
+
+def test_graduates_qualify_over_time_only_with_exam_support():
+    rng = np.random.default_rng(1)
+    for level, expect_some in (("off", False), ("full", True)):
+        i = ins_()
+        i.operations.staff["grad_pricing"] = 40
+        i.operations.study["pricing"] = level
+        qualified = sum(staff_turnover(i, rng, 0.25, OA)["qualified"].get("pricing", 0) for _ in range(4))
+        assert (qualified > 0) == expect_some
+        if expect_some:
+            assert i.operations.staff["actuary_pricing"] > 0 and i.operations.staff["grad_pricing"] < 40
+
+
+def test_people_leave_more_at_low_pay():
+    rng = np.random.default_rng(2)
+    gone = {}
+    for pay in (0.7, 1.5):
+        i = ins_()
+        i.operations.staff["underwriter"] = 400
+        i.operations.pay["underwriter"] = pay
+        gone[pay] = staff_turnover(i, rng, 1.0, OA)["left"].get("underwriter", 0)
+    assert gone[0.7] > gone[1.5]

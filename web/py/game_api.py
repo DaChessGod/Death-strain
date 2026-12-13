@@ -143,7 +143,7 @@ def decisions_from(d: dict) -> Decisions:
     """
     d = dict(d)
     kw = {}
-    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "underwriting", "rating",
+    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "study", "underwriting", "rating",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
               "standby_limit", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
@@ -220,6 +220,7 @@ def setup_view() -> str:
         "step": st.step, "status": ins.status,
         "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
         "products": pl, "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
+        "staffing": staffing_view(st, ins),
         "staff": ops.staff, "hires_arriving": ops.hires_arriving, "underwriting": ops.underwriting, "rating": ops.rating,
         "office": {"size": ops.office_size, "owned": ops.office_owned, "moving_to": ops.office_move_to,
                    "building_value": ops.building_value},
@@ -238,7 +239,7 @@ def setup_view() -> str:
         # facts the Decisions tabs explain (marketing reach, channels, underwriting, staff capacity), straight from the assumptions
         "ops_info": {"pool": pool, "marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
                      "direct_old_age": w.market.direct_old_age, "direct_old_factor": w.market.direct_old_factor, "broker_pref": w.market.broker_pref,
-                     "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
+                     "grad_output": oa.grad_output, "inflation": oa.inflation, "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
                      "medical_full": oa.medical_full, "medical_simplified": oa.medical_simplified, "decline_threshold": oa.decline_threshold, "rate_threshold": oa.rate_threshold, "rate_share": oa.rate_share, "rate_cap": oa.rate_cap, "rate_decline": oa.rate_decline,
                      "uw_units": dict(UW_UNITS), "dt": st.config.dt, "recruit_share": oa.recruit_share, "severance_months": oa.severance_months,
                      "scale_max": oa.scale_max, "lapse_broker": list(w.lapse.w_broker), "lapse_direct": list(w.lapse.w_direct)},
@@ -246,6 +247,26 @@ def setup_view() -> str:
         "shares": {"price": ins.shareholding.price, "shares": ins.shareholding.shares, "max_dividend": max_dividend(ins),
                    "issue_price": issue_price(ins), "dividend_allowed_now": st.step % st.config.steps_per_year == 0 and len(ins.shareholding.ev_history) >= 2},
     })
+
+
+def staffing_view(st, ins) -> dict:
+    """What the Staffing tab needs: pay against the market, study support, team capacity, leaving chances, last quarter's events."""
+    from deathstrain.operations import cost_index, team_capacity
+    from deathstrain.game_state import TEAMS
+    oa, ops = st.world.ops, ins.operations
+    idx = cost_index(st.step, st.config.dt, oa)
+    ratios = (0.8, 0.9, 1.0, 1.1, 1.2, 1.4)
+    return {"pay": ops.pay, "study": ops.study, "events": ops.staff_events,
+            "market_pay": {r: oa.salary(r) * idx for r in ROLES},
+            "your_pay": {r: oa.salary(r, ops.pay[r]) * idx for r in ROLES},
+            "team_capacity": {t: team_capacity(ops, oa, t) for t in TEAMS},
+            "quit_chance": {r: oa.quit_chance(r, ops.pay[r], ops.study.get(r.split("_", 1)[-1], "off")) for r in ROLES},
+            "quit_by_pay": {"ratios": ratios, "actuary": [oa.quit_chance("actuary_pricing", x, "off") for x in ratios],
+                            "underwriter": [oa.quit_chance("underwriter", x, "off") for x in ratios],
+                            "operations": [oa.quit_chance("operations", x, "off") for x in ratios],
+                            "graduate": [oa.quit_chance("grad_pricing", x, "standard") for x in ratios]},
+            "study_levels": [{"level": n, "cost": c, "work": w, "chance": ch} for n, c, w, ch in oa.study_levels],
+            "grad_output": oa.grad_output, "grad_per_actuary": oa.grad_per_actuary}
 
 
 def research_view() -> str:

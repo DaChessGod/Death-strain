@@ -297,3 +297,10 @@ table.cmp { font-size: .8rem; width: 100%; } table.cmp td, table.cmp th { paddin
 .scroll-x { overflow-x: auto; }
 @media (max-width: 768px) { .live-hero { grid-template-columns: 1fr; } }
 .live-hero .big { font-size: 1.35rem; white-space: nowrap; } .live-ctl label { display: flex; gap: .4rem; align-items: center; white-space: nowrap; }
+table.staff tr.grp td { background: rgba(255,255,255,.04); padding: .5rem .6rem; }
+table.staff td { vertical-align: top; } label.inline { display: inline-flex; gap: .4rem; align-items: center; }
+table.staff { width: 100%; } table.staff input { width: 4.2rem; padding: .3rem .4rem; } table.staff td { padding: .35rem .4rem; }
+table.staff td:first-child { min-width: 7.5rem; }
+table.staff .inp input { width: 3.4rem; min-width: 0; } table.staff .inp { gap: .2rem; } table.staff td:first-child { min-width: 6rem; }
+table.staff tr.grp td > * { white-space: normal; } table.staff tr.grp td { max-width: 0; overflow-wrap: anywhere; }
+table.staff input { width: 4rem !important; }
