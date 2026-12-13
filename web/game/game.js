@@ -5,7 +5,7 @@ import { openProfit, runProfit, staleProfit } from "./profit.js";
 import { replayDecisionsTour } from "./decisions.js";
 import { replayMarketTour, showMarket } from "./market.js";
 import { resetTours, stopTour } from "./tour.js";
-import { historyTour, quarterTour } from "./play-tour.js";
+import { decisionsChangeTour, historyTour, quarterTour } from "./play-tour.js";
 import { profitTour } from "./profit-tour.js";
 import { initTips } from "./tip.js";
 import { showModel } from "./model.js";
@@ -60,7 +60,7 @@ function show(screen) {
   if (screen === "profit") openProfit(py).then(() => profitTour(true)).catch((e) => showError(e.message));
   if (screen === "market") refreshMarket().catch((e) => { console.error(e.stack); showError(e.message); });
   if (screen === "model") showModel(py).catch((e) => showError(e.message));
-  if (screen === "history") showHistory(py, summary).then(async () => { if (summary?.played_steps) historyTour(await py.game("log"), true); }).catch((e) => showError(e.message));
+  if (screen === "history") showHistory(py, summary).catch((e) => showError(e.message));
   // The draft is kept: the form is only rebuilt when a quarter has run (or "Reset to current").
   if (screen === "decisions") loadDecisions(py).catch((e) => showError(e.message, "Could not load the Decisions screen"));
 }
@@ -245,13 +245,14 @@ async function main() {
   side(localStorage.getItem("deathstrain.side") === "1");
   document.querySelectorAll(".nav[data-screen]").forEach((t) => (t.title = SCREENS[t.dataset.screen][2]));
   $("play-body").addEventListener("click", async (e) => { if (e.target.closest("[data-year-tour]")) { const rows = await py.game("log"); quarterTour(summary, rows, await py.game("last_report"), false); return; } const b = e.target.closest("[data-goto-screen]"); if (b) confirmGo(where(b.dataset.gotoScreen), () => show(b.dataset.gotoScreen)); });
-  $("history-body").addEventListener("click", async (e) => { if (e.target.closest("[data-hist-tour]")) historyTour(await py.game("log"), false); });
+  $("history-body").addEventListener("click", async (e) => { if (e.target.closest("[data-hist-hide]")) { $("hist-offer")?.remove(); return; } if (e.target.closest("[data-hist-tour]")) historyTour(await py.game("log"), false); });
   $("guide").addEventListener("click", (e) => {
     const g = e.target.closest("[data-guide]"); if (!g) return;
     if (g.dataset.guide === "skip" || g.dataset.guide === "done") { setGuide(true); refreshGuide(); if (current === "play") refreshPlay(); }
     if (g.dataset.guide === "goto") confirmGo(where("decisions"), () => show("decisions"));
     if (g.dataset.guide === "tour") replayMarketTour();
     if (g.dataset.guide === "dtour") replayDecisionsTour();
+    if (g.dataset.guide === "dwhat") py.game("log").then((rows) => decisionsChangeTour(rows));
   });
   $("help").onclick = () => { setGuide(false); resetTours(); if (summary) show(summary.played_steps === 0 ? "market" : "play"); toast("Guide switched back on. It covers your first year."); };
   // every [data-explain] element opens its explainer in the drawer; [data-goto-screen] links jump to a screen

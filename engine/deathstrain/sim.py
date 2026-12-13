@@ -462,7 +462,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         # next step's q on the reserving basis, for the SCR
         nxt = np.minimum(elapsed_end, 20 * spy - 1)
         q_next = tabs_res[ins.id].q_step[pol.sex[still].astype(int), ages_i[still], nxt[still]]
-        scr = scr_proxy(q_next, dsar[still])
+        scr = max(scr_proxy(q_next, dsar[still]), w.sim.scr_floor)  # A-SIM-SCRFLOOR
         new_reserves = float(V[still].sum())
 
         mn["re_prem"], mn["re_comm"] = res_ins.premium, res_ins.commission

@@ -106,7 +106,7 @@ def test_reports_carry_a_consistent_ev_and_price(game):
     assert s.business_ev == pytest.approx(s.ev - s.spare_capital)
     bv = s.business_ev * s.p_ev if s.business_ev > 0 else s.business_ev
     assert s.fair_price * s.shares == pytest.approx(max(0.0, s.spare_capital + bv) * s.solvency_factor)
-    assert s.value_created == pytest.approx(s.market_cap - 100e6)
+    assert s.value_created == pytest.approx(s.market_cap - game.world.sim.start_capital)
 
 
 def test_dividend_keeps_the_balance_sheet_and_is_capped(game):
@@ -155,7 +155,7 @@ def test_issue_flows_through_a_step(game):
     s = reps["You"].shares
     assert s.raised == 5e6 and s.new_shares == pytest.approx(5e6 / (0.9 * game.insurers["You"].shareholding.price))
     assert s.capital_raised == 5e6 and s.shares == pytest.approx(10e6 + s.new_shares)
-    assert s.value_created == pytest.approx(s.market_cap - 5e6 - 100e6)
+    assert s.value_created == pytest.approx(s.market_cap - 5e6 - game.world.sim.start_capital)
 
 
 def test_board_fires_a_human_under_supervision_after_a_halving():

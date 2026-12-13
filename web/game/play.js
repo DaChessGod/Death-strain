@@ -11,6 +11,7 @@ export function solvency(s) {
   if (c == null) return { tone: "good", word: "No capital requirement yet", text: "You have no policies in force, so no SCR.", frac: 1 };
   if (c < 1) return { tone: "bad", word: "Capital shortfall", text: `SCR cover ${F2(c)} · below 1.0, the regulatory minimum.`, frac: c / 1.5 };
   if (c < 1.5) return { tone: "amber", word: "Below target", text: `SCR cover ${F2(c)} · below the 1.5 target: sub loans cost more and launches are blocked.`, frac: c / 1.5 };
+  if (c >= 10) return { tone: "good", word: "Very healthy", text: `SCR cover ${F2(c)}. This is high only because your book is still small: the capital the regulator asks for (SCR) grows with the policies you sell, while your capital stays put. Expect it to fall as you grow. Target: 1.5 or more.`, frac: 1 };
   return { tone: "good", word: "Healthy", text: `SCR cover ${F2(c)} · above the 1.5 target.`, frac: Math.min(1, c / 3) };
 }
 const TONE = { good: "up", amber: "amber", bad: "dn" };
@@ -41,11 +42,16 @@ export function renderPlay(summary, rows) {
   <div style="display:flex;justify-content:flex-end;margin:-.4rem 0 .5rem"><button class="ghost" data-year-tour style="padding:.25rem .8rem">🧭 Quarter tour</button></div>
   <div class="row cols-main">
     <div class="card kpi hero" id="pl-hero" data-explain="market_cap">
-      <span class="k">Market cap · your rank by value created</span>
-      <b>${Rm(a.market_cap)} <span class="pill ${a.rank === 1 ? "up" : "flat"}" style="font-size:.8rem;vertical-align:middle">#${a.rank} of ${a.n_ranked}</span></b>
-      <span class="d">${d("market_cap")} · share price ${F2(a.share_price)} · value created ${Rm(a.value_created)}${a.top_rival_cap == null ? "" : ` · top rival ${Rm(a.top_rival_cap)}`}</span>
+      <span class="k">Your goal: create more value than any rival</span>
+      <b>#${a.rank} of ${a.n_ranked} <span class="pill ${a.rank === 1 ? "up" : "flat"}" style="font-size:.8rem;vertical-align:middle">${a.rank === 1 ? "leading" : "ranked by value created"}</span></b>
+      <span class="d">Value created <strong>${Rm(a.value_created)}</strong>${a.top_rival_cap == null ? "" : ` · top rival's market cap ${Rm(a.top_rival_cap)}`}</span>
       <div style="position:absolute;right:1rem;top:1rem">${sparkline(caps)}</div>
-      <p class="note" style="margin-top:.5rem">Share price times shares. Embedded value ${Rm(a.ev)} is free assets plus the value of the in-force book. The winner is whoever has created the most value: market cap plus dividends paid, less capital raised and starting capital.</p>
+      <ul class="note" style="margin:.6rem 0 0;padding-left:1.1rem">
+        <li><strong>Market cap ${Rm(a.market_cap)}</strong> : what investors think your company is worth. <strong>Share price</strong> ${F2(a.share_price)} × the number of shares.</li>
+        <li><strong>Value created</strong>: market cap, plus any dividends you paid out, minus any capital you raised, minus the capital you started with.</li>
+        <li><strong>Why that ranks you:</strong> a company that began with more capital gets no head start. Only what you <strong>add</strong> counts.</li>
+      </ul>
+      <p class="note" style="margin-top:.4rem">Click the card for how the price is worked out, including embedded value (${Rm(a.ev)}).</p>
     </div>
     <div class="card" id="pl-solv" data-explain="scr_cover"><div class="hd"><h3>Solvency</h3></div>
       <div class="kpi"><b class="${TONE[sv.tone]}" style="font-size:1.3rem">${sv.word}</b></div>

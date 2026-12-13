@@ -20,7 +20,7 @@ function quarterSteps(n, rows, report) {
   const a = rows.at(-1), b = rows.at(-2), sv = solvency({ ...a, status: a.status });
   const lost = a.lost_sales ?? 0, deaths = sum(report?.deaths);
   const hover = (sel, what) => ({ text: `Point at a dot on the chart: ${what}.`, on: sel + " circle", event: "mouseover", done: "Each dot is one quarter's figure." });
-  const end = (extra = []) => ({ target: null, title: "That is this quarter", body: tourText({ look: "You have seen what changed. The next quarter has its own short tour.", act: "Go and make your next decisions.", note: "Replay this tour any time from the Quarter tour button." }),
+  const end = (extra = []) => ({ target: null, title: "That is this quarter", body: tourText({ look: "You have seen what changed. The next quarter has its own short tour.", act: n === 1 ? ["<b>Open History</b> to see your first record.", "Then go to <b>Decisions</b> for your next move."] : "Go and make your next decisions.", note: "Replay this tour any time from the Quarter tour button." }),
     actions: [...extra, { label: "Go to Decisions →", run: go("decisions") }, { label: "Stay here", ghost: true }] });
   if (n === 1) return [
     { target: null, title: "Your first quarter is in", body: tourText({ look: `You sold <b>${N(a.new_business)}</b> new policies and now hold <b>${N(a.in_force)}</b>.`, act: "Let us look at what that did to the company: its value, its money, its book and its capital.", note: "You get a short tour like this after each quarter of your first year." }) },
@@ -33,7 +33,7 @@ function quarterSteps(n, rows, report) {
       look: `<b>${N(a.in_force)}</b> policies in force after <b>${N(a.new_business)}</b> sales and ${N(deaths)} deaths.`,
       act: lost > 0 ? `You turned away <b>${N(lost)}</b> applicants for lack of underwriter time. That is lost value: <b>hire underwriters</b> on Decisions.` : "No applicants were turned away: your team coped. Check this line every quarter." }) },
     { target: "#pl-solv", title: "Solvency", body: tourText({ look: `<b>${sv.word}</b>: SCR cover <b>${F2(a.cover_ratio)}</b>.`,
-      note: "As the book grows, the capital you must hold (SCR) grows too, but your capital does not. Below 1.5 is under target; below 1.0 is a shortfall." }) },
+      note: (a.cover_ratio >= 10 ? "<b>This is very high only because your book is tiny.</b> " : "") + "As the book grows, the capital you must hold (SCR) grows too, but your capital does not. Below 1.5 is under target; below 1.0 is a shortfall." }) },
     end([{ label: "Open History →", run: go("history") }]),
   ];
   if (n === 3) return [
@@ -102,4 +102,27 @@ export function historyTour(rows, auto) {
     { target: null, title: "That is History", body: tourText({ look: "History is how you learn which decisions worked.", act: "Go on to your next decisions." }), actions: [{ label: "Go to Decisions →", run: go("decisions") }, { label: "Stay here", ghost: true }] },
   ];
   startTour({ id, steps: kept(rows.length < 2 ? first : charts) });
+}
+
+/** Short tour of the Decisions page after quarter n (first year): what changed since you last set it, and a nudge to visit History. */
+export function decisionsChangeTour(rows) {
+  const n = rows.length, a = rows.at(-1), b = rows.at(-2), lost = a?.lost_sales ?? 0;
+  if (!a) return;
+  const steps = kept([
+    { target: ".card.guide", title: `Back on Decisions, after quarter ${n}`, body: tourText({
+      look: `What changed since you last set these: <b>${N(a.new_business)}</b> sold, <b>${N(a.in_force)}</b> in force${b ? ` (${a.in_force >= b.in_force ? "up" : "down"} from ${N(b.in_force)})` : ""}, cover <b>${F2(a.cover_ratio)}</b>.`,
+      act: lost > 0 ? `You turned away <b>${N(lost)}</b> applicants for lack of underwriter time. Look at staffing.` : "No applicants were turned away, so staffing coped.", note: "Hires you made arrive one quarter later." }) },
+    { target: "#levers-card", title: "Your levers stay as you left them", body: tourText({
+      look: "Nothing resets: price, marketing and the rest are what you chose last time. You only change what you want to.",
+      act: "Change the margin and watch what happens in the preview." }),
+      task: { text: "Change one of the three key levers.", on: "#levers-card input", event: "input", done: "The preview recalculates on your current book." } },
+    { target: "#impact", place: "left", title: "The preview uses your new book", body: tourText({
+      look: "Rates, share of new sales, profit per policy and capital: all recalculated from where you stand now.",
+      note: "Expected values: the quarter still has random deaths." }) },
+    { target: null, title: "One more stop: History", body: tourText({
+      look: "History records every quarter and starts drawing charts from the second one.",
+      act: "<b>Visit History</b> before you run the quarter, or any time later.", note: "Then press <b>Run quarter</b> here." }),
+      actions: [{ label: "Open History →", run: go("history") }, { label: "Stay here", ghost: true }] },
+  ]);
+  startTour({ id: "decisions-after-q" + Math.min(n, 4), steps });
 }

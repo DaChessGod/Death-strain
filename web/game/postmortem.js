@@ -1,6 +1,8 @@
 // Claude-written. History charts, and the post-mortem when the insurer is ruined or the game is over.
 import { $, F2, N, P, R, Rm } from "./ui.js";
 import { COLORS, lineChart } from "./charts.js";
+import { tourSeen } from "./tour.js";
+import { guideOff } from "./guide.js";
 const sum = (rows, k) => rows.reduce((s, r) => s + (r[k] ?? 0), 0);
 
 const NAMES = { marketing_budget: "marketing", channels_on: "channels", underwriting: "underwriting", hire: "hires", fire: "dismissals", move_office_to: "office move",
@@ -33,7 +35,10 @@ export async function showHistory(py, summary) {
   const head = ruined ? `<h3>Post-mortem: ruined in year ${ruined.year}, quarter ${ruined.q}</h3>`
     : supervised ? `<h3>Under supervision since year ${supervised.year}, quarter ${supervised.q}</h3>`
     : summary.game_over ? "<h3>Game over</h3>" : "<h3>History</h3>";
-  $("history-body").innerHTML = `<div style="display:flex;justify-content:flex-end"><button class="ghost" data-hist-tour style="padding:.25rem .8rem">🧭 History tour</button></div>${head}
+  const offer = !guideOff() && !tourSeen(rows.length < 2 ? "history-first" : "history-charts")
+    ? `<div class="card guide" id="hist-offer"><div class="hd"><h3>🧭 New to this page?</h3><span class="note">Guided first year</span></div><p>A two-minute look at what History shows and how to read it.</p>
+      <div style="display:flex;gap:.6rem"><button data-hist-tour>Show me around this page</button><button class="ghost" data-hist-hide>Not now</button></div></div>` : "";
+  $("history-body").innerHTML = `${offer}<div style="display:flex;justify-content:flex-end"><button class="ghost" data-hist-tour style="padding:.25rem .8rem">🧭 History tour</button></div>${head}
     <table><tbody><tr><td>Quarters played</td><td>${rows.length}</td></tr><tr><td>Premiums, whole game</td><td>${R(prem)}</td></tr>
     <tr><td>Claims paid</td><td>${R(claims)}</td></tr><tr><td>Expenses and overhead</td><td>${R(exp)}</td></tr>
     <tr><td>Policies in force now</td><td>${Math.round(last.in_force).toLocaleString("en-ZA")}</td></tr></tbody></table>
