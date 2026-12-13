@@ -1,7 +1,7 @@
 // Claude-written. Decisions screen (docs/ui-plan.md, stage 4): Core/Advanced sections, change summary, a live impact preview
 // from engine calculations (game_api.impact_preview), key considerations, one "Run quarter" button. The draft is kept.
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
-import { RES_HELP, financingPanel, officePanel, projectsPanel, reinsurancePanel, reservingIntro } from "./decisions-advanced.js";
+import { RES_HELP, financingPanel, officePanel, projectsPanel, reinsurancePanel, reservingIntro, syncTreaty } from "./decisions-advanced.js";
 import { aidButton, fillAids, livePricePanel, rescaleLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
 import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
 import { INTEREST_HELP, LAPSE_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
@@ -138,7 +138,7 @@ export async function loadDecisions(pyWorker, force = false) {
 /** Table descriptions and the profit-rule hint follow what is selected. */
 function syncHelp() {
   for (const [sel, box] of [["b-table", "b-table-info"], ["r-table", "r-table-info"]]) if ($(sel)) $(box).innerHTML = tableHelp($(sel).value);
-  syncMarketing(view); syncUnderwriting(view); syncStudy(view);
+  syncMarketing(view); syncUnderwriting(view); syncStudy(view); syncTreaty();
   if ($("c-kind")) { $("c-info").innerHTML = ruleHint($("c-kind").value); $("c-target-q").innerHTML = q(ruleHint($("c-kind").value)); const u = { margin: "of premium", npv: "rand", irr: "a year", payback: "years" }[$("c-kind").value]; $("c-target").nextElementSibling.textContent = u; $("c-target").step = $("c-kind").value === "npv" ? "1000" : $("c-kind").value === "payback" ? "1" : "0.01"; }
 }
 
