@@ -40,7 +40,11 @@ MODEL_LEVELS = (0, 1, 2)  # products.md §5: none, profit test, advanced
 PROFIT_CRITERIA = ("margin", "npv", "irr", "payback")
 UNDERWRITING_LEVELS = ("full", "simplified", "none")
 OFFICE_SIZES = ("small", "medium", "large", "head_office")
-ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "actuary_product")
+ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "actuary_product",
+         "grad_valuation", "grad_pricing", "grad_product", "grad_underwriter", "grad_operations")  # graduates and trainees qualify over time (Devon, 13 Dec)
+TEAMS = ("valuation", "pricing", "product")
+STUDY_TEAMS = TEAMS + ("underwriter", "operations")  # whose graduates or trainees can be supported through study or training
+STUDY_LEVELS = ("off", "standard", "full")
 PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade")
 RESEARCH_REPORTS = (
     "industry_stats", "mortality_study", "lapse_study", "expense_survey", "rate_outlook",
@@ -253,6 +257,11 @@ class Operations:
 
     staff: dict[str, int] = field(default_factory=lambda: {r: 0 for r in ROLES})
     hires_arriving: dict[str, int] = field(default_factory=lambda: {r: 0 for r in ROLES})
+    founders: dict[str, int] = field(default_factory=lambda: {r: 0 for r in ROLES})  # the people the company started with: they never leave (Devon, 13 Dec)
+    pay: dict[str, float] = field(default_factory=lambda: {r: 1.0 for r in ROLES})  # pay as a multiple of the market rate, per role
+    study: dict[str, str] = field(default_factory=lambda: {t: "standard" for t in STUDY_TEAMS})  # exam or training support for each team's graduates
+    team_carry: dict[str, float] = field(default_factory=lambda: {t: 0.0 for t in TEAMS})  # part-projects carried to the next quarter
+    staff_events: dict = field(default_factory=lambda: {"left": {}, "qualified": {}})  # who left and who qualified last step (for the player to read)
     underwriting: dict[str, str] = field(
         default_factory=lambda: {"broker": "full", "direct": "full"}
     )
@@ -278,6 +287,10 @@ class Operations:
               "staff and hires_arriving need exactly the known roles")
         _need(all(v >= 0 for v in self.staff.values()), "negative headcount")
         _need(all(v >= 0 for v in self.hires_arriving.values()), "negative hires")
+        _need(set(self.founders) == set(ROLES) and all(0 <= v <= self.staff[r] for r, v in self.founders.items()), "founders need each role and cannot exceed the staff")
+        _need(set(self.pay) == set(ROLES) and all(0.5 <= v <= 2.0 for v in self.pay.values()), "pay is a multiple of the market rate, 0.5 to 2, for each role")
+        _need(set(self.study) == set(STUDY_TEAMS) and all(v in STUDY_LEVELS for v in self.study.values()), f"study level must be one of {STUDY_LEVELS}")
+        _need(set(self.team_carry) == set(TEAMS), "team_carry needs each team")
         _need(set(self.underwriting) == set(CHANNELS), "underwriting level for each channel")
         _need(all(v in UNDERWRITING_LEVELS for v in self.underwriting.values()),
               f"underwriting level must be one of {UNDERWRITING_LEVELS}")
@@ -421,6 +434,8 @@ class Decisions:
     # operations levers (growth.md §3)
     hire: dict[str, int] = field(default_factory=dict)
     fire: dict[str, int] = field(default_factory=dict)
+    pay: dict[str, float] = field(default_factory=dict)  # role -> new pay as a multiple of the market rate
+    study: dict[str, str] = field(default_factory=dict)  # team -> exam support for its graduates
     underwriting: dict[str, str] = field(default_factory=dict)
     rating: dict[str, bool] = field(default_factory=dict)  # channel -> accept higher-risk applicants at a higher premium instead of declining
     move_office_to: str | None = None
@@ -443,6 +458,8 @@ class Decisions:
         _need(all(isinstance(t, Treaty) for t in self.reinsure), "reinsure takes Treaty objects")
         _need(all(r in ROLES for r in (*self.hire, *self.fire)), "unknown role")
         _need(all(v >= 0 for v in (*self.hire.values(), *self.fire.values())), "negative hire/fire")
+        _need(all(r in ROLES and np.isfinite(v) and 0.5 <= v <= 2.0 for r, v in self.pay.items()), "pay is a multiple of the market rate, 0.5 to 2")
+        _need(all(t in STUDY_TEAMS and v in STUDY_LEVELS for t, v in self.study.items()), f"study level must be one of {STUDY_LEVELS}")
         _need(all(c in CHANNELS and lvl in UNDERWRITING_LEVELS
                   for c, lvl in self.underwriting.items()), "bad underwriting setting")
         _need(all(c in CHANNELS for c in self.rating), "bad rating setting")

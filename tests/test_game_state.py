@@ -177,7 +177,7 @@ def test_report_has_no_hidden_fields():
 
 def test_roles_are_the_growth_md_roles():
     assert set(ROLES) == {"underwriter", "operations", "actuary_valuation", "actuary_pricing",
-                          "actuary_product"}
+                          "actuary_product", "grad_valuation", "grad_pricing", "grad_product", "grad_underwriter", "grad_operations"}
 
 
 # --- reinsurance, lapse survey, notes (added 13 Dec after Devon's answers) ---

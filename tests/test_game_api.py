@@ -133,3 +133,11 @@ def test_rating_decision_flows_through_the_game():
     assert v["rating"] == {"broker": False, "direct": True} and v["ops_info"]["rate_cap"] > 1
     game_api.step("{}")
     assert json.loads(game_api.last_report())["rated"] >= 0
+
+
+def test_table_stats_lists_every_table_with_rates_per_1000():
+    game_api.new_game(json.dumps(CFG))
+    t = json.loads(game_api.table_stats())
+    assert set(t["tables"]) == set(json.loads(game_api.setup_view())["bases"])
+    heavy, light = t["tables"]["SA85-90 heavy"]["male"]["45"][0], t["tables"]["SA85-90 light"]["male"]["45"][0]
+    assert heavy > light > 0

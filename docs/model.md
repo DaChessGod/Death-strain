@@ -240,6 +240,8 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-FEEMORT` | `operations.OpsAssumptions.fee_mortality_study` | 300000 | Placeholder | Industry mortality study (rand) | price of the industry mortality study |
 | `A-OPS-FEERATE` | `operations.OpsAssumptions.fee_rate_outlook` | 150000 | Placeholder | Interest-rate outlook report (rand): the rate model's own forecast fan | price of the interest-rate outlook report |
 | `A-OPS-FEESTAT` | `operations.OpsAssumptions.fee_industry_stats` | 150000 | Placeholder | Industry statistics (rand a year) | price of industry statistics |
+| `A-OPS-GRADOUT` | `operations.OpsAssumptions.grad_output` | 0.4 | Placeholder | Projects a quarter one graduate adds, as a share of a qualified actuary's one | graduate output (Devon: 0.4) |
+| `A-OPS-GRADSUP` | `operations.OpsAssumptions.grad_per_actuary` | 3 | Placeholder | Graduates one qualified actuary can supervise usefully | graduates per qualified actuary |
 | `A-OPS-HEADOFF` | `operations.OpsAssumptions.head_office` | 1.5e+06 | Placeholder | Head office cost (rand a year); it takes head_office_desks desks | head office cost |
 | `A-OPS-HODESKS` | `operations.OpsAssumptions.head_office_desks` | 2 | Placeholder | Desks used by head office | desks used by head office |
 | `A-OPS-INFL` | `operations.OpsAssumptions.inflation` | 0.045 | Assumption | Yearly escalation of salaries, rent, head office and outsourcing | yearly escalation of salaries, rent and head office; near South African CPI |
@@ -254,16 +256,20 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-OFFICES` | `operations.OpsAssumptions.offices` | ((small, 6, 0, 3000), (medium, 15, 600000, 2800), (large, 40, 1.5e+06, 2500), (head_office, 100, 4e+06, 2200)) | Placeholder | Office sizes: (name, desks, moving cost, rent per desk per month) | office sizes, desks, moving cost and rent |
 | `A-OPS-OPSCAP` | `operations.OpsAssumptions.ops_capacity` | 1500 | Placeholder | In-force policies one operations clerk looks after | policies one operations clerk looks after |
 | `A-OPS-OUTSRC` | `operations.OpsAssumptions.outsource_fee` | 400 | Placeholder | Outsourcing cost per policy above capacity (rand a year, R100 a quarter) | outsourcing cost per policy above capacity |
+| `A-OPS-PAYSENS` | `operations.OpsAssumptions.pay_sensitivity` | 6 | Placeholder | Leaving chance is multiplied by exp(-this x (pay / market - 1)), never below 1% a year | how much pay above market reduces leaving |
 | `A-OPS-PRICES` | `operations.OpsAssumptions.purchase_prices` | ((medium, 5e+06), (large, 1.2e+07), (head_office, 2.8e+07)) | Placeholder | Purchase price of each office size that can be bought | office purchase prices |
 | `A-OPS-PRIME` | `operations.OpsAssumptions.prime` | 0.1075 | Assumption | Prime rate (repo 7.25% + 3.5%), fixed in the demo | prime = repo + 3.5%; the game's prime moves with the CIR short rate (rates.py), this is the fixed fallback |
 | `A-OPS-PROPG` | `operations.OpsAssumptions.property_growth` | 0.05 | Placeholder | Yearly growth of the building's value | building value growth |
+| `A-OPS-QUIT` | `operations.OpsAssumptions.quit_base` | ((underwriter, 0.12), (operations, 0.15), (actuary, 0.12), (grad, 0.2), (grad_study, 0.1)) | Placeholder | Yearly chance a person leaves at market pay (graduates: without and with exam support) | yearly leaving chance at market pay |
 | `A-OPS-RATECAP` | `operations.OpsAssumptions.rate_cap` | 3 | Placeholder | Largest premium multiple a rated applicant is charged | largest premium multiple charged to a rated applicant |
 | `A-OPS-RATEDECLINE` | `operations.OpsAssumptions.rate_decline` | 5 | Placeholder | With rating on, decline only above this visible multiplier | with rating on, decline only above this visible multiplier |
 | `A-OPS-RATESHARE` | `operations.OpsAssumptions.rate_share` | 0.65 | Assumption | Share of the premium that pays for mortality: the loading is this share of the extra mortality | share of premium that pays for mortality (the rest is expenses, commission, margin): loading = share x extra mortality |
 | `A-OPS-RATETHRESH` | `operations.OpsAssumptions.rate_threshold` | 1.25 | Placeholder | With rating on, applicants whose visible multiplier is above this are accepted at a higher premium | visible multiplier above which a rated applicant is charged more |
 | `A-OPS-RECRUIT` | `operations.OpsAssumptions.recruit_share` | 0.15 | Placeholder | Recruitment fee as a share of annual salary | recruitment fee |
 | `A-OPS-SALACT` | `operations.OpsAssumptions.salary_actuary` | 1.4e+06 | Placeholder | Actuary cost to company (rand a year) | actuary cost to company |
+| `A-OPS-SALGRAD` | `operations.OpsAssumptions.salary_graduate` | 450000 | Placeholder | Graduate actuary cost to company at the market rate (rand a year) | graduate actuary pay |
 | `A-OPS-SALOPS` | `operations.OpsAssumptions.salary_operations` | 320000 | Placeholder | Operations clerk cost to company (rand a year) | operations clerk cost to company |
+| `A-OPS-SALTRAIN` | `operations.OpsAssumptions.salary_trainee` | ((grad_underwriter, 250000), (grad_operations, 150000)) | Placeholder | Trainee underwriter and clerk cost to company at the market rate (rand a year) | trainee underwriter and clerk pay |
 | `A-OPS-SALUW` | `operations.OpsAssumptions.salary_underwriter` | 550000 | Placeholder | Underwriter cost to company (rand a year) | underwriter cost to company |
 | `A-OPS-SCALEHI` | `operations.OpsAssumptions.scale_book_hi` | 10000 | Placeholder | In-force policies at which the scale gain is at its maximum | economy of scale: book size at the maximum gain |
 | `A-OPS-SCALELO` | `operations.OpsAssumptions.scale_book_lo` | 500 | Placeholder | In-force policies at which the scale gain starts | economy of scale: book size where the gain starts |
@@ -272,6 +278,7 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-OPS-SEVER` | `operations.OpsAssumptions.severance_months` | 1 | Placeholder | Severance in months of salary | severance |
 | `A-OPS-STANDBYCOVER` | `operations.OpsAssumptions.standby_min_cover` | 1.5 | Placeholder | Cover ratio needed to arrange a standby facility | cover needed for a standby facility |
 | `A-OPS-STANDBYFEE` | `operations.OpsAssumptions.standby_fee` | 0.005 | Placeholder | Commitment fee on the standby limit (a year) | standby commitment fee |
+| `A-OPS-STUDY` | `operations.OpsAssumptions.study_levels` | ((off, 0, 1, 0), (standard, 60000, 0.9, 0.25), (full, 120000, 0.8, 0.4)) | Placeholder | Exam support: (level, cost a graduate a year, share of time at work, yearly chance of qualifying) | exam support costs, study time and pass chance |
 | `A-OPS-SUBCAP` | `operations.OpsAssumptions.sub_cap` | 0.5 | Placeholder | Largest subordinated loan as a share of SCR | largest sub loan as a share of SCR |
 | `A-OPS-SUBSPREAD` | `operations.OpsAssumptions.sub_spreads` | (0.03, 0.05, 0.07) | Placeholder | Spread over prime when cover ratio is >=2, 1.5 to 2, below 1.5 | sub loan spread over prime by cover ratio |
 | `A-OPS-SUBYEARS` | `operations.OpsAssumptions.sub_years` | 5 | Placeholder | Subordinated loan term (repaid in one go) | sub loan term |

@@ -16,7 +16,8 @@ import copy
 
 import numpy as np
 
-from deathstrain.game_state import Decisions
+from deathstrain import rates
+from deathstrain.game_state import CHANNELS, Decisions
 from deathstrain.market import choice_probabilities, risk_index
 from deathstrain.products import PRODUCTS
 from deathstrain.shareholders import apply_shareholder_levers
@@ -111,7 +112,7 @@ def preview(state, name: str, d: Decisions, code: str = "level_term") -> dict:
     if d.marketing_budget is not None:
         running += d.marketing_budget - ins0.marketing_budget
     for role, n in d.hire.items():
-        running += n * oa.salary(role) * dt
+        running += n * oa.salary(role, ins0.operations.pay[role]) * dt
     out = {"refused": None, "setup": setup, "takes_effect": "now" if setup else "when the pricing project finishes",
            "one_offs": float(one_offs), "extra_running_cost": float(running), "notes": []}
     if code in ins0.products and ins0.products[code].status == "live":
@@ -123,7 +124,42 @@ def preview(state, name: str, d: Decisions, code: str = "level_term") -> dict:
                         "assumption": "rivals keep their current rates; share of new sales among uninsured shoppers"}
         out["notes"].append("In-force premiums are fixed when a policy is written, so a price change only affects new business.")
     out["cover"] = {"before": _cover(ins0), "after": _cover(ins)}
+    sh = out.get("share") or {}
+    ratio = sh["after"] / sh["before"] if sh.get("before") and sh.get("after") is not None else 1.0
+    out["inflow"] = _inflow(state, ins0, ins, ratio)
     return out
+
+
+def _inflow(state, ins0, ins, share_ratio: float) -> dict:
+    """Expected cash in for the coming quarter: premiums on the book you hold (known), premiums on new business
+    (last quarter's sales scaled by your share of sales and your direct reach), and investment income on your assets.
+    Before lapses, claims and costs: this is money in, not profit."""
+    from deathstrain.operations import marketing_factor
+    pol, dt, k = state.policies, state.config.dt, state.step
+    book = pol.in_force & (pol.insurer == ins0.id) & (pol.entry_q < k)
+    book_prem = float(pol.premium[book].astype(float).sum()) * dt
+    last = (pol.insurer == ins0.id) & (pol.entry_q == k - 1)
+    direct = last & (pol.channel == CHANNELS["direct"])
+    nb_direct = float(pol.premium[direct].astype(float).sum()) * dt
+    nb_broker = float(pol.premium[last & ~direct].astype(float).sum()) * dt
+    oa = state.world.ops
+
+    def reach(i):
+        return marketing_factor(i, dt, oa) * (1.0 + oa.brand_lift_direct * i.awareness)
+
+    r0 = reach(ins0)
+    direct_ratio = reach(ins) / r0 if r0 > 0 else 1.0
+    nb_before = nb_direct + nb_broker
+    nb_after = (nb_direct * direct_ratio * bool(ins.channels_on.get("direct")) + nb_broker * bool(ins.channels_on.get("broker"))) * share_ratio
+    y = (1.0 + rates.asset_yield(state, k)) ** dt - 1.0
+
+    def parts(i, nb):
+        return {"book": book_prem, "new_business": nb, "investment": max(0.0, float(i.assets)) * y}
+    before, after = parts(ins0, nb_before), parts(ins, nb_after)
+    for d in (before, after):
+        d["total"] = d["book"] + d["new_business"] + d["investment"]
+    return {"before": before, "after": after,
+            "assumption": "Book premiums are certain (before lapses); new business is last quarter's sales scaled by your share of sales and direct reach, if rivals keep their prices; investment is on assets today at the current asset yield. Money in, not profit."}
 
 
 def new_business_value(state, name: str, code: str = "level_term") -> dict:

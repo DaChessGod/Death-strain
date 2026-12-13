@@ -21,6 +21,13 @@ INPUTS = load_world_inputs()
 OA = OpsAssumptions()
 
 
+@pytest.fixture(autouse=True)
+def _no_poaching(monkeypatch):
+    """These tests are about timing and costs with a fixed staff; turnover has its own tests in test_staffing.py."""
+    from deathstrain import sim
+    monkeypatch.setattr(sim, "staff_turnover", lambda *a, **k: {"left": {}, "qualified": {}})
+
+
 def game(n=20_000, years=3, seed=3):
     s = new_game(GameConfig(n_lives=n, horizon_years=years), seed, INPUTS, ("You",))
     s.insurers["You"].assets = 6e8  # plenty
@@ -36,7 +43,8 @@ def go(s, d=None):
 
 def test_a_new_insurer_starts_with_one_underwriter_one_clerk_one_actuary():
     ops = game().insurers["You"].operations
-    assert ops.staff == {"underwriter": 1, "operations": 1, "actuary_valuation": 1, "actuary_pricing": 0, "actuary_product": 0}
+    assert ops.staff == {"underwriter": 1, "operations": 1, "actuary_valuation": 1, "actuary_pricing": 0, "actuary_product": 0,
+                         "grad_valuation": 0, "grad_pricing": 0, "grad_product": 0, "grad_underwriter": 0, "grad_operations": 0}
     assert headcount(ops, OA) == 2 + 3 and ops.office_size == "small"
 
 

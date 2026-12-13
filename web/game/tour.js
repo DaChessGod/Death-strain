@@ -41,7 +41,7 @@ export function startTour({ id, steps, onEnd }) {
     const s = steps[i], el = s.target ? document.querySelector(s.target) : null;
     const rect = (b, l, t, w, h) => Object.assign(b.style, { left: l + "px", top: t + "px", width: w + "px", height: h + "px" });
     if (!el || el.offsetParent === null) { rect(blocks[0], 0, 0, innerWidth, innerHeight); blocks.slice(1).forEach((b) => rect(b, 0, 0, 0, 0)); spot.hidden = true; pop.style.left = "50%"; pop.style.top = "50%"; pop.style.transform = "translate(-50%,-50%)"; return; }
-    pop.style.transform = "";
+    pop.style.transform = ""; pop.style.maxHeight = ""; pop.style.overflowY = "";
     const pad = s.pad ?? 8, r = el.getBoundingClientRect();
     const x0 = Math.max(4, r.left - pad), y0 = Math.max(4, r.top - pad), x1 = Math.min(innerWidth - 4, r.right + pad), y1 = Math.min(innerHeight - 4, r.bottom + pad);
     Object.assign(spot.style, { left: x0 + "px", top: y0 + "px", width: x1 - x0 + "px", height: y1 - y0 + "px" }); spot.hidden = false;
@@ -54,7 +54,12 @@ export function startTour({ id, steps, onEnd }) {
     else if (y0 - gap - ph >= 8) { top = y0 - gap - ph; left = clampX(x0); }               // above
     else if (x1 + gap + pw <= innerWidth - 8) { left = x1 + gap; top = Math.max(12, Math.min(y0, innerHeight - ph - 12)); } // right
     else if (x0 - gap - pw >= 8) { left = x0 - gap - pw; top = Math.max(12, Math.min(y0, innerHeight - ph - 12)); }       // left
-    else { left = clampX(x0); top = Math.max(12, innerHeight - ph - 12); }                   // over the bottom of a tall target
+    else {
+      // no side has room for the whole card: use the roomier of above/below and let the card scroll, so it never covers the spotlit element
+      const below = innerHeight - y1 - gap - 8, above = y0 - gap - 8, useBelow = below >= above, room = Math.max(below, above);
+      if (room >= 160) { pop.style.maxHeight = room + "px"; pop.style.overflowY = "auto"; left = clampX(x0); top = useBelow ? y1 + gap : y0 - gap - room; if (!useBelow) top = Math.max(8, y0 - gap - Math.min(ph, room)); }
+      else { left = clampX(x0); top = Math.max(12, innerHeight - ph - 12); }                 // over the bottom of a tall target
+    }
     pop.style.left = left + "px"; pop.style.top = top + "px";
   }
 

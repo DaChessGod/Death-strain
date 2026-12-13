@@ -143,7 +143,7 @@ def decisions_from(d: dict) -> Decisions:
     """
     d = dict(d)
     kw = {}
-    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "underwriting", "rating",
+    simple = ("marketing_budget", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "study", "underwriting", "rating",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
               "standby_limit", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
@@ -199,6 +199,12 @@ def setup_view() -> str:
     w = st.world
     oa = w.ops
     ops = ins.operations
+    people, pol = st.people, st.policies
+    age = np.floor(people.age(st.t))
+    open_ = people.alive & (pol.count_by_person(len(people.alive)) == 0) & (age >= 18) & (age <= w.sim.max_buy_age)
+    old = open_ & (age >= w.market.direct_old_age)
+    pool = {"adults": [int((open_ & (people.income_band == b)).sum()) for b in range(1, 6)],
+            "adults_old": [int((old & (people.income_band == b)).sum()) for b in range(1, 6)]}
     pl = {}
     for code, line in ins.products.items():
         p = line.price_list
@@ -214,6 +220,7 @@ def setup_view() -> str:
         "step": st.step, "status": ins.status,
         "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
         "products": pl, "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
+        "staffing": staffing_view(st, ins),
         "staff": ops.staff, "hires_arriving": ops.hires_arriving, "underwriting": ops.underwriting, "rating": ops.rating,
         "office": {"size": ops.office_size, "owned": ops.office_owned, "moving_to": ops.office_move_to,
                    "building_value": ops.building_value},
@@ -230,9 +237,18 @@ def setup_view() -> str:
                   "offices": oa.offices, "broker_fee": oa.broker_fee, "launch_cover": oa.launch_cover,
                   "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years},
         # facts the Decisions tabs explain (marketing reach, channels, underwriting, staff capacity), straight from the assumptions
-        "ops_info": {"marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
+        "adv_info": {
+            "fees": {"industry_stats": oa.fee_industry_stats, "mortality_study": oa.fee_mortality_study, "lapse_study": oa.fee_lapse_study,
+                     "expense_survey": oa.fee_expense_survey, "rate_outlook": oa.fee_rate_outlook, "lapse_survey": w.lapse.survey_fee},
+            "offices": [{"size": n, "desks": d, "move": m, "rent_desk_month": r, "price": dict(oa.purchase_prices).get(n)} for n, d, m, r in oa.offices],
+            "desks_used": oa.head_office_desks + sum(ops.staff.values()) + sum(ops.hires_arriving.values()), "head_office_desks": oa.head_office_desks,
+            "prime": _rates.prime(st), "mortgage_margin": oa.mortgage_margin, "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years,
+            "sub_spreads": list(oa.sub_spreads), "sub_cap": oa.sub_cap, "sub_years": oa.sub_years, "standby_fee": oa.standby_fee, "standby_min_cover": oa.standby_min_cover,
+            "maintenance": oa.maintenance, "property_growth": oa.property_growth, "sell_cost": oa.sell_cost, "launch_cover": oa.launch_cover,
+            "scr": ins.scr, "year_start": st.step % st.config.steps_per_year == 0},
+        "ops_info": {"pool": pool, "marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
                      "direct_old_age": w.market.direct_old_age, "direct_old_factor": w.market.direct_old_factor, "broker_pref": w.market.broker_pref,
-                     "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
+                     "grad_output": oa.grad_output, "inflation": oa.inflation, "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
                      "medical_full": oa.medical_full, "medical_simplified": oa.medical_simplified, "decline_threshold": oa.decline_threshold, "rate_threshold": oa.rate_threshold, "rate_share": oa.rate_share, "rate_cap": oa.rate_cap, "rate_decline": oa.rate_decline,
                      "uw_units": dict(UW_UNITS), "dt": st.config.dt, "recruit_share": oa.recruit_share, "severance_months": oa.severance_months,
                      "scale_max": oa.scale_max, "lapse_broker": list(w.lapse.w_broker), "lapse_direct": list(w.lapse.w_direct)},
@@ -242,12 +258,43 @@ def setup_view() -> str:
     })
 
 
+def staffing_view(st, ins) -> dict:
+    """What the Staffing tab needs: pay against the market, study support, team capacity, leaving chances, last quarter's events."""
+    from deathstrain.operations import cost_index, team_capacity
+    from deathstrain.game_state import TEAMS
+    oa, ops = st.world.ops, ins.operations
+    idx = cost_index(st.step, st.config.dt, oa)
+    ratios = (0.8, 0.9, 1.0, 1.1, 1.2, 1.4)
+    return {"founders": ops.founders, "pay": ops.pay, "study": ops.study, "events": ops.staff_events,
+            "market_pay": {r: oa.salary(r) * idx for r in ROLES},
+            "your_pay": {r: oa.salary(r, ops.pay[r]) * idx for r in ROLES},
+            "team_capacity": {t: team_capacity(ops, oa, t) for t in TEAMS},
+            "quit_chance": {r: oa.quit_chance(r, ops.pay[r], ops.study.get(r.split("_", 1)[-1], "off")) for r in ROLES},
+            "quit_by_pay": {"ratios": ratios, "actuary": [oa.quit_chance("actuary_pricing", x, "off") for x in ratios],
+                            "underwriter": [oa.quit_chance("underwriter", x, "off") for x in ratios],
+                            "operations": [oa.quit_chance("operations", x, "off") for x in ratios],
+                            "graduate": [oa.quit_chance("grad_pricing", x, "standard") for x in ratios]},
+            "study_levels": [{"level": n, "cost": c, "work": w, "chance": ch} for n, c, w, ch in oa.study_levels],
+            "grad_output": oa.grad_output, "grad_per_actuary": oa.grad_per_actuary}
+
+
 def research_view() -> str:
     """What the player has bought: the report findings the Decisions page shows (expense survey), with the fee and step bought."""
     st = G["market"].state
     ins = st.insurers[PLAYER]
     return _dumps({"bought": ins.operations.research_bought, "expense_survey": ins.research_findings.get("expense_survey"),
                    "fee_expense_survey": st.world.ops.fee_expense_survey, "step": st.step})
+
+
+def table_stats() -> str:
+    """Death rates per 1,000 of each pricing table at a few entry ages, policy year 1 and year 5, male and female (for the pricing basis aid)."""
+    from deathstrain.tables import q_path
+    w = G["market"].state.world
+    ages = (25, 35, 45, 55, 65)
+    out = {}
+    for name, (m, f) in w.bases.items():
+        out[name] = {sx: {str(a): [float(q_path(b, a, 5)[0]) * 1000, float(q_path(b, a, 5)[4]) * 1000] for a in ages} for sx, b in (("male", m), ("female", f))}
+    return _dumps({"ages": ages, "tables": out})
 
 
 def rate_view() -> str:

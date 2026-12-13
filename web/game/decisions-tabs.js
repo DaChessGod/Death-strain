@@ -3,7 +3,7 @@
 // Rule (Devon, 13 Dec): wherever a feature will come through an upgrade, show it as locked with how it might be reached.
 import { INCOME } from "./market.js";
 import { COLORS, lineChart } from "./charts.js";
-import { $, N, P, R } from "./ui.js";
+import { $, N, P, R, Rm } from "./ui.js";
 import { q, tip } from "./decisions-help.js";
 
 /** A block of "locked" teasers. items: [{ name, what, how }]. These are planned or documented ideas, not built. */
@@ -11,8 +11,21 @@ export const locked = (items, title = "Unlocks later") => `<div class="locked"><
   ${items.map((i) => `<div class="lk-item" tabindex="0" data-tip="${tip(`<b>${i.name}</b><p>${i.what}</p><p class='note'>How you might get there: ${i.how}</p>`)}"><b>${i.name}</b><span>${i.how}</span></div>`).join("")}</div>`;
 
 const reachFactor = (v, budget) => 1 - Math.exp(-budget / v.ops_info.marketing_m0);
-const bars = (rows) => `<table class="reach"><thead><tr><th>Income a month</th><th>Broker</th><th>Direct</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.name}</td>
-  <td><i class="bar b" style="width:${(r.b * 100).toFixed(0)}%"></i> ${P(r.b, 0)}</td><td><i class="bar d" style="width:${(r.d * 100).toFixed(0)}%"></i> ${P(r.d, 1)}</td></tr>`).join("")}</tbody></table>`;
+// People who could consider you: uninsured adults of buying age (ops_info.pool) times the chance each is reached. Reached is not bought.
+const reachRows = (v, f) => {
+  const o = v.ops_info, pl = o.pool;
+  return INCOME.map((x, i) => {
+    const n = pl.adults[i], old = pl.adults_old[i], d = o.reach_direct[i] * f;
+    return { name: x.short, n, b: o.reach_broker[i], d, bn: n * o.reach_broker[i], dn: (n - old + old * o.direct_old_factor) * d };
+  });
+};
+const bars = (rows) => {
+  const tot = rows.reduce((a, r) => ({ n: a.n + r.n, bn: a.bn + r.bn, dn: a.dn + r.dn }), { n: 0, bn: 0, dn: 0 });
+  return `<table class="reach"><thead><tr><th>Income a month</th><th>Uninsured adults</th><th>Broker reaches</th><th>Direct reaches</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.name}</td><td>${N(r.n)}</td>
+  <td><i class="bar b" style="width:${(r.b * 100).toFixed(0)}%"></i> ${P(r.b, 0)} <span class="note">(${N(r.bn)})</span></td><td><i class="bar d" style="width:${(r.d * 100).toFixed(0)}%"></i> ${P(r.d, 1)} <span class="note">(${N(r.dn)})</span></td></tr>`).join("")}
+  <tr><td><b>All</b></td><td><b>${N(tot.n)}</b></td><td><b>${N(tot.bn)}</b></td><td><b>${N(tot.dn)}</b></td></tr></tbody></table>
+  <p class="note">Numbers are people in the game's population who are uninsured and of buying age, and how many of them each channel puts your products in front of (the two overlap). <b>Reached is not sold:</b> a reached person only <i>considers</i> you. Whether they buy at all, and whether they pick you over rival insurers, depends on your price against theirs.</p>`;
+};
 
 const ch = (rep, i) => (Array.isArray(rep?.new_business) ? rep.new_business[i] : null);
 const lastQuarter = (rep, extra = "") => rep ? `<div class="info lq"><b>Last quarter:</b> ${N(rep.new_business?.reduce?.((a, b) => a + b, 0))} new policies sold${rep.lost_sales ? `, <b>${N(rep.lost_sales)} applicants lost for lack of underwriter time</b>` : ""}${rep.declined ? `, ${N(rep.declined)} declined at underwriting` : ""}.${extra}</div>` : `<div class="note lq">Nothing to compare yet: results from the last quarter appear here after you run one.</div>`;
@@ -21,10 +34,10 @@ const lastQuarter = (rep, extra = "") => rep ? `<div class="info lq"><b>Last qua
 export function marketingPanel(v, rep) {
   const o = v.ops_info, uw = v.staff.underwriter, cap = uw * o.uw_capacity * o.dt;
   const direct = ch(rep, 1), perPolicy = direct > 0 ? v.marketing_budget / direct : null;
-  return `<p>Marketing buys <b>reach on the direct channel</b>: the share of shoppers who ever hear of you. It is a cost every quarter, whether or not it sells. With no budget you make no direct sales at all.</p>
+  return `<p>Marketing buys <b>reach on the direct channel</b>: the share of shoppers who get to hear of you and will <b>consider</b> your cover. Reach is not a sale: a reached person still compares your price with rivals and may buy nothing. It is a cost every quarter, whether or not it sells. With no budget you make no direct sales at all.</p>
     <div class="slider"><label for="m-budget-r">Marketing budget ${q("The same number as the key lever at the top. Set it with this slider or the box up there; they move together.")}</label>
       <div style="display:flex;gap:.8rem;align-items:center"><input id="m-budget-r" type="range" min="0" max="3000000" step="50000" value="${v.marketing_budget}" style="flex:1;padding:0"><b id="mkt-amt"></b><span class="note">a quarter</span></div></div>
-    <div class="mkt-grid"><div class="card inner"><div class="note">Share of reachable shoppers you reach</div><div class="big" id="mkt-reach"></div>
+    <div class="mkt-grid"><div class="card inner"><div class="note">Share of shoppers your direct channel puts your cover in front of</div><div class="big" id="mkt-reach"></div><div class="note" id="mkt-abs"></div>
       <div class="note" id="mkt-marginal"></div></div>
       <div class="card inner"><div class="note">Reach at some budgets (diminishing returns)</div>${[250000, 500000, 1000000, 2000000].map((m) => `<div class="mini"><span>${R(m)}</span><b>${P(reachFactor(v, m), 0)}</b></div>`).join("")}</div></div>
     <p class="note">Reach = 1 − e<sup>−budget ÷ ${R(o.marketing_m0)}</sup>, so the first rand works hardest. Spend beyond what your underwriters can process turns buyers away: your <b>${uw}</b> underwriter${uw === 1 ? "" : "s"} can assess about <b>${N(cap)}</b> full applications a quarter.</p>
@@ -45,8 +58,9 @@ export function syncMarketing(v) {
   $("mkt-amt").textContent = R(m);
   $("mkt-reach").textContent = P(f, 0);
   $("mkt-marginal").textContent = `The next R100,000 adds about ${(100 * (reachFactor(v, m + 100000) - f)).toFixed(1)} points of reach.`;
-  const rows = INCOME.map((x, i) => ({ name: x.short, b: o.reach_broker[i], d: o.reach_direct[i] * f }));
-  $("mkt-by-income").innerHTML = `<div class="note" style="margin:.4rem 0">Share of each income group your direct channel reaches at this budget (broker reach for comparison; it does not depend on marketing):</div>${bars(rows)}`;
+  const rows = reachRows(v, f);
+  $("mkt-abs").innerHTML = `About <b>${N(rows.reduce((a, r) => a + r.dn, 0))}</b> of the ${N(o.pool.adults.reduce((a, b) => a + b, 0))} uninsured adults would consider you through direct (not all will buy).`;
+  $("mkt-by-income").innerHTML = `<div class="note" style="margin:.4rem 0">Who each channel reaches at this budget (broker reach does not depend on marketing):</div>${bars(rows)}`;
   if ($("m-budget-r")) $("m-budget-r").value = Math.min(3_000_000, m);
   if ($("m-brand")) {
     const b = parseFloat($("m-brand").value) || 0, effort = 1 - Math.exp(-b / o.brand_b0), g = o.brand_build * effort, a = g / (g + o.brand_decay);
@@ -71,7 +85,7 @@ export function distributionPanel(v) {
     <div class="info" style="margin:.8rem 0"><b>What signing a broker agreement does.</b> You pay the one-off ${R(v.costs.broker_fee)} fee and the broker channel switches on from the <b>next quarter</b>. From then on, brokers can sell your policies and you pay them commission only when they sell (so a broker costs nothing until it works), at the rates in Pricing. When a person can be reached by both channels, about ${P(o.broker_pref, 0)} choose the broker. You can switch the channel off again without losing the agreement.<br><b>Status:</b> ${status}</div>
     <div class="grid" style="max-width:34rem"><label class="inline"><input id="sign-broker" type="checkbox"> Sign a broker agreement ${q("One-off fee. Opens the broker channel from next quarter. Commission is then paid per policy sold.")} <em class="note">${R(v.costs.broker_fee)} one-off</em></label></div>
     <div class="note" style="margin:.6rem 0">Switch each channel on or off in the key levers at the top of this page. How far each reaches, by income group (direct at your marketing budget of ${R(v.marketing_budget)}):</div>
-    ${bars(INCOME.map((x, i) => ({ name: x.short, b: o.reach_broker[i], d: o.reach_direct[i] * f })))}
+    ${bars(reachRows(v, f))}
     ${locked([{ name: "A sales force (tied agents)", what: "Your own agents, paid a salary plus commission. A third channel with its own reach, costs and lapses.", how: "later: needs hiring and a larger office (documented in the growth design, not built)" },
       { name: "More distribution agreements", what: "Agreements with different kinds of distributors, each with its own reach and terms.", how: "not designed yet: your suggestions welcome" }])}`;
 }
@@ -127,24 +141,64 @@ export const ROLE = {
     unlocks: "Reserving-basis changes (Advanced), launches with a product actuary, and a first model upgrade." },
   actuary_pricing: { what: () => `Runs repricing, pricing-basis changes and model upgrades. Each pricing actuary does one project at a time, so more of them means changes arrive sooner.`,
     unlocks: "Model upgrades: level 1 gives the full profit-test grid with NPV, IRR and margin; level 2 adds stress tests and capital." },
+  grad_underwriter: { what: (o) => `A trainee underwriter. Adds ${o.grad_output ?? 0.4} of an underwriter's capacity, less training time, and becomes a full underwriter if you support their training.`, unlocks: "More applications processed for much less than a full underwriter." },
+  grad_operations: { what: (o) => `A trainee operations clerk. Adds ${o.grad_output ?? 0.4} of a clerk's capacity, less training time, and can become a full clerk.`, unlocks: "A bigger book looked after cheaply." },
+  grad_valuation: { what: (o) => `A graduate in the valuation team. Adds ${o.grad_output ?? 0.4} of a project a quarter, less time spent studying, and qualifies over the years if you support their exams.`, unlocks: "Capacity for the year-end work and reserving changes, and your next head of valuation." },
+  grad_pricing: { what: (o) => `A graduate in the pricing team. Adds ${o.grad_output ?? 0.4} of a project a quarter, less study time, and can qualify.`, unlocks: "Faster repricing and model upgrades at a lower cost than another qualified actuary." },
+  grad_product: { what: (o) => `A graduate in the product team. Adds ${o.grad_output ?? 0.4} of a project a quarter, less study time, and can qualify.`, unlocks: "Faster launches for the same budget, once the team has a qualified actuary." },
   actuary_product: { what: () => `Builds and launches new products, with a valuation actuary helping. A launch also needs your cover ratio at 1.5 or above.`,
     unlocks: "New products beyond level term (decreasing term, endowment), each with its own heatmap on the Market page." },
 };
 const roleTip = (r, o) => { const x = ROLE[r]; return `<b>${r.replaceAll("_", " ")}</b><p>${x.what(o)}</p><p><b>What it opens up:</b> ${x.unlocks}</p>`; };
+const TEAM_NAME = { valuation: "Valuation team", pricing: "Pricing team", product: "Product team" };
+const TEAM_ROLE = { valuation: "actuary_valuation", pricing: "actuary_pricing", product: "actuary_product" };
+const pct = (x) => `${Math.round(x * 100)}%`;
+const staffRow = (v, r, label, note = "") => {
+  const sf = v.staffing, n = v.staff[r], arr = v.hires_arriving[r];
+  return `<tr><td tabindex="0" data-tip="${tip(roleTip(r, v.ops_info))}"><b>${label}</b> ${q(roleTip(r, v.ops_info))}${note ? `<div class="note" style="font-size:.72rem">${note}</div>` : ""}</td>
+    <td>${n}${sf.founders[r] ? ` <span class="pill" data-tip="${tip("A founder is someone the company started with. Founders cannot be poached, so the company can never be left with nobody. If you let a founder go you give up that protection.")}">${sf.founders[r] === n ? "founder" : sf.founders[r] + " founder"}</span>` : ""}${arr ? ` <b class="up">(+${arr} arriving)</b>` : ""}</td>
+    <td><span class="inp"><input id="pay-${r}" type="number" min="50" max="200" step="5" value="${Math.round(sf.pay[r] * 100)}"><em>% of market</em></span><div class="note" style="font-size:.72rem">market ${Rm(sf.market_pay[r])} · you ${Rm(sf.your_pay[r])}<br>${sf.founders[r] >= n && n > 0 ? "founder: never leaves" : `${P(sf.quit_chance[r], 0)} leave each year`}</div></td>
+    <td><label class="inline">Hire <input id="hire-${r}" type="number" min="0" value="0"></label><br><label class="inline">Let go <input id="fire-${r}" type="number" min="0" value="0"></label></td>
+  </tr>`;
+};
 export function staffRows(v) {
-  return v.choices.roles.map((r) => `<tr><td tabindex="0" data-tip="${tip(roleTip(r, v.ops_info))}"><b>${r.replaceAll("_", " ")}</b> ${q(roleTip(r, v.ops_info))}<div class="note" style="font-size:.72rem">${ROLE[r].unlocks}</div></td>
-    <td>${v.staff[r]}${v.hires_arriving[r] ? ` <b class="up">(+${v.hires_arriving[r]} arriving)</b>` : ""}</td>
-    <td>${R(v.costs.salary[r])}</td><td><span class="inp"><input id="hire-${r}" type="number" min="0" value="0"><em>people</em></span></td><td><span class="inp"><input id="fire-${r}" type="number" min="0" value="0"><em>people</em></span></td></tr>`).join("");
+  const sf = v.staffing, o = v.ops_info;
+  const head = (cells) => `<tr class="grp"><td colspan="4">${cells}</td></tr>`;
+  const teams = ["valuation", "pricing", "product"].map((t) => {
+    const cap = sf.team_capacity[t], lv = sf.study_levels;
+    return head(`<b>${TEAM_NAME[t]}</b> <span class="note">can finish about <b>${cap.toFixed(1)}</b> project${cap === 1 ? "" : "s"} a quarter${v.staff[TEAM_ROLE[t]] < 1 ? " (it needs a qualified actuary first)" : ""}</span>
+      <br><label class="inline" style="margin-top:.3rem">Exam support for graduates <select id="study-${t}">${lv.map((x) => `<option value="${x.level}" ${x.level === sf.study[t] ? "selected" : ""}>${x.level === "off" ? "None" : x.level === "standard" ? "Standard" : "Full"}</option>`).join("")}</select></label> <span class="note" id="study-info-${t}"></span>`)
+      + staffRow(v, TEAM_ROLE[t], "Qualified actuary") + staffRow(v, `grad_${t}`, "Graduate", `adds ${o.grad_output ?? 0.4} of a project each, up to ${sf.grad_per_actuary} per qualified actuary`);
+  }).join("");
+  const sup = (role, name, grad) => head(`<b>${name}s</b> <span class="note">a trainee adds ${o.grad_output ?? 0.4} of a ${name.toLowerCase()}'s capacity</span><br><label class="inline" style="margin-top:.3rem">Training support <select id="study-${role}">${sf.study_levels.map((x) => `<option value="${x.level}" ${x.level === sf.study[role] ? "selected" : ""}>${x.level === "off" ? "None" : x.level === "standard" ? "Standard" : "Full"}</option>`).join("")}</select></label> <span class="note" id="study-info-${role}"></span>`)
+    + staffRow(v, role, name) + staffRow(v, grad, `Trainee ${name.toLowerCase()}`, "becomes a full " + name.toLowerCase() + " with training");
+  return teams + sup("underwriter", "Underwriter", "grad_underwriter") + sup("operations", "Operations clerk", "grad_operations");
+}
+export function syncStudy(v) {
+  if (!$("study-valuation")) return;
+  for (const t of ["valuation", "pricing", "product", "underwriter", "operations"]) {
+    const x = v.staffing.study_levels.find((l) => l.level === $(`study-${t}`).value);
+    $(`study-info-${t}`).textContent = x.level === "off" ? "Graduates and trainees never qualify and leave more often." : `${R(x.cost)} a graduate a year, ${pct(1 - x.work)} of their time studying, ${pct(x.chance)} qualify each year.`;
+  }
 }
 export function staffingPanel(v) {
-  const o = v.ops_info, queue = v.project_queue ?? [], arriving = Object.entries(v.hires_arriving).filter(([, n]) => n);
-  return `<p>Hover a job for what it does and what it makes possible. Hires arrive next quarter, cost a recruitment fee of ${P(o.recruit_share, 0)} of a year's salary, and need a desk in your office. Letting someone go costs ${o.severance_months} month of salary.</p>
+  const o = v.ops_info, sf = v.staffing, queue = v.project_queue ?? [], arriving = Object.entries(v.hires_arriving).filter(([, n]) => n);
+  const ev = sf.events, left = Object.entries(ev.left), qual = Object.entries(ev.qualified);
+  const qb = sf.quit_by_pay;
+  return `<p>The people you <b>started with</b> are <b>founders</b> and never leave, so the company can never be left with nobody. Your actuaries now work in <b>three teams</b>. A team needs at least one <b>qualified actuary</b>; <b>graduates</b> add capacity cheaply and can <b>qualify</b> over the years if you support their exams. You also <b>choose everyone's pay</b> as a percentage of the market rate, and anyone can be poached: the better you pay, the more likely they stay. Hires arrive next quarter, cost a recruitment fee of ${P(o.recruit_share, 0)} of a year's pay and need a desk. Letting someone go costs ${o.severance_months} month of pay.</p>
+    ${left.length || qual.length ? `<div class="info" style="margin-bottom:.8rem"><b>Last quarter:</b> ${qual.map(([t, n]) => `<b>${n} graduate${n === 1 ? "" : "s"} qualified</b> in ${t}`).join(", ")}${qual.length && left.length ? "; " : ""}${left.map(([r, n]) => `<b>${n} ${r.replaceAll("_", " ")}</b> left for another employer`).join(", ")}.</div>` : ""}
     ${arriving.length || queue.length ? `<div class="info" style="margin-bottom:.8rem"><b>On its way:</b> ${arriving.map(([r, n]) => `${n} ${r.replaceAll("_", " ")} arriving next quarter`).join(", ")}${arriving.length && queue.length ? "; " : ""}${queue.length ? `projects waiting for an actuary: ${queue.map((x) => x.replaceAll("_", " ")).join(", ")}` : ""}.</div>` : ""}
-    <table class="staff"><thead><tr><th>Role</th><th>Now</th><th>Cost a year</th><th>Hire</th><th>Let go</th></tr></thead><tbody>${staffRows(v)}</tbody></table>
+    <div class="scroll-x"><table class="staff"><thead><tr><th>Role</th><th>Now</th><th>Pay</th><th>Change</th></tr></thead><tbody>${staffRows(v)}</tbody></table></div>
+    <div class="card inner" style="margin:.8rem 0"><div class="hd"><h3>Market pay and who leaves</h3><span class="note">chance a person leaves in a year, by your pay against the market</span></div>
+      <div class="scroll-x"><table class="cmp"><thead><tr><th>Pay as % of market</th>${qb.ratios.map((x) => `<th>${pct(x)}</th>`).join("")}</tr></thead><tbody>
+      <tr><td>Qualified actuary</td>${qb.actuary.map((x) => `<td>${P(x, 0)}</td>`).join("")}</tr>
+      <tr><td>Graduate (with exam support)</td>${qb.graduate.map((x) => `<td>${P(x, 0)}</td>`).join("")}</tr>
+      <tr><td>Underwriter</td>${qb.underwriter.map((x) => `<td>${P(x, 0)}</td>`).join("")}</tr>
+      <tr><td>Operations clerk</td>${qb.operations.map((x) => `<td>${P(x, 0)}</td>`).join("")}</tr></tbody></table></div>
+      <p class="note">Market pay (cost to company a year, rising ${P(o.inflation ?? 0.045, 1)} a year): qualified actuary ${R(sf.market_pay.actuary_valuation)}, graduate ${R(sf.market_pay.grad_valuation)}, underwriter ${R(sf.market_pay.underwriter)}, operations clerk ${R(sf.market_pay.operations)}. Pay above the market costs more every quarter but nearly guarantees people stay; pay below saves money until they leave. Graduates who qualify move to the qualified actuary's pay setting. Exam costs are part of the actuarial salary bill.</p></div>
     <p class="note">Your office has ${v.office.size === "small" ? "a few desks" : "desks for everyone"}: see Advanced, Office, if hiring is refused for lack of space.</p>
     ${locked([{ name: "Research analyst", what: "A person on your payroll who produces industry reports for you, instead of buying each one.", how: "later: planned as a hire (about R600k a year) that produces one report a quarter" },
-      { name: "Experience team of actuaries", what: "Specialists who analyse your own deaths and costs, faster than a generalist.", how: "later extension to the actuarial teams, not built" },
-      { name: "Salary level", what: "Pay above or below the market: faster hiring and less staff turnover, at a cost.", how: "later extension, not built" }])}`;
+      { name: "Experience team of actuaries", what: "Specialists who analyse your own deaths and costs, faster than a generalist.", how: "later extension to the actuarial teams, not built" }])}`;
 }
 
 // ---------- interest rates (rates.py: CIR short rate) ----------
