@@ -1,7 +1,7 @@
 // Claude-written. Decisions screen (docs/ui-plan.md, stage 4): Core/Advanced sections, change summary, a live impact preview
 // from engine calculations (game_api.impact_preview), key considerations, one "Run quarter" button. The draft is kept.
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
-import { RES_HELP, financingPanel, officePanel, projectsPanel, reinsurancePanel, reservingIntro, syncTreaty } from "./decisions-advanced.js";
+import { RES_HELP, financingPanel, officePanel, projectsPanel, reinsurancePanel, reservingIntro, setTreatyApi, syncTreaty, treatyDecision, wireTreatyFindings } from "./decisions-advanced.js";
 import { aidButton, fillAids, livePricePanel, rescaleLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
 import { bandLabel, marketingAimBlock, marketingAim, nichePriceBlock, priceAgeScale, syncAim, syncNichePrice } from "./decisions-niche.js";
 import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncRaise, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
@@ -122,6 +122,7 @@ export async function loadDecisions(pyWorker, force = false) {
     <button class="ghost" data-act="reset">Reset to current</button>
     <button data-act="run" id="run-btn">Run quarter →</button></div>`;
   const f = $("decisions-form");
+  setTreatyApi(py, view.step); wireTreatyFindings(f, () => { syncHelp(); touched(); });
   f.oninput = f.onchange = (e) => { syncScale(e); if (e.target.id === "p-scale" || e.target.id === "p-scale-r") rescaleLive(num("p-scale")); if (e.target.id === "preset") { if (e.target.value) { applyPreset(e.target.value); $("preset-info").innerHTML = presetCard(e.target.value); e.target.value = ""; } } syncHelp(); touched(); };
   f.onclick = (e) => {
     if (e.target.closest("[data-act=reset]")) { loadDecisions(py, true); return; }
@@ -346,10 +347,7 @@ export function collectDecisions() {
   if ($("pr-model").checked) d.projects = ["model_upgrade"];
   const research = [...document.querySelectorAll(".research:checked")].map((x) => x.value);
   if (research.length) d.buy_research = research;
-  if ($("t-kind").value) {
-    d.reinsure = [{ kind: $("t-kind").value, share: num("t-share"), retention: num("t-ret"),
-      limit: num("t-lim") > 0 ? num("t-lim") : null, rate: num("t-rate"), commission: num("t-com") }];
-  }
+  if ($("t-kind").value) d.reinsure = treatyDecision();
   if ($("d-note").value.trim()) d.note = $("d-note").value.trim();
   return d;
 }

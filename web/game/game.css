@@ -333,3 +333,11 @@ details.team .chips { display: flex; gap: .4rem; flex-wrap: wrap; } .chip { font
 .t-sec ul { margin: .25rem 0 .1rem 1.1rem; padding: 0; } .t-sec li { margin: .2rem 0; }
 .tour-pop { max-height: calc(100vh - 24px); overflow-y: auto; }
 .tour-btns { position: sticky; bottom: -.9rem; background: var(--panel); padding: .5rem 0 .1rem; margin-top: .4rem; }
+
+/* findings cards (13 Dec): what we found, what it means for you, a Use it button */
+.finding { border: 1px solid rgba(255,255,255,.14); border-radius: 8px; padding: .7rem .85rem; margin: .8rem 0; display: flex; flex-direction: column; gap: .55rem; }
+.finding.pinned { border-color: rgba(45,212,191,.45); } .finding.stale { opacity: .6; }
+.finding .fc-hd { display: flex; gap: .8rem; align-items: baseline; flex-wrap: wrap; justify-content: space-between; }
+.finding .fc-lab { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: rgba(45,212,191,.9); }
+.finding .fc-part p { margin: .2rem 0 0; } .finding .fc-tbl { width: 100%; margin-top: .25rem; } .finding .fc-tbl th, .finding .fc-tbl td { text-align: left; }
+.finding .fc-use { display: flex; gap: .6rem; } .finding .fc-notes summary { cursor: pointer; font-size: .85rem; }

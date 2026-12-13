@@ -31,6 +31,7 @@ import numpy as np
 from deathstrain.game_state import Insurer, State
 from deathstrain.operations import UW_CODE, broker_open, choose_levels, marketing_factor_by_age, scale_factor, underwrite
 from deathstrain.policies import CHANNELS
+from deathstrain.reinsurers import retained_amount, retention_limit
 from deathstrain.state import assumption, rng_for
 from deathstrain.valuation import age_index, term_index
 
@@ -49,8 +50,8 @@ class MarketAssumptions:
     broker_pref: float = assumption(0.5, "A-MKT-BPREF", "Chance of buying through the broker when both channels reach the person")
     product_mix: tuple = assumption((("level_term", 1.0),), "A-MKT-PMIX", "Demand for each product type among buyers")
     sa_probs_by_band: tuple = assumption(
-        ((0.70, 0.25, 0.05, 0.00), (0.50, 0.35, 0.13, 0.02), (0.40, 0.35, 0.20, 0.05),
-         (0.25, 0.35, 0.30, 0.10), (0.15, 0.30, 0.35, 0.20)),
+        ((0.70, 0.25, 0.05, 0.00, 0.00), (0.50, 0.35, 0.13, 0.02, 0.00), (0.40, 0.35, 0.20, 0.04, 0.01),
+         (0.25, 0.35, 0.30, 0.09, 0.01), (0.15, 0.30, 0.35, 0.18, 0.02)),
         "A-MKT-SA", "Probability of each sum insured (sim.sum_insured_choices) by income band 1 to 5")
     term_age_cuts: tuple = assumption((35.0, 50.0), "A-MKT-TERMCUT", "Ages that split the term-demand groups")
     term_probs_by_age: tuple = assumption(
@@ -114,7 +115,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     """
     cfg, w, people, pol = state.config, state.world, state.people, state.policies
     ma, sim = w.market, w.sim
-    out = {ins.id: {"channel": np.zeros(0, int), "age": np.zeros(0), "lost": 0, "declined": 0, "rated": 0, "medical": 0.0,
+    out = {ins.id: {"channel": np.zeros(0, int), "age": np.zeros(0), "lost": 0, "declined": 0, "rated": 0, "medical": 0.0, "over_retention": 0,
                     "uw_units": 0.0, "uw_capacity": 0.0} for ins in state.insurers.values()}
     if not open_ins:
         return out
@@ -187,6 +188,11 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
         loading = (uw["loading"] * (1.0 + adj))[uw["accept"]]
         uw_code = np.asarray([UW_CODE[lv] for lv in levels])[uw["accept"]]
         idx, chan = idx[uw["accept"]], chan[uw["accept"]]
+        if idx.size:  # cover above the retention limit is only written when a treaty takes the excess (reinsurers.py)
+            kept = retained_amount(ins.treaties, k, sa[idx].astype(float), prod_index[idx, j], tuple(ins.products))
+            ok = kept <= retention_limit(ins)
+            out[ins.id]["over_retention"] = int((~ok).sum())
+            idx, chan, loading, uw_code = idx[ok], chan[ok], loading[ok], uw_code[ok]
         if not idx.size:
             continue
         rev = np.asarray([1 if line.reviewable else 0 for line in ins.products.values()], dtype=np.uint8)
