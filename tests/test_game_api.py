@@ -28,3 +28,30 @@ def test_unknown_decision_field_rejected():
         assert "unsupported" in str(e)
     else:
         raise AssertionError("expected ValueError")
+
+
+def test_full_decisions_apply_and_show_in_setup_view():
+    game_api.new_game(json.dumps(CFG))
+    v = json.loads(game_api.setup_view())
+    assert v["first_set_up"]
+    a = {**v["products"]["level_term"]["assumptions"], "margin": 0.3}
+    game_api.step(json.dumps({
+        "products": {"level_term": {"assumptions": a}}, "marketing_budget": 300_000, "hire": {"underwriter": 1},
+        "reinsure": [{"kind": "quota_share", "share": 0.3, "commission": 0.2, "limit": None}],
+        "underwriting": {"direct": "simplified"}}))
+    v2 = json.loads(game_api.setup_view())
+    assert not v2["first_set_up"] and v2["marketing_budget"] == 300_000
+    assert v2["treaties"][0]["kind"] == "quota_share" and v2["hires_arriving"]["underwriter"] == 1
+    assert v2["products"]["level_term"]["rates_term20"]["male"][0] > v["products"]["level_term"]["rates_term20"]["male"][0]
+
+
+def test_market_profit_test_and_log():
+    game_api.new_game(json.dumps(CFG))
+    mv = json.loads(game_api.market_view())
+    assert mv["rate_ages"] == [25, 35, 45, 55] and mv["segments"]
+    pt = json.loads(game_api.profit_test("level_term", 0, 40, 20, 500_000, 2))
+    assert pt["metrics"]["npv"] == pt["metrics"]["npv"] and pt["stresses"] and pt["capital"]
+    game_api.step("{}")
+    game_api.step("{}")
+    rows = json.loads(game_api.log())
+    assert [r["n"] for r in rows] == [1, 2] and rows[0]["premiums"] > 0  # starter marketing default sells

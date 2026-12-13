@@ -1,5 +1,10 @@
 // Claude-written. Game shell: talks to web/py/game_api.py through PyWorker.game().
 import { PyWorker } from "../lib/py-worker.js";
+import { showHistory } from "./postmortem.js";
+import { runProfit } from "./profit.js";
+import { showMarket } from "./market.js";
+import { closeMaths, showReport } from "./report.js";
+import { collectDecisions, loadDecisions } from "./decisions.js";
 
 const $ = (id) => document.getElementById(id);
 const AUTOSAVE = "deathstrain.autosave.v1";
@@ -12,6 +17,8 @@ function show(screen) {
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== screen;
   for (const t of document.querySelectorAll(".tab")) t.setAttribute("aria-current", String(t.dataset.screen === screen));
   if (screen === "market") refreshMarket();
+  if (screen === "history") showHistory(py, summary);
+  if (screen === "decisions") loadDecisions(py).catch((e) => ($("decisions-form").textContent = "Failed: " + e.message));
 }
 
 function busy(msg) {
@@ -55,7 +62,7 @@ async function newGame() {
   try {
     summary = await py.game("new_game", JSON.stringify(cfg));
     await autosave();
-    render(); show("play");
+    render(); show("market");
   } catch (e) { alert("Could not start: " + e.message); }
   busy(null); render();
 }
@@ -67,21 +74,22 @@ async function loadSave(text) {
   busy(null); render();
 }
 
-async function stepOnce() {
+async function stepOnce(withDecisions) {
+  const dec = withDecisions ? collectDecisions() : {};
   busy("Running the quarter…");
   try {
-    const out = await py.game("step", "{}");
+    const out = await py.game("step", JSON.stringify(dec));
     summary = out.summary;
-    $("last").textContent = JSON.stringify(out.report, null, 1).slice(0, 4000) + "\n…";
+    showReport(out.report);
     await autosave();
-  } catch (e) { alert("Step failed: " + e.message); }
+    $("run-err").textContent = "";
+    busy(null); render(); show(summary.status === "ruined" || summary.game_over ? "history" : "play"); return;
+  } catch (e) { $("run-err").textContent = "Refused: " + e.message; if (withDecisions) alert("Refused: " + e.message); }
   busy(null); render();
 }
 
 async function refreshMarket() {
-  $("mkt").textContent = "Loading…";
-  const m = await py.game("market_view", 5);
-  $("mkt").textContent = JSON.stringify(m, null, 1);
+  await showMarket(py);
 }
 
 function updateSizeNote() {
@@ -94,7 +102,10 @@ function updateSizeNote() {
 async function main() {
   document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => show(t.dataset.screen)));
   $("go").onclick = newGame;
-  $("step").onclick = stepOnce;
+  $("step").onclick = () => stepOnce(false);
+  $("drawer-close").onclick = closeMaths;
+  $("pt-run").onclick = () => runProfit(py);
+  $("run").onclick = () => stepOnce(true);
   $("n_lives").oninput = updateSizeNote; updateSizeNote();
   $("import").onclick = () => $("file").click();
   $("file").onchange = async (e) => { const f = e.target.files[0]; if (f) await loadSave(await f.text()); };
