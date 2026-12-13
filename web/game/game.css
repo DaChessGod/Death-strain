@@ -235,3 +235,24 @@ details.grp[open] summary { margin-bottom: .6rem; }
 .filters { display: flex; gap: .6rem; margin: .5rem 0; flex-wrap: wrap; }
 .flash { outline: 2px solid #e0a63a; outline-offset: 2px; transition: outline-color 1s; }
 @media (max-width: 900px) { .model { grid-template-columns: 1fr; } .mtoc { position: static; } }
+
+/* tooltips (tip.js): any element with data-tip */
+[data-tip] { cursor: help; }
+th[data-tip] { text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }
+.tip { position: fixed; z-index: 80; max-width: 22rem; background: #0b1224; border: 1px solid var(--line2); border-radius: 8px; padding: .55rem .75rem;
+  font-size: .82rem; line-height: 1.45; color: var(--fg); box-shadow: 0 8px 24px rgba(0,0,0,.5); pointer-events: none; font-weight: 400; text-align: left; }
+.tip p { margin: .25rem 0; } .tip b { color: #fff; } .tip .note { color: var(--muted); }
+
+/* guided page tour (tour.js) */
+#tour { position: fixed; inset: 0; z-index: 70; }
+.tour-block { position: absolute; inset: 0; background: transparent; }
+.tour-spot { position: absolute; border-radius: 10px; border: 2px solid var(--teal); box-shadow: 0 0 0 9999px rgba(5,8,16,.78); pointer-events: none; transition: all .2s ease; }
+.tour-spot[hidden] { display: block !important; left: 50%; top: 50%; width: 0; height: 0; border-color: transparent; }
+.tour-pop { position: absolute; width: min(26rem, calc(100vw - 24px)); background: var(--panel); border: 1px solid var(--teal); border-radius: 12px; padding: .9rem 1.1rem;
+  box-shadow: 0 12px 40px rgba(0,0,0,.6); }
+.tour-pop h3 { font-size: 1.05rem; margin: .1rem 0 .4rem; }
+.tour-body p { margin: .4rem 0; } .tour-body ul { margin: .3rem 0 .3rem 1.1rem; padding: 0; }
+.tour-btns { display: flex; gap: .5rem; align-items: center; margin-top: .8rem; flex-wrap: wrap; }
+.tour-btns button { padding: .4rem .9rem; }
+label[data-tip] > span:first-child { text-decoration: underline dotted var(--faint); text-underline-offset: 3px; width: fit-content; }
+td[data-tip] { text-decoration: underline dotted var(--faint); text-underline-offset: 3px; }

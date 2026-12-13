@@ -2,7 +2,9 @@
 import { PyWorker } from "../lib/py-worker.js";
 import { showHistory } from "./postmortem.js";
 import { openProfit, runProfit, staleProfit } from "./profit.js";
-import { showMarket } from "./market.js";
+import { replayMarketTour, showMarket } from "./market.js";
+import { resetTours, stopTour } from "./tour.js";
+import { initTips } from "./tip.js";
 import { showModel } from "./model.js";
 import { closeMaths, showReport } from "./report.js";
 import { openExplain, setExplainLoader } from "./explain.js";
@@ -25,7 +27,7 @@ const SCREENS = {
 let py, summary = null, savedAt = null, current = "start";
 
 function show(screen) {
-  current = screen;
+  current = screen; stopTour();
   showError(null);
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== screen;
   for (const t of document.querySelectorAll(".nav[data-screen]")) t.setAttribute("aria-current", String(t.dataset.screen === screen));
@@ -166,6 +168,7 @@ async function main() {
     t.addEventListener("click", () => show(t.dataset.screen));
   });
   $("logo-ico").innerHTML = HEART; $("exportsave").innerHTML = ICON.save + "<span>Download save</span>"; $("help").innerHTML = ICON.help + "<span>Guide</span>";
+  initTips();
   setInterval(() => { if (savedAt) $("autosaved").innerHTML = autosavedText(); }, 20000);
   $("decisions").addEventListener("click", (e) => { if (e.target.closest("[data-act=run]")) runQuarter(); });
   // Metric explainers link here: document.dispatchEvent(new CustomEvent("model", { detail: { section: "tax", tag: "A-TAX-CAP" } }))
@@ -181,8 +184,9 @@ async function main() {
     const g = e.target.closest("[data-guide]"); if (!g) return;
     if (g.dataset.guide === "skip" || g.dataset.guide === "done") { setGuide(true); refreshGuide(); if (current === "play") refreshPlay(); }
     if (g.dataset.guide === "goto") show("decisions");
+    if (g.dataset.guide === "tour") replayMarketTour();
   });
-  $("help").onclick = () => { setGuide(false); if (summary) show(summary.played_steps === 0 ? "market" : "play"); toast("Guide switched back on. It covers your first year."); };
+  $("help").onclick = () => { setGuide(false); resetTours(); if (summary) show(summary.played_steps === 0 ? "market" : "play"); toast("Guide switched back on. It covers your first year."); };
   // every [data-explain] element opens its explainer in the drawer; [data-goto-screen] links jump to a screen
   setExplainLoader(async () => {
     if (!summary) return {};
@@ -213,8 +217,15 @@ async function main() {
   py = new PyWorker({ onProgress: (m) => busy(m.message) });
   await py.init();
   const o = await py.game("options");
-  $("rivals").tBodies[0].innerHTML = o.rivals.map((r) =>
-    `<tr><td>${r.name}</td><td>${r.entry}</td><td>${r.kind}</td><td>${pct(r.margin)}</td></tr>`).join("");
+  const KIND = {
+    naive: ["Fixed", "<b>Fixed prices.</b> Sets its price as cost plus its margin and never changes it, however its claims turn out."],
+    credibility: ["Adaptive", "<b>Adaptive prices.</b> Each year end it compares its actual claims with what it expected. Once it has enough experience to trust, it moves its prices towards what the claims say."],
+  };
+  const ENTRY = { incumbent: "Incumbent", startup: "Start-up" };
+  $("rivals").tBodies[0].innerHTML = o.rivals.map((r) => {
+    const [k, t] = KIND[r.kind] ?? [r.kind, ""];
+    return `<tr><td>${r.name}</td><td>${ENTRY[r.entry] ?? r.entry}</td><td tabindex="0" data-tip="${t.replaceAll('"', "&quot;")}">${k}</td><td>${pct(r.margin)}</td></tr>`;
+  }).join("");
   busy(null); updateTabs(); show("start");
 }
 main().catch((e) => { $("loading").hidden = false; $("loading").classList.add("err"); $("loading-msg").textContent = "Failed to start: " + e.message; });
