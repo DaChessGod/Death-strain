@@ -38,13 +38,28 @@ UNDERWRITING_LEVELS = ("full", "simplified", "none")
 OFFICE_SIZES = ("small", "medium", "large", "head_office")
 ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "actuary_product")
 PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade")
-RESEARCH_REPORTS = ("industry_stats", "mortality_study", "lapse_study", "expense_survey")
+RESEARCH_REPORTS = (
+    "industry_stats", "mortality_study", "lapse_study", "expense_survey",
+    "lapse_survey",  # why people lapse (price rise, competitor, hardship); feeds lapse-supported pricing
+)
+# Reinsurance (Devon, 13 Dec): proportional, excess of loss, and aggregate versions.
+#   quota_share      cede a fixed share of every policy's premium and claims
+#   surplus          cede the part of each sum insured above a retention (a line), pro rata
+#   xol_per_risk     recover the part of one life's claim above a retention, up to a limit
+#   xol_per_event    recover above a retention when several lives die in one event (catastrophe)
+#   aggregate_xol    recover when total claims in a year pass a retention (stop loss)
+#   aggregate_quota_share  a quota share with an annual cap on what the reinsurer pays
+TREATY_KINDS = (
+    "quota_share", "surplus", "xol_per_risk", "xol_per_event", "aggregate_xol",
+    "aggregate_quota_share",
+)
+PROPORTIONAL_KINDS = ("quota_share", "surplus", "aggregate_quota_share")
 PRICE_AGES = np.arange(18, 66)  # entry age last birthday, 18..65
 PRICE_TERMS = (10, 15, 20)
 LEDGER_LINES = (
     "salaries_underwriter", "salaries_operations", "salaries_actuary", "medical_evidence",
     "outsourcing", "rent", "building_upkeep", "head_office", "marketing", "commission_initial",
-    "commission_renewal", "research", "interest", "one_offs", "tax",
+    "commission_renewal", "research", "interest", "one_offs", "tax", "reinsurance_premium",
 )
 N_CHANNELS = len(CHANNELS)
 
@@ -135,6 +150,57 @@ class ProductLine:
         _need(self.price_list.shape == empty_price_list().shape,
               f"{self.code}: price list must have shape {empty_price_list().shape}")
         _need(not (self.price_list < 0).any(), f"{self.code}: negative rate in price list")
+
+
+# ---------------------------------------------------------------------------
+# Reinsurance
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Treaty:
+    """One reinsurance treaty. Which fields matter depends on `kind` (see TREATY_KINDS).
+
+    share:       quota share and aggregate quota share, 0 < share <= 1 ceded
+    retention:   surplus (line, rand), the XOLs and aggregate XOL (rand)
+    limit:       most the reinsurer pays per claim/event (XOL) or per year (aggregate kinds)
+    rate:        XOL and aggregate XOL: premium as a share of the insurer's subject premium
+                 (proportional kinds pay the ceded share of premium instead, so rate is unused)
+    commission:  reinsurance commission paid back on ceded premium (proportional kinds)
+    products:    product codes covered; empty = all
+    """
+
+    kind: str
+    share: float = 0.0
+    retention: float = 0.0
+    limit: float = float("inf")
+    rate: float = 0.0
+    commission: float = 0.0
+    products: tuple[str, ...] = ()
+    start_step: int = 0
+    term_steps: int = 4
+
+    def __post_init__(self) -> None:
+        _need(self.kind in TREATY_KINDS, f"treaty kind must be one of {TREATY_KINDS}")
+        _need(self.retention >= 0 and self.limit > 0, "retention >= 0 and limit > 0")
+        _need(0 <= self.rate < 5 and 0 <= self.commission < 1, "bad rate or commission")
+        _need(self.start_step >= 0 and self.term_steps >= 1, "bad treaty timing")
+        if self.kind in ("quota_share", "aggregate_quota_share"):
+            _need(0 < self.share <= 1, "quota share needs 0 < share <= 1")
+        if self.kind == "surplus":
+            _need(self.retention > 0, "surplus needs a retention (the line)")
+        if self.kind in ("xol_per_risk", "xol_per_event", "aggregate_xol"):
+            _need(self.retention > 0 and np.isfinite(self.limit),
+                  "an excess of loss treaty needs a retention and a finite limit")
+        if self.kind == "aggregate_quota_share":
+            _need(np.isfinite(self.limit), "aggregate quota share needs an annual cap (limit)")
+
+    @property
+    def proportional(self) -> bool:
+        return self.kind in PROPORTIONAL_KINDS
+
+    def active_at(self, step: int) -> bool:
+        return self.start_step <= step < self.start_step + self.term_steps
 
 
 # ---------------------------------------------------------------------------
@@ -242,6 +308,9 @@ class Insurer:
     channels_on: dict[str, bool] = field(default_factory=lambda: {"broker": False, "direct": True})
     marketing_budget: float = 0.0  # rand per step
     operations: Operations = field(default_factory=Operations)
+    treaties: list[Treaty] = field(default_factory=list)
+    # results of bought research, filled in by sim.py (e.g. {"lapse_survey": {...}})
+    research_findings: dict[str, object] = field(default_factory=dict)
 
     @property
     def free_assets(self) -> float:
@@ -275,6 +344,7 @@ class Insurer:
         self.exp_last.check()
         self.exp_cum.check()
         self.operations.check()
+        _need(set(self.research_findings) <= set(RESEARCH_REPORTS), "unknown research finding")
 
 
 # ---------------------------------------------------------------------------
@@ -320,8 +390,13 @@ class Decisions:
     sign_broker: bool = False
     buy_research: tuple[str, ...] = ()
     projects: tuple[str, ...] = ()  # project kinds to queue
+    reinsure: tuple[Treaty, ...] = ()  # new treaties to take out
+    cancel_treaties: tuple[int, ...] = ()  # indexes into Insurer.treaties to end now
+    note: str = ""  # the player's own reasons; kept in history, never read by the engine
 
     def __post_init__(self) -> None:
+        _need(isinstance(self.note, str) and len(self.note) <= 2000, "note must be text up to 2,000 characters")
+        _need(all(isinstance(t, Treaty) for t in self.reinsure), "reinsure takes Treaty objects")
         _need(all(r in ROLES for r in (*self.hire, *self.fire)), "unknown role")
         _need(all(v >= 0 for v in (*self.hire.values(), *self.fire.values())), "negative hire/fire")
         _need(all(c in CHANNELS and lvl in UNDERWRITING_LEVELS
@@ -399,6 +474,9 @@ class Report:
     expenses: float = 0.0
     overhead: float = 0.0
     investment_income: float = 0.0
+    reinsurance_premium: float = 0.0
+    reinsurance_recoveries: float = 0.0
+    reinsurance_commission: float = 0.0
     ledger: dict[str, float] = field(default_factory=dict)  # LEDGER_LINES
     unit_costs: dict[str, float] = field(default_factory=dict)  # I_hat, e_hat, f_hat, ...
     marketing_per_direct_policy: float = float("nan")

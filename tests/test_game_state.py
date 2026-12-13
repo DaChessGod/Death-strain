@@ -178,3 +178,66 @@ def test_report_has_no_hidden_fields():
 def test_roles_are_the_growth_md_roles():
     assert set(ROLES) == {"underwriter", "operations", "actuary_valuation", "actuary_pricing",
                           "actuary_product"}
+
+
+# --- reinsurance, lapse survey, notes (added 13 Dec after Devon's answers) ---
+
+from deathstrain.game_state import RESEARCH_REPORTS, TREATY_KINDS, Treaty
+
+
+def test_every_treaty_kind_can_be_built():
+    Treaty("quota_share", share=0.3, commission=0.2)
+    Treaty("surplus", retention=1e6)
+    Treaty("xol_per_risk", retention=1e6, limit=4e6, rate=0.02)
+    Treaty("xol_per_event", retention=2e6, limit=1e7, rate=0.005)
+    Treaty("aggregate_xol", retention=5e6, limit=2e7, rate=0.03)
+    Treaty("aggregate_quota_share", share=0.5, limit=1e7)
+    assert len(TREATY_KINDS) == 6
+
+
+@pytest.mark.parametrize("bad", [
+    lambda: Treaty("magic"),
+    lambda: Treaty("quota_share", share=0),
+    lambda: Treaty("quota_share", share=1.2),
+    lambda: Treaty("surplus"),
+    lambda: Treaty("xol_per_risk", retention=1e6),  # no finite limit
+    lambda: Treaty("aggregate_quota_share", share=0.5),  # no cap
+    lambda: Treaty("quota_share", share=0.5, term_steps=0),
+])
+def test_bad_treaties_refused(bad):
+    with pytest.raises(ValueError):
+        bad()
+
+
+def test_treaty_activity_window_and_type():
+    t = Treaty("quota_share", share=0.5, start_step=4, term_steps=4)
+    assert not t.active_at(3) and t.active_at(4) and t.active_at(7) and not t.active_at(8)
+    assert t.proportional and not Treaty("aggregate_xol", retention=1.0, limit=2.0).proportional
+
+
+def test_decisions_carry_treaties_and_note():
+    t = Treaty("quota_share", share=0.3)
+    d = Decisions(reinsure=(t,), cancel_treaties=(0,), note="Cutting strain on the new endowment")
+    assert d.reinsure[0] is t and d.note.startswith("Cutting")
+    with pytest.raises(ValueError):
+        Decisions(reinsure=("quota_share",))
+    with pytest.raises(ValueError):
+        Decisions(note="x" * 2001)
+
+
+def test_lapse_survey_is_a_buyable_report_with_a_findings_slot():
+    assert "lapse_survey" in RESEARCH_REPORTS
+    Decisions(buy_research=("lapse_survey",))
+    s = make_state()
+    ins = s.insurers["You"]
+    ins.research_findings["lapse_survey"] = {"price_rise": 0.4}
+    ins.treaties.append(Treaty("quota_share", share=0.2))
+    s.check()
+    ins.research_findings["tea_leaves"] = 1
+    with pytest.raises(ValueError):
+        s.check()
+
+
+def test_report_has_reinsurance_lines():
+    r = Report(step=0, insurer=0)
+    assert r.reinsurance_premium == r.reinsurance_recoveries == r.reinsurance_commission == 0.0
