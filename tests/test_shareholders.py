@@ -47,7 +47,7 @@ def test_justified_p_ev_and_the_payout_teaching_point():
     assert justified_p_ev(0.10, 0.0)[0] == pytest.approx(0.04 / 0.06)
     # RoEV 20% > CoE: keeping profit is worth more than paying it out
     assert justified_p_ev(0.20, 0.0)[0] > justified_p_ev(0.20, 1.0)[0]
-    assert justified_p_ev(-0.3, 0.0)[0] == 0.5 and justified_p_ev(0.9, 0.0)[0] == 3.0
+    assert justified_p_ev(-0.3, 0.0)[0] == 0.5 and justified_p_ev(0.9, 0.0)[0] == 2.0
     assert justified_p_ev(float("nan"), 0.0)[0] == 0.5
 
 
@@ -61,12 +61,22 @@ def test_solvency_factor():
 
 def test_year_returns_full_year_and_annualised_part_year():
     # a year of quarters: EV 100 -> 110 with 5 paid out and 2 raised: earnings 13, payout 5/13
-    roev, payout = year_returns([100, 101, 103, 106, 110], [(0, 0), (5, 0), (0, 2), (0, 0)], 4)
+    roev, business, payout = year_returns([100, 101, 103, 106, 110], [(0, 0), (5, 0), (0, 2), (0, 0)], 4)
     assert roev == pytest.approx(0.13) and payout == pytest.approx(5 / 13)
+    assert business == pytest.approx(0.13)  # no spare capital: the business is the whole company
     # two quarters only: 100 -> 102, annualised (1.02)^2 - 1
-    roev, _ = year_returns([100, 101, 102], [(0, 0), (0, 0)], 4)
+    roev, _, _ = year_returns([100, 101, 102], [(0, 0), (0, 0)], 4)
     assert roev == pytest.approx(1.02 ** 2 - 1)
     assert np.isnan(year_returns([100], [], 4)[0])
+
+
+def test_business_return_takes_out_what_spare_capital_earned():
+    # EV 100 -> 110 over a year, 80 of it spare capital earning 6% after tax: 4.8 of the 10 is the spare
+    # capital's; the business (EV 20) earned 5.2, so business RoEV = 5.2 / 20 = 26%
+    roev, business, _ = year_returns([100, 0, 0, 0, 110], [(0, 0)] * 4, 4, [80, 0, 0, 0, 85], 0.06)
+    assert roev == pytest.approx(0.10) and business == pytest.approx(5.2 / 20)
+    # all spare capital: no business to value
+    assert np.isnan(year_returns([100, 102], [(0, 0)], 4, [100, 102], 0.06)[1])
 
 
 @pytest.fixture(scope="module")
@@ -90,6 +100,12 @@ def test_reports_carry_a_consistent_ev_and_price(game):
     # the price moved halfway from last step's price to this step's fair price
     prev = game.history[-2].reports["You"].shares.price
     assert s.price == pytest.approx(prev + 0.5 * (s.fair_price - prev))
+    # spare capital at face, the business at P/EV
+    assert s.required_capital == pytest.approx(1.5 * ins.scr)
+    assert s.spare_capital == pytest.approx(max(0.0, s.net_worth - 1.5 * ins.scr))
+    assert s.business_ev == pytest.approx(s.ev - s.spare_capital)
+    bv = s.business_ev * s.p_ev if s.business_ev > 0 else s.business_ev
+    assert s.fair_price * s.shares == pytest.approx(max(0.0, s.spare_capital + bv) * s.solvency_factor)
     assert s.value_created == pytest.approx(s.market_cap - 100e6)
 
 
@@ -155,6 +171,17 @@ def test_board_fires_a_human_under_supervision_after_a_halving():
     assert not board_fires(ins)
     ins.status, ins.kind = "supervision", "naive_bot"
     assert not board_fires(ins)
+
+
+def test_fair_value_by_hand():
+    from deathstrain.game_state import Insurer
+    # NW 60m, SCR 10m: required 15m, spare 45m; EV 70m so business EV 25m; no history: P/EV floor 0.5
+    ins = Insurer(0, "X", assets=60e6, scr=10e6)
+    ins.shareholding = Shareholding(price=10.0)
+    r = update_price(ins, ShareReport(net_worth=60e6, ev=70e6), 4, 100e6, 0.085)
+    assert (r.spare_capital, r.business_ev, r.p_ev) == pytest.approx((45e6, 25e6, 0.5))
+    assert r.fair_value == pytest.approx(45e6 + 12.5e6)
+    assert r.price == pytest.approx(10 + 0.5 * (5.75 - 10))
 
 
 def test_ruined_insurer_price_is_zero():

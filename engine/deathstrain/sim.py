@@ -98,7 +98,8 @@ def _new_insurer(world: World, dt: float, ident: int, name: str, kind: str, defa
     ins = Insurer(ident, name, kind, pricing_basis=basis, reserving_basis=basis,
                   products={"level_term": line}, assets=s.start_capital)
     ins.operations.staff = starting_staff()
-    ins.shareholding = Shareholding(price=s.start_capital / START_SHARES, ev_history=[s.start_capital])
+    ins.shareholding = Shareholding(price=s.start_capital / START_SHARES, ev_history=[s.start_capital],
+                                    spare_history=[s.start_capital])
     return ins
 
 
@@ -516,7 +517,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         sr.dividend, sr.raised, sr.new_shares = flows[ins.id]
         sr.dividend_per_share = sr.dividend / (ins.shareholding.shares - sr.new_shares) if sr.dividend else 0.0
         sr.issue_price = sr.raised / sr.new_shares if sr.new_shares else 0.0
-        update_price(ins, sr, spy, w.sim.start_capital)
+        update_price(ins, sr, spy, w.sim.start_capital, w.sim.asset_yield)
         if year_end and board_fires(ins):
             ins.shareholding.fired = True
         sr.fired = ins.shareholding.fired

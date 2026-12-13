@@ -308,6 +308,7 @@ class Shareholding:
     shares: float = START_SHARES
     price: float = 10.0
     ev_history: list[float] = field(default_factory=list)  # EV at the end of each step, last steps_per_year + 1
+    spare_history: list[float] = field(default_factory=list)  # spare capital at the same times
     flow_history: list[tuple[float, float]] = field(default_factory=list)  # (dividends, gross capital raised) per step
     price_history: list[float] = field(default_factory=list)  # price at the end of each step, last 2 years + 1
     dividends_paid: float = 0.0  # total since the insurer opened
@@ -505,11 +506,16 @@ class ShareReport:
     ev: float = 0.0
     runoff_years: int = 0
     runoff_annuity: float = 0.0
+    required_capital: float = 0.0  # 1.5 x SCR
+    spare_capital: float = 0.0  # max(0, net worth - required capital), valued at face
+    business_ev: float = 0.0  # EV - spare capital, valued at P/EV
     roev: float = float("nan")  # return on EV over the last year
+    business_roev: float = float("nan")  # return on business EV, spare capital's yield taken out
     payout: float = 0.0  # share of the year's EV earnings paid out
     growth: float = 0.0
     p_ev: float = 1.0  # justified price / EV
     solvency_factor: float = 1.0
+    fair_value: float = 0.0
     fair_price: float = 0.0
     price: float = 0.0
     shares: float = 0.0

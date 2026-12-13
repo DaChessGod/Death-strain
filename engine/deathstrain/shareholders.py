@@ -20,17 +20,34 @@ Embedded value (EV), per insurer at the end of each step
       sum-insured-weighted mean outstanding term of the book (rounded up)
   VIF = PVFP before costs - cost of reserves - cost of capital;  EV = NW + VIF
 
-Share price (the EV history starts with the starting capital, the EV on the day the insurer opens)
-  RoEV = (EV_now + dividends - capital raised - EV_year_ago) / EV_year_ago      (last steps_per_year steps)
-      in the first year, over the n steps there are, annualised: (1 + return)^(steps_per_year / n) - 1
-  payout = dividends / (EV earnings), 0..1;  g = clip(RoEV (1 - payout), 0, 6%)
-  P/EV = (RoEV - g) / (CoE - g), clipped to 0.5..3   (the justified price-to-book of the Gordon model, CoE = 12%)
+Share price (Devon, 13 Dec 2026: spare capital at face value; only the business gets a multiple)
+  spare capital  SC = max(0, NW - 1.5 SCR)  (capital above the target cover could be paid out, so it is worth 1:1)
+  business EV    BEV = EV - SC             (required capital + VIF)
+  histories start on the day the insurer opens: EV = SC = the starting capital
+  EV earnings over the last year = EV_now + dividends - capital raised - EV_year_ago   (last steps_per_year steps)
+  RoEV  = EV earnings / EV_year_ago                                   (reported; whole company)
+  business RoEV = (EV earnings - SC_year_ago ((1 + i (1 - t))^(n / spy) - 1)) / BEV_year_ago
+      i.e. take out what the spare capital earned at the asset yield after tax; in the first year, over the
+      n steps there are, annualised: (1 + return)^(steps_per_year / n) - 1; undefined when BEV_year_ago <= 0
+  payout = dividends / EV earnings, 0..1;  g = clip(business RoEV (1 - payout), 0, 6%)
+  P/EV = (business RoEV - g) / (CoE - g), clipped to 0.5..2   (the Gordon justified price-to-book, CoE = 12%)
   solvency factor: 1 at SCR cover >= 1.5, 0.8 + 0.4 (cover - 1) from 1 to 1.5, 0.5 under supervision, 0 ruined
-  fair price = max(EV, 0) P/EV x solvency factor / shares;  price moves halfway to it each step (0 when ruined)
+  fair value = SC + (BEV x P/EV if BEV > 0 else BEV), floored at 0, x solvency factor
+  fair price = fair value / shares;  price moves halfway to it each step (0 when ruined)
 
   Teaching points: with RoEV < CoE, paying out raises P/EV; with RoEV > CoE, keeping profit raises it.
-  Idle surplus capital earns the asset yield after tax (about 6%), below the 12% CoE, so a company sitting
-  on too much capital trades below its EV ("lazy capital").
+  A dividend paid from spare capital leaves value created unchanged (cash moves from the company to the holder).
+
+Grounding (realism, Devon 13 Dec 2026: "all recs, as long as they are grounded in realism")
+  EV = net worth + VIF - cost of capital is the shape of the EEV / traditional embedded value that JSE life
+  insurers (Sanlam, Old Mutual, Momentum) publish; their RDRs sit a few points above the bond yield, here the
+  game's 8.5% asset yield + 3.5% = 12% (the profit test's RDR). Real SA RDRs are higher because SA bond yields are.
+  P/EV 0.5..2: the range listed SA life insurers have traded in (conglomerates near 0.6-0.8, growth names above 1).
+  Spare capital at face: how analysts split "free surplus" from "required capital + VIF" in an EV sum of parts.
+  Rights issues: JSE rights offers are usually priced at a 10%+ discount; underwriting and advice cost about 2-3%
+  of the amount raised (e.g. R80m of fees on Pick n Pay's R4bn in 2024).
+  Dividends need solvency after payment: the Prudential Authority expects a cover above the insurer's own
+  target (1.5 here) before paying out. Price smoothing stands in for the market digesting results over time.
 
 Dividends: paid in the first step of a year (after the year-end results), only if afterwards free assets
 >= 0 and SCR cover >= 1.5. Share issues: any step, at 90% of the price, with 3% costs.
@@ -48,7 +65,7 @@ from deathstrain.game_state import Insurer, ShareReport
 
 COST_OF_EQUITY = 0.12  # = the profit test's default RDR
 GROWTH_CAP = 0.06
-PEV_FLOOR, PEV_CAP = 0.5, 3.0  # floor: break-up / takeover value; SA life insurers rarely trade below about 0.5 EV
+PEV_FLOOR, PEV_CAP = 0.5, 2.0  # listed SA life insurers have traded at roughly 0.5x to 2x EV
 PRICE_SPEED = 0.5  # share of the gap to the fair price closed each step
 TARGET_COVER = 1.5
 SUPERVISION_FACTOR = 0.5
@@ -102,33 +119,50 @@ def solvency_factor(status: str, cover: float) -> float:
     return max(SUPERVISION_FACTOR, 0.8 + 0.4 * (cover - 1.0))
 
 
-def year_returns(ev_history: list[float], flows: list[tuple[float, float]], spy: int) -> tuple[float, float]:
-    """(RoEV a year, payout) over the last spy steps, or over the n < spy steps there are, annualised.
-    (nan, 0) with no step yet or when the starting EV is not positive. flows[-n:] are the steps' (dividend, raised)."""
+def _annualise(ret: float, n: int, spy: int) -> float:
+    if n >= spy:
+        return ret
+    return (1.0 + ret) ** (spy / n) - 1.0 if ret > -1 else -1.0
+
+
+def year_returns(ev_history: list[float], flows: list[tuple[float, float]], spy: int,
+                 spare_history: list[float] | None = None, spare_yield: float = 0.0) -> tuple[float, float, float]:
+    """(RoEV, business RoEV, payout) over the last spy steps, or over the n < spy steps there are, annualised.
+    flows[-n:] are the steps' (dividend, raised); spare_history the spare capital at the same ends of steps as
+    ev_history (all 0 when not given); spare_yield the after-tax yield a year it earns. nan when undefined."""
+    nan = float("nan")
     n = min(spy, len(ev_history) - 1, len(flows))
     if n < 1:
-        return float("nan"), 0.0
+        return nan, nan, 0.0
     start, end = ev_history[-n - 1], ev_history[-1]
+    sc0 = spare_history[-n - 1] if spare_history and len(spare_history) >= n + 1 else 0.0
     div = sum(d for d, _ in flows[-n:])
     raised = sum(c for _, c in flows[-n:])
     earnings = end + div - raised - start
-    if start <= 0:
-        return float("nan"), 0.0
     payout = min(1.0, div / earnings) if earnings > 0 else (1.0 if div > 0 else 0.0)
-    ret = earnings / start
-    if n < spy:
-        ret = (1.0 + ret) ** (spy / n) - 1.0 if ret > -1 else -1.0
-    return ret, payout
+    roev = _annualise(earnings / start, n, spy) if start > 0 else nan
+    bev0 = start - sc0
+    op = earnings - sc0 * ((1.0 + spare_yield) ** (n / spy) - 1.0)
+    business = _annualise(op / bev0, n, spy) if bev0 > 0 else nan
+    return roev, business, payout
 
 
-def update_price(ins: Insurer, r: ShareReport, spy: int, start_capital: float) -> ShareReport:
+def update_price(ins: Insurer, r: ShareReport, spy: int, start_capital: float, asset_yield: float = 0.0,
+                 tax: float = TAX_RATE) -> ShareReport:
     """Record this step's EV, set the new price and fill in the price fields of r (EV fields already set)."""
     sh = ins.shareholding
+    r.required_capital = TARGET_COVER * ins.scr
+    r.spare_capital = max(0.0, r.net_worth - r.required_capital)
+    r.business_ev = r.ev - r.spare_capital
     sh.ev_history = (sh.ev_history + [r.ev])[-(spy + 1):]
-    r.roev, r.payout = year_returns(sh.ev_history, sh.flow_history, spy)
-    r.p_ev, r.growth = justified_p_ev(r.roev, r.payout)
+    sh.spare_history = (sh.spare_history + [r.spare_capital])[-(spy + 1):]
+    r.roev, r.business_roev, r.payout = year_returns(sh.ev_history, sh.flow_history, spy, sh.spare_history,
+                                                     asset_yield * (1 - tax))
+    r.p_ev, r.growth = justified_p_ev(r.business_roev, r.payout)
     r.solvency_factor = solvency_factor(ins.status, ins.cover_ratio)
-    r.fair_price = max(r.ev, 0.0) * r.p_ev * r.solvency_factor / sh.shares
+    business_value = r.business_ev * r.p_ev if r.business_ev > 0 else r.business_ev
+    r.fair_value = max(0.0, r.spare_capital + business_value) * r.solvency_factor
+    r.fair_price = r.fair_value / sh.shares
     sh.price = 0.0 if ins.status == "ruined" else sh.price + PRICE_SPEED * (r.fair_price - sh.price)
     sh.price_history = (sh.price_history + [sh.price])[-(2 * spy + 1):]
     r.price, r.shares = sh.price, sh.shares
