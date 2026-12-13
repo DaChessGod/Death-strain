@@ -65,8 +65,12 @@ def test_the_expense_survey_groups_rivals_by_book_size(market):
 
 
 def test_bought_industry_statistics_and_expense_survey_arrive_as_findings():
-    s = new_game(GameConfig(n_lives=10_000, horizon_years=1), 3, INPUTS, ("You",))
+    s = new_game(GameConfig(n_lives=10_000, horizon_years=2), 3, INPUTS, ("You",))
     step(s, {"You": Decisions(buy_research=("industry_stats", "expense_survey", "lapse_study"))})
+    f = s.insurers["You"].research_findings
+    assert 0 < len(f) < 3  # one analyst digests about one report a quarter: the rest wait
+    for _ in range(4):
+        step(s)
     f = s.insurers["You"].research_findings
     assert set(f) == {"industry_stats", "expense_survey", "lapse_study"} and "segments" in f["industry_stats"]
 

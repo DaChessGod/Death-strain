@@ -25,7 +25,7 @@ from deathstrain.game_state import (
 from deathstrain.operations import UW_UNITS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
-from deathstrain import findings, reinsurers
+from deathstrain import findings, reinsurers, studies
 from deathstrain.reinsurers import retention_limit
 from deathstrain.sim import quote_book, starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
@@ -238,6 +238,7 @@ def setup_view() -> str:
     pool = {"adults": [int((open_ & (people.income_band == b)).sum()) for b in range(1, 6)],
             "adults_old": [int((old & (people.income_band == b)).sum()) for b in range(1, 6)],
             "age_band_adults": [int((open_ & (age >= lo) & (age < hi)).sum()) for lo, hi in AGE_BANDS]}
+    ann_prem = float(pol.premium[pol.in_force & (pol.insurer == ins.id)].astype(float).sum())
     pl = {}
     for code, line in ins.products.items():
         p = line.price_list
@@ -264,6 +265,9 @@ def setup_view() -> str:
         "loans": {"mortgage": ops.mortgage, "sub_loan": ops.sub_loan, "standby_limit": ops.standby_limit},
         "broker_agreement_step": ops.broker_agreement_step,
         "research_bought": ops.research_bought, "project_queue": ops.project_queue,
+        "queue_names": [p_.get("report") or k_ for k_, p_ in zip(ops.project_queue, ops.queue_payloads)],
+        "reports_waiting": [p_["report"] for p_ in ops.queue_payloads if p_.get("report")],
+        "gates": {"own_mortality_study": studies.mortality_gate(ins)},
         "treaties": ins.treaties,
         "findings": [v["card"] for v in ins.research_findings.values() if isinstance(v, dict) and "card" in v],
         "finding_steps": {v["card"]["key"]: v["card"]["as_at"] for v in ins.research_findings.values() if isinstance(v, dict) and "card" in v},
@@ -282,9 +286,8 @@ def setup_view() -> str:
                   "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years},
         # facts the Decisions tabs explain (marketing reach, channels, underwriting, staff capacity), straight from the assumptions
         "adv_info": {
-            "fees": {"industry_stats": oa.fee_industry_stats, "mortality_study": oa.fee_mortality_study, "lapse_study": oa.fee_lapse_study,
-                     "expense_survey": oa.fee_expense_survey, "rate_outlook": oa.fee_rate_outlook,
-                     "mortality_data_reinsurer": oa.fee_mortality_reinsurer, "mortality_data_rival": oa.fee_mortality_rival, "lapse_survey": w.lapse.survey_fee},
+            "fees": {r: oa.research_fee(r, w.lapse.survey_fee, ann_prem) for r in RESEARCH_REPORTS},
+            "base_fees": {r: oa.research_fee(r, w.lapse.survey_fee) for r in RESEARCH_REPORTS}, "fee_scale": oa.fee_scale, "annual_premium": ann_prem,
             "offices": [{"size": o[0], "leaders": o[1], "juniors_per_leader": o[2], "juniors": o[1] * o[2], "desks": oa.office(o[0])[0], "move": o[3],
                         "rent_desk_month": o[4], "price": dict(oa.purchase_prices).get(o[0])} for o in oa.offices],
             "team_now": {t: {"leaders": ops.staff[f"actuary_{t}" if t in TEAMS else t] + ops.hires_arriving[f"actuary_{t}" if t in TEAMS else t],

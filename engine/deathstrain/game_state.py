@@ -45,7 +45,7 @@ ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "a
 TEAMS = ("valuation", "pricing", "product")
 STUDY_TEAMS = TEAMS + ("underwriter", "operations")  # whose graduates or trainees can be supported through study or training
 STUDY_LEVELS = ("off", "standard", "full")
-PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study")
+PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study", "report")
 RESEARCH_REPORTS = (
     "industry_stats", "mortality_study", "mortality_data_reinsurer", "mortality_data_rival", "lapse_study", "expense_survey", "rate_outlook",
     "lapse_survey",  # why people lapse (price rise, competitor, hardship); feeds lapse-supported pricing
@@ -296,6 +296,7 @@ class Operations:
     standby_limit: float = 0.0
     broker_agreement_step: int = -1  # step the channel opens, -1 = no agreement
     research_bought: dict[str, int] = field(default_factory=dict)  # report -> step bought
+    digest_done: dict[str, int] = field(default_factory=dict)  # report -> step an analyst finished digesting it (its findings open then)
     project_queue: list[str] = field(default_factory=list)  # project kinds waiting
     queue_payloads: list[dict] = field(default_factory=list)  # what each queued project does, same order
     ledger_history: list[dict[str, float]] = field(default_factory=list)  # last 4 steps

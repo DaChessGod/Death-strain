@@ -122,6 +122,9 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-FEEMORT": ("Placeholder", "price of the industry mortality study"),
     "A-OPS-FEEMREINS": ("Rule", "reinsurers give their cedants pooled data, so it is free with a treaty"),
     "A-OPS-FEEMRIVAL": ("Placeholder", "price of a rival's anonymised block through a consultant"),
+    "A-OPS-FEESCALE": ("Placeholder", "consultants price by scope: base fee plus a share of the book's annual premium"),
+    "A-STUDY-MINDEATHS": ("Placeholder", "expected deaths needed before an own mortality investigation can run"),
+    "A-STUDY-REFIT": ("Placeholder", "growth in expected deaths needed before a repeat investigation"),
     "A-STUDY-LAG": ("Assumption", "industry studies are published with a lag of about two years"),
     "A-STUDY-RELHI": ("Placeholder", "relevance grade threshold"),
     "A-STUDY-RELLO": ("Placeholder", "relevance grade threshold"),
@@ -323,6 +326,10 @@ def registry() -> list[dict]:
     return sorted(rows, key=lambda r: r["tag"])
 
 
+def _v_float(tag: str) -> float:
+    return float(_v(tag))
+
+
 def _v(tag: str) -> str:
     """Current value of a tag, as text, for use inside the prose."""
     for r in registry():
@@ -378,7 +385,9 @@ so *M* = 1 gives the base table back, and a multiplier acts on the force of mort
 
 **Check against SA85-90.** `scripts/broker_ae_check.py` runs a broker-style book (income bands 4-5, HIV-negative, full engine mortality) and compares actual with expected deaths on the SA85-90 select tables. With SA85-90 improved by 1% a year from 1987.5 (A-CHK-IMPR, an assumption: no sourced South African rate was found) the recorded result (13 Dec 2026, `docs/AUTHORSHIP.md`) is A/E 1.16 for men, 0.84 for women and 1.01 overall against light; male A/E would be 1 at about 0.7% a year. Base mortality was kept and SA85-90 is treated as a rough guide, not a target. Re-run the script to refresh these numbers.
 
-**Studying your own mortality (`studies.py`).** An *own mortality investigation* is a valuation-team project (one actuary-quarter). From the policies that really exist it works out actual and expected deaths on your pricing basis, with a 95% range (Wilson-Hilferty, deaths treated as Poisson), by entry-age band, sex, channel, underwriting level and policy year. The credibility is Z = min(1, √(expected deaths ÷ {_v('A-EXP-FULL')})) and the suggested multiplier is *m* × [Z × own A/E + (1 − Z) × complement], where the complement is the pooled external data (A/E 1 if none is bought). **External data** you can buy: the *industry pooled study* (every other insurer's policies, {_v('A-STUDY-LAG')} years old), the *reinsurer's pool* (the other insurers ceding to your reinsurer; free with a treaty) and a *rival block* through a consultant. These are real policies from other books, so their mix of underwriting levels and ages differs from yours and their A/E is a biased guide to yours. The card shows how alike the mixes are (relevance: 1 minus a quarter of the summed distance between the two mixes; High from {_v('A-STUDY-RELHI')}, Low under {_v('A-STUDY-RELLO')}; A-STUDY-RELHI, A-STUDY-RELLO) and widens the pooled range by 1 ÷ relevance, and each source is weighted by its expected deaths × relevance. A cell with under {_v('A-STUDY-MINE')} expected deaths is shown as too thin (A-STUDY-MINE).
+**Studying your own mortality (`studies.py`).** An *own mortality investigation* is a valuation-team project (one actuary-quarter). From the policies that really exist it works out actual and expected deaths on your pricing basis, with a 95% range (Wilson-Hilferty, deaths treated as Poisson), by entry-age band, sex, channel, underwriting level and policy year. The credibility is Z = min(1, √(expected deaths ÷ {_v('A-EXP-FULL')})) and the suggested multiplier is *m* × [Z × own A/E + (1 − Z) × complement], where the complement is the pooled external data (A/E 1 if none is bought). **External data** you can buy: the *industry pooled study* (every other insurer's policies, {_v('A-STUDY-LAG')} years old), the *reinsurer's pool* (the other insurers ceding to your reinsurer; free with a treaty) and a *rival block* through a consultant. These are real policies from other books, so their mix of underwriting levels and ages differs from yours and their A/E is a biased guide to yours. The card shows how alike the mixes are (relevance: 1 minus a quarter of the summed distance between the two mixes; High from {_v('A-STUDY-RELHI')}, Low under {_v('A-STUDY-RELLO')}; A-STUDY-RELHI, A-STUDY-RELLO) and widens the pooled range by 1 ÷ relevance, and each source is weighted by its expected deaths × relevance. **Gates (keeping research a decision all game).** Every report must be digested by an analyst before its findings open: one team-quarter from the pricing or valuation team, the same capacity that reprices and values (so a one-actuary start digests about one report a quarter, and none in Q4 when the valuation team does the year end). Report fees are a base fee plus {_PCT(_OA.fee_scale, 1)} of your annual premium in force (A-OPS-FEESCALE). An own mortality investigation needs {_v('A-STUDY-MINDEATHS')} expected deaths (A-STUDY-MINDEATHS), and a repeat needs {_PCT(_v_float('A-STUDY-REFIT'))} more than the last one used (A-STUDY-REFIT). A findings card is out of date after its stale_after quarters and then loses its *Use it* button.
+
+A cell with under {_v('A-STUDY-MINE')} expected deaths is shown as too thin (A-STUDY-MINE).
 """
 
 
