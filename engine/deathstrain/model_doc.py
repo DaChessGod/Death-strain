@@ -109,6 +109,11 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-LAUNCHCOVER": ("Placeholder", "cover ratio needed to launch a product"),
     "A-OPS-LTV": ("Placeholder", "mortgage as a share of building value"),
     "A-OPS-M0": ("Placeholder", "marketing scale: reach is 1 - exp(-M/M0)"),
+    "A-BRAND-B0": ("Placeholder", "brand-building scale: effort is 1 - exp(-B/B0)"),
+    "A-BRAND-BUILD": ("Assumption", "awareness gained a year at full effort (share of the gap to 1); chosen so that a steady spend takes 1 to 2 years to show"),
+    "A-BRAND-DECAY": ("Assumption", "awareness fades 30% a year without spending"),
+    "A-BRAND-LIFTD": ("Assumption", "direct reach lifted by up to 50% at full awareness"),
+    "A-BRAND-LIFTB": ("Assumption", "broker reach lifted by up to 25% at full awareness"),
     "A-OPS-MAINT": ("Placeholder", "building upkeep"),
     "A-OPS-MEDFULL": ("Placeholder", "medical evidence, full underwriting"),
     "A-OPS-MEDSIMP": ("Placeholder", "medical evidence, simplified"),
@@ -363,6 +368,8 @@ def _expenses() -> str:
 **Assumed expenses (pricing).** The player sets *I* (initial, rand per policy), *e* (renewal, rand per policy a year), *f* (per claim), *c*<sub>0</sub> and *c*<sub>r</sub> (commission) and λ (margin) per product. The starter plan is *I* = {_R(_SA.initial_expense)} (A-SIM-INIT), *e* = {_R(_SA.renewal_expense)} (A-SIM-RENEW), *f* = {_R(_SA.claim_expense)} (A-SIM-CLAIMEXP), *c*<sub>0</sub> = 50%, *c*<sub>r</sub> = 5% (set in `sim._new_insurer`) and λ = {_PCT(_SA.starter_margin)} (A-SIM-MARGIN). All Placeholders; sources.md lists South African expense levels as a known data gap.
 
 **Actual expenses (the ledger, operations.py).** What the company really spends each step: salaries (underwriter {_R(_OA.salary_underwriter)}, operations clerk {_R(_OA.salary_operations)}, actuary {_R(_OA.salary_actuary)} a year, A-OPS-SAL*), medical evidence ({_R(_OA.medical_full)} full, {_R(_OA.medical_simplified)} simplified), outsourcing above capacity ({_R(_OA.outsource_fee)} a policy a year), rent or building upkeep, head office ({_R(_OA.head_office)} a year), marketing, commission and one-offs. Wages, rent and head office escalate at {_PCT(_OA.inflation, 1)} a year (A-OPS-INFL). Underwriting and operations capacity are {_OA.uw_capacity:,.0f} applications and {_OA.ops_capacity:,.0f} in-force policies per head a year.
+
+**Brand awareness (operations.py, market.py).** Each insurer has an awareness *a* between 0 and 1, built by a separate brand budget *B* a quarter: effort = 1 − e<sup>−*B*/{_R(_OA.brand_b0)}</sup>, and each step *a* ← *a* e<sup>−{_OA.brand_decay} *h*</sup> + (1 − *a*)(1 − e<sup>−{_OA.brand_build} · effort · *h*</sup>) (A-BRAND-B0, A-BRAND-BUILD, A-BRAND-DECAY). It lifts reach: direct reach × (1 + {_OA.brand_lift_direct} *a*), broker reach × (1 + {_OA.brand_lift_broker} *a*), capped at 1 (A-BRAND-LIFTD, A-BRAND-LIFTB). It is slow to build and fades, so it is a long-run lever against the quarter-by-quarter marketing budget. The brand budget is paid with marketing in the ledger.
 
 **Rating (underwriting, operations.py).** With rating switched on for a channel, an applicant whose visible mortality multiplier *m* is above {_OA.rate_threshold} is accepted at a higher premium instead of being declined: premium × min({_OA.rate_cap}, 1 + {_OA.rate_share} (*m* − 1)) (A-OPS-RATETHRESH, A-OPS-RATESHARE, A-OPS-RATECAP). The {_PCT(_OA.rate_share)} is the share of a premium that pays for mortality, so a risk with double mortality pays about {_PCT(_OA.rate_share)} more. Applicants are declined only above *m* = {_OA.rate_decline} (A-OPS-RATEDECLINE). The loaded premium is fixed when the policy is sold. Buyers are assumed to accept the quote (no walk-away). Simplified underwriting rates only what it can see (smoking, declared conditions); no underwriting cannot rate.
 

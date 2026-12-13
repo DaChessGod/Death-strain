@@ -52,6 +52,11 @@ class OpsAssumptions:
         "A-OPS-OFFICES", "Office sizes: (name, desks, moving cost, rent per desk per month)")
     broker_fee: float = assumption(500_000.0, "A-OPS-BROKERFEE", "One-off broker agreement signing fee")
     marketing_m0: float = assumption(250_000.0, "A-OPS-M0", "Marketing scale M0 (rand a quarter): reach is 1 - exp(-M/M0)")
+    brand_b0: float = assumption(1_000_000.0, "A-BRAND-B0", "Brand-building scale (rand a quarter): effort is 1 - exp(-B/B0)")
+    brand_build: float = assumption(0.5, "A-BRAND-BUILD", "Awareness gained a year at full effort, as a share of the gap to 1")
+    brand_decay: float = assumption(0.3, "A-BRAND-DECAY", "Share of awareness that fades each year without spending")
+    brand_lift_direct: float = assumption(0.5, "A-BRAND-LIFTD", "Direct reach is multiplied by 1 + this x awareness")
+    brand_lift_broker: float = assumption(0.25, "A-BRAND-LIFTB", "Broker reach is multiplied by 1 + this x awareness")
     inflation: float = assumption(0.045, "A-OPS-INFL", "Yearly escalation of salaries, rent, head office and outsourcing")
     scale_max: float = assumption(0.30, "A-OPS-SCALEMAX", "Best capacity gain per head from book size (economy of scale)")
     scale_book_lo: float = assumption(500.0, "A-OPS-SCALELO", "In-force policies at which the scale gain starts")
@@ -133,6 +138,14 @@ def headcount(ops, oa: OpsAssumptions, include_arriving: bool = True) -> int:
 def broker_open(ins: Insurer, k: int) -> bool:
     ag = ins.operations.broker_agreement_step
     return bool(ins.channels_on["broker"]) and 0 <= ag <= k
+
+
+def next_awareness(ins: Insurer, dt: float, oa: OpsAssumptions) -> float:
+    """Brand awareness a = a e^(-decay dt) + (1 - a)(1 - e^(-build effort dt)): spend builds it slowly towards 1, it fades without spending.
+    effort = 1 - exp(-B/B0), B the quarterly brand budget (Devon, 13 Dec: brand awareness as a stock, a long-run marketing lever)."""
+    effort = 1.0 - np.exp(-ins.brand_budget / (oa.brand_b0 * dt * 4.0))
+    a = ins.awareness * np.exp(-oa.brand_decay * dt)
+    return float(a + (1.0 - a) * (1.0 - np.exp(-oa.brand_build * effort * dt)))
 
 
 def marketing_factor(ins: Insurer, dt: float, oa: OpsAssumptions) -> float:
@@ -411,7 +424,7 @@ def step_ledger(ins: Insurer, k: int, dt: float, oa: OpsAssumptions, *, medical:
         "building_upkeep": ops.building_value * oa.maintenance * dt if ops.office_owned else 0.0,
         "interest": interest,
         "head_office": oa.head_office * idx * dt,
-        "marketing": ins.marketing_budget,
+        "marketing": ins.marketing_budget + ins.brand_budget,
         "commission_initial": commission_initial,
         "commission_renewal": commission_renewal,
         "research": research,

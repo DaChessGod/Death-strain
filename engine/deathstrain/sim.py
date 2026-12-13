@@ -49,7 +49,7 @@ from deathstrain.market import new_business, risk_index
 from deathstrain import rates
 from deathstrain.overview import expense_survey, market_overview
 from deathstrain.operations import (
-    PRICING_KINDS, allocate, apply_finance, apply_levers, interest_this_step, settle_finance, cost_index, queue_project, run_projects, scale_factor, start_of_step,
+    PRICING_KINDS, allocate, apply_finance, apply_levers, interest_this_step, next_awareness, settle_finance, cost_index, queue_project, run_projects, scale_factor, start_of_step,
     starting_staff, step_ledger, unit_costs,
 )
 from deathstrain.policies import CHANNELS, Policies, selection_factor
@@ -249,6 +249,8 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
         ins.channels_on = dict(d.channels_on)
     if d.marketing_budget is not None:
         ins.marketing_budget = d.marketing_budget
+    if d.brand_budget is not None:
+        ins.brand_budget = d.brand_budget
     for idx in d.cancel_treaties:
         tr = ins.treaties[idx]
         ins.treaties[idx] = dataclasses.replace(tr, term_steps=max(1, k - tr.start_step))
@@ -312,6 +314,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
     for ins in insurers:
         start_of_step(ins)
         one_offs[ins.id] = apply_decisions(state, ins, decisions.get(ins.name, Decisions()), k)
+        ins.awareness = next_awareness(ins, dt, w.ops)
         done_projects[ins.id] = (
             run_projects(ins, k, spy, lambda payload, ins=ins: _finish_project(state, ins, payload))
             if ins.status != "ruined" else ([], []))
@@ -480,6 +483,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         rep.marketing_per_direct_policy = led["marketing"] / n_direct if n_direct > 0 else float("nan")
         rep.lost_sales, rep.declined, rep.capacity_use = mn["nb"]["lost"], mn["nb"]["declined"], mn["use"]
         rep.rated = mn["nb"].get("rated", 0)
+        rep.awareness = ins.awareness
         rep.projects_completed, rep.projects_waiting = done_projects[ins.id]
         rep.reserves_start, rep.reserves_end = reserves_start[ins.id], new_reserves
         rep.free_assets_start = free_start[ins.id]

@@ -31,8 +31,12 @@ export function marketingPanel(v, rep) {
     <div id="mkt-by-income"></div>
     ${lastQuarter(rep, perPolicy ? ` Marketing cost per direct policy sold: <b>${R(perPolicy)}</b> (your current budget ÷ direct sales).` : "")}
     <p class="note"><b>What to do here:</b> raise the budget until the extra reach stops being worth it, hire underwriters before you do (Staffing), and compare the cost per direct policy with what a policy is worth in the profit test.</p>
+    <div class="card inner" style="margin-top:.8rem"><div class="hd"><h3>Brand building</h3><span class="note">slow, long-run</span></div>
+      <p class="note" style="margin-top:0">Marketing above buys reach <b>this quarter</b>. Brand spending builds <b>awareness</b>, a stock that grows slowly while you keep spending and fades when you stop (${P(o.brand_decay, 0)} a year). Aware buyers are easier to reach on both channels: direct reach up by as much as ${P(o.brand_lift_direct, 0)} and broker reach by ${P(o.brand_lift_broker, 0)}.</p>
+      <div style="display:flex;gap:.8rem;align-items:center"><input id="brand-r" type="range" min="0" max="3000000" step="50000" value="${v.brand_budget ?? 0}" style="flex:1;padding:0">
+        <span class="inp"><input id="m-brand" type="number" step="50000" min="0" value="${v.brand_budget ?? 0}" style="width:8rem"><em>R a quarter</em></span></div>
+      <div class="mkt-grid"><div><div class="note">Awareness now</div><div class="big">${P(v.awareness ?? 0, 0)}</div></div><div><div class="note">At this spend it settles near</div><div class="big" id="brand-steady"></div><div class="note" id="brand-lift"></div></div></div></div>
     ${locked([{ name: "Spread marketing across products", what: "Today you sell one product, so all the budget goes to it. With several products you will split the budget between them.", how: "launch a second product (product actuary, Staffing; launch needs cover of at least 1.5)" },
-      { name: "Brand building", what: "Marketing that lifts how buyers see you over years, not just this quarter's reach.", how: "later extension, not designed yet" },
       { name: "Consumer research", what: "Find out how buyers react to price for each product, so you can price with less guessing.", how: "a research purchase tied to model upgrades (planned)" }])}`;
 }
 export function syncMarketing(v) {
@@ -44,6 +48,12 @@ export function syncMarketing(v) {
   const rows = INCOME.map((x, i) => ({ name: x.short, b: o.reach_broker[i], d: o.reach_direct[i] * f }));
   $("mkt-by-income").innerHTML = `<div class="note" style="margin:.4rem 0">Share of each income group your direct channel reaches at this budget (broker reach for comparison; it does not depend on marketing):</div>${bars(rows)}`;
   if ($("m-budget-r")) $("m-budget-r").value = Math.min(3_000_000, m);
+  if ($("m-brand")) {
+    const b = parseFloat($("m-brand").value) || 0, effort = 1 - Math.exp(-b / o.brand_b0), g = o.brand_build * effort, a = g / (g + o.brand_decay);
+    $("brand-steady").textContent = P(a, 0);
+    $("brand-lift").textContent = `Direct reach +${(o.brand_lift_direct * a * 100).toFixed(0)}%, broker reach +${(o.brand_lift_broker * a * 100).toFixed(0)}% when it gets there (years, not quarters).`;
+    $("brand-r").value = Math.min(3_000_000, b);
+  }
 }
 
 // ---------- distribution ----------

@@ -151,7 +151,7 @@ function syncHelp() {
 export function replayDecisionsTour() { if (view) startDecisionsTour({ openSection }); }
 
 function syncScale(e) {
-  const pair = [["p-scale-r", "p-scale"], ["p-margin-r", "p-margin"], ["m-budget-r", "m-budget"]];
+  const pair = [["p-scale-r", "p-scale"], ["p-margin-r", "p-margin"], ["m-budget-r", "m-budget"], ["brand-r", "m-brand"]];
   for (const [r, n] of pair) {
     if (e?.target?.id === r) $(n).value = $(r).value;
     if (e?.target?.id === n) $(r).value = $(n).value;
@@ -208,6 +208,7 @@ function describe(d) {
   if (d.pricing_basis) out.push(`pricing basis ${d.pricing_basis.table} ×${d.pricing_basis.multiplier} @ ${d.pricing_basis.interest}`);
   if (d.reserving_basis) out.push(`reserving basis ${d.reserving_basis.table} ×${d.reserving_basis.multiplier} @ ${d.reserving_basis.interest}`);
   if (d.marketing_budget !== undefined) out.push(`marketing ${R(view.marketing_budget)} → ${R(d.marketing_budget)}`);
+  if (d.brand_budget !== undefined) out.push(`brand building ${R(view.brand_budget ?? 0)} → ${R(d.brand_budget)}`);
   if (d.channels_on) out.push(`channels broker ${d.channels_on.broker ? "on" : "off"}, direct ${d.channels_on.direct ? "on" : "off"}`);
   if (d.underwriting) out.push(`underwriting ${d.underwriting.broker} / ${d.underwriting.direct}`);
   if (d.rating) out.push(`rating broker ${d.rating.broker ? "on" : "off"}, direct ${d.rating.direct ? "on" : "off"}`);
@@ -286,6 +287,7 @@ export function collectDecisions() {
   if (num("p-scale") !== 1) pd.price_scale = num("p-scale");
   if (Object.keys(pd).length) d.products = { level_term: pd };
   if (num("m-budget") !== v.marketing_budget) d.marketing_budget = num("m-budget");
+  if (num("m-brand") !== (v.brand_budget ?? 0)) d.brand_budget = num("m-brand");
   const chn = { broker: $("ch-broker").checked, direct: $("ch-direct").checked };
   if (!same(chn, v.channels_on)) d.channels_on = chn;
   const uw = { broker: $("uw-broker").value, direct: $("uw-direct").value };

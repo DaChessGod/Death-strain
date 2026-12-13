@@ -131,7 +131,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
     band = people.income_band[who].astype(int) - 1
     a = age[who]
     reach_d = np.asarray(ma.reach_direct)[band] * np.where(a >= ma.direct_old_age, ma.direct_old_factor, 1.0)
-    reached_b = u["reach_b"][who] < np.asarray(ma.reach_broker)[band]
+    reach_b = np.asarray(ma.reach_broker)[band]
 
     # demand profile: product type, sum insured, term (price plays no part)
     codes = [c for c, _ in ma.product_mix]
@@ -155,8 +155,8 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: np.nd
             if line.status != "live":
                 continue
             m = prod_code == code
-            ch_b = m & reached_b & broker_open(ins, k)
-            ch_d = m & (u["reach_d"][who] < reach_d * mkt[j]) & ins.channels_on["direct"]
+            ch_b = m & (u["reach_b"][who] < np.minimum(1.0, reach_b * (1 + w.ops.brand_lift_broker * ins.awareness))) & broker_open(ins, k)
+            ch_d = m & (u["reach_d"][who] < np.minimum(1.0, reach_d * mkt[j] * (1 + w.ops.brand_lift_direct * ins.awareness))) & ins.channels_on["direct"]
             rate = line.price_list[sex, ai, ti]
             ok = (ch_b | ch_d) & ~np.isnan(rate)
             price[ok, j] = rate[ok]

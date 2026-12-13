@@ -528,3 +528,27 @@ def test_borrowing_alone_does_not_change_free_assets_except_through_the_sub_loan
     from deathstrain.operations import apply_finance
     apply_finance(ins, Decisions(borrow_mortgage=2e6), 5, 4, OA)
     assert ins.assets == a0 + 2e6 and ops.mortgage == 2e6 and ins.free_assets == pytest.approx(free)  # cash and debt cancel
+
+
+def test_brand_awareness_builds_slowly_fades_and_lifts_reach():
+    from deathstrain.operations import next_awareness
+    s = game()
+    ins = s.insurers["You"]
+    ins.brand_budget = 1_000_000.0
+    a = [0.0]
+    for _ in range(20):
+        ins.awareness = next_awareness(ins, 0.25, OA)
+        a.append(ins.awareness)
+    assert all(y > x for x, y in zip(a, a[1:])) and 0.2 < a[-1] < 0.6  # slow: five years of R1m a quarter gets about half way
+    steady = OA.brand_build * (1 - np.exp(-1.0)) / (OA.brand_build * (1 - np.exp(-1.0)) + OA.brand_decay)
+    assert a[-1] < steady + 1e-9
+    ins.brand_budget = 0.0
+    before = ins.awareness
+    ins.awareness = next_awareness(ins, 0.25, OA)
+    assert ins.awareness == pytest.approx(before * np.exp(-OA.brand_decay * 0.25))
+
+
+def test_brand_budget_costs_money_and_shows_in_the_report():
+    s = game()
+    r = go(s, Decisions(brand_budget=800_000.0, marketing_budget=200_000.0))
+    assert r.ledger["marketing"] == pytest.approx(1_000_000.0) and r.awareness > 0
