@@ -26,7 +26,7 @@ from deathstrain.operations import UW_UNITS
 from deathstrain.policies import EXIT_REASONS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
-from deathstrain import alm, factors, findings, lapse_studies, reinsurers, studies
+from deathstrain import alm, programmes, factors, findings, lapse_studies, reinsurers, studies
 from deathstrain.reinsurers import retention_limit
 from deathstrain.sim import quote_book, starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
@@ -149,7 +149,7 @@ def decisions_from(d: dict) -> Decisions:
     kw = {}
     simple = ("marketing_budget", "marketing_age", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "raise_rate", "study", "uw_menu", "rating", "reviewable", "review",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
-              "standby_limit", "retention_programme", "asset_strategy", "sign_broker", "note", "dividend", "issue_shares")
+              "standby_limit", "retention_programme", "asset_strategy", "brand_campaign", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
         if k in d:
             kw[k] = d.pop(k)
@@ -313,6 +313,12 @@ def setup_view() -> str:
         "alm": {"strategy": ins.asset_strategy, "duration": alm.duration(ins), "measured": ins.res_duration > 0, "interest_scr": alm.interest_scr(ins), "giveup": alm.AA.giveup,
                 "hedge": alm.AA.hedge, "have_scenarios": "economic_scenarios" in ins.research_findings, "have_study": "alm_study" in ins.research_findings,
                 "queued": "alm_study" in ins.operations.project_queue},
+        "programmes": {"items": [{"key": n, "name": nm, "build": b, "run": r, "live": n in ops.programmes, "queued": n in ops.project_queue} for n, (nm, b, r) in programmes.PROGRAMMES.items()],
+                       "uw_cut": programmes.PA.uw_cut, "recover": programmes.PA.claims_recover, "claims_years": programmes.PA.claims_years, "digital_reach": programmes.PA.digital_reach, "digital_age": programmes.PA.digital_age,
+                       "campaign": {"min": programmes.PA.campaign_min, "max": programmes.PA.campaign_max, "b0": programmes.PA.campaign_b0, "awareness": ins.awareness, "queued": "brand_campaign" in ops.project_queue},
+                       "renegotiation": {"ok": "own_mortality_study" in ins.research_findings and any(t.reinsurer and t.active_at(st.step) for t in ins.treaties),
+                                         "why": ("Needs an own mortality investigation first." if "own_mortality_study" not in ins.research_findings else "" if any(t.reinsurer and t.active_at(st.step) for t in ins.treaties) else "Needs a running treaty with a reinsurer."),
+                                         "queued": "treaty_renegotiation" in ops.project_queue}},
         "retention_programme": {"on": ins.operations.retention, "cost": oa.retention_cost, "cut": oa.retention_cut},
         "treaties": ins.treaties,
         "findings": [v["card"] for v in ins.research_findings.values() if isinstance(v, dict) and "card" in v],

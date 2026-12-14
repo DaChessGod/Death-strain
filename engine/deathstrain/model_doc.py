@@ -28,6 +28,7 @@ from deathstrain.game_state import BasisChoice, ProfitCriterion
 from deathstrain.lapses import LapseAssumptions
 from deathstrain.rates import RateAssumptions
 from deathstrain.alm import AlmAssumptions
+from deathstrain.programmes import ProgAssumptions
 from deathstrain.intel import IntelAssumptions
 from deathstrain.market import MarketAssumptions
 from deathstrain.mortality import N_NORM_BANDS, MortalityAssumptions
@@ -85,6 +86,22 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-FEEPRICE": ("Placeholder", "price of the price-sensitivity study"),
     "A-INTEL-BROKERS": ("Placeholder", "brokers a survey reaches"),
     "A-INTEL-BNOISE": ("Placeholder", "noise in a surveyed broker's stated response"),
+    "A-OPS-FEERESURV": ("Placeholder", "price of the reinsurance market survey"),
+    "A-PROG-UWBUILD": ("Placeholder", "build cost of automated underwriting"),
+    "A-PROG-UWRUN": ("Placeholder", "running cost of automated underwriting"),
+    "A-PROG-UWCUT": ("Placeholder", "underwriter time saved by automated underwriting (simplified applications need none)"),
+    "A-PROG-CLMBUILD": ("Placeholder", "set-up cost of claims management"),
+    "A-PROG-CLMRUN": ("Placeholder", "running cost of claims management"),
+    "A-PROG-CLMREC": ("Placeholder", "share of early-duration claims recovered (non-disclosure): real insurers report small single-digit shares"),
+    "A-PROG-CLMYRS": ("Placeholder", "policy years in which claims are investigated"),
+    "A-PROG-CLMREP": ("Placeholder", "awareness lost a year to repudiations"),
+    "A-PROG-DIGBUILD": ("Placeholder", "build cost of the digital platform"),
+    "A-PROG-DIGRUN": ("Placeholder", "running cost of the digital platform"),
+    "A-PROG-DIGREACH": ("Placeholder", "rise in direct reach among younger people"),
+    "A-PROG-DIGAGE": ("Placeholder", "age below which the digital platform lifts reach"),
+    "A-PROG-CAMPMIN": ("Placeholder", "smallest brand campaign"),
+    "A-PROG-CAMPMAX": ("Placeholder", "largest brand campaign"),
+    "A-PROG-CAMPB0": ("Placeholder", "campaign spend that closes 63% of the awareness gap"),
     "A-OPS-FEESCEN": ("Placeholder", "price of the economic scenario report"),
     "A-ALM-SHOCK": ("Placeholder", "size of the rate fall behind the interest-rate SCR term (the standard formula's interest shock is of this order; check the figure)"),
     "A-ALM-GIVEUP": ("Placeholder", "yield a matched strategy gives up"),
@@ -298,6 +315,7 @@ _CLASSES = (
     ("cox", "CoxAssumptions", CoxAssumptions),
     ("intel", "IntelAssumptions", IntelAssumptions),
     ("alm", "AlmAssumptions", AlmAssumptions),
+    ("programmes", "ProgAssumptions", ProgAssumptions),
     ("progression", "ProgressionAssumptions", ProgressionAssumptions),
     ("population", "PopulationAssumptions", PopulationAssumptions),
 )
@@ -384,6 +402,7 @@ _CA = CoxAssumptions()
 from deathstrain import products as _PR
 _IA = IntelAssumptions()
 _AA = AlmAssumptions()
+_PG = ProgAssumptions()
 _MA = MarketAssumptions()
 _PCT = lambda x, d=0: f"{x * 100:.{d}f}%"  # noqa: E731
 _CA = CoxAssumptions()
@@ -434,6 +453,8 @@ so *M* = 1 gives the base table back, and a multiplier acts on the force of mort
 **Broker commission and market reports (`market.py`, `intel.py`).** A broker steers clients to the insurer that pays more: broker reach is multiplied by (your first-year commission ÷ the average among insurers whose broker channel is open) ^ β<sub>C</sub>, with β<sub>C</sub> = {_MA.beta_commission:g} (A-MKT-BCOMM) and the factor held between 1 ÷ {_MA.comm_clip:g} and {_MA.comm_clip:g} (A-MKT-COMMCLIP). Commission is also a pricing assumption, so paying more raises the premium or cuts margin. The *broker survey* ({_R(_OA.fee_broker_survey)}) shows each insurer's commission and broker sales and estimates β<sub>C</sub> from about {_IA.n_brokers:g} brokers with noise (spread {_IA.broker_noise:g} per broker on the log scale), giving a range for the sales gain from +10% commission and the cost to you. *Competitor intelligence* ({_R(_OA.fee_competitor_intel)}) lists each rival's sales by age band and channel, underwriting menu, commission and factor loadings, and the age band with the fewest rival policies per 1,000 uninsured adults. The *price-sensitivity study* ({_R(_OA.fee_price_sensitivity)}) estimates your sales elasticity by age band as −β<sub>P</sub> × (1 − your share of the band's sales) with noise that shrinks with the square root of your own sales in the band (spread {_IA.price_noise:g}; A-INTEL-PNOISE). They are market reports: out of date after four quarters.
 
 **Economic scenarios and asset-liability matching (`alm.py`).** Assets are cash-like (no duration) while reserves are long-dated, so a fall in rates raises the economic value of the reserves and not of the assets. The reserve duration is measured at each year end by revaluing the in-force book at the reserving rate ± 0.5 points (capped at {_AA.max_duration:g} years (A-ALM-DURCAP); before the first measurement it is {_AA.default_duration:g} years; A-ALM-DUR0). The interest-rate SCR term is {_AA.shock:.1%} (A-ALM-SHOCK) × duration × reserves × the unhedged share, and it adds to the mortality SCR in quadrature before the SCR floor applies. The *economic scenario report* ({_R(_OA.fee_economic_scenarios)}) runs five named shocks (rates ∓3 points, an inflation spike, stagflation, recession) through your own book: change in own funds = −duration × reserves × Δr on the reserve, plus the same on the hedged part of the assets, plus Δr × assets of investment income, less Δinflation × a year of costs; it shows the cover ratio afterwards. The *asset-liability matching study* is a valuation-team project, open only once you hold the scenario report, and offers a *matched* strategy: it hedges {_AA.hedge:.0%} of the duration (A-ALM-HEDGE) and gives up {_AA.giveup:.1%} a year of yield (A-ALM-GIVEUP). Bots stay on cash. The scenario report is a market-style report that is out of date after eight quarters.
+
+**Operations projects (`programmes.py`).** Three *programmes* are projects with a one-off build and a running cost every year while they are kept: *automated underwriting* ({_R(_PG.uw_build)} to build, {_R(_PG.uw_run)} a year; A-PROG-UWBUILD, A-PROG-UWRUN) makes simplified applications need no underwriter time and cuts the time on full ones by {_PG.uw_cut:.0%} (A-PROG-UWCUT); *claims management* ({_R(_PG.claims_build)}, {_R(_PG.claims_run)} a year) investigates claims in the first {_PG.claims_years:g} policy years and recovers {_PG.claims_recover:.0%} of them (A-PROG-CLMREC), but awareness fades {_PG.claims_rep:.0%} a year while it runs (A-PROG-CLMREP); the *digital direct platform* ({_R(_PG.digital_build)}, {_R(_PG.digital_run)} a year) raises direct reach by {_PG.digital_reach:.0%} for people under {_PG.digital_age:g} (A-PROG-DIGREACH). A *brand campaign* ({_R(_PG.campaign_min)} to {_R(_PG.campaign_max)}) closes a share 1 - exp(-spend / {_R(_PG.campaign_b0)}) of the gap between awareness and 100% at once (A-PROG-CAMPB0), after which awareness fades as usual. *Treaty renegotiation* needs an own mortality investigation and a running reinsurer treaty: each reinsurer re-quotes the treaty on today's book and experience, which can move the terms either way. The *reinsurance market survey* ({_R(_OA.fee_reinsurance_survey)}) shows each reinsurer's quote for the main treaty types beside the fair price on your own estimate of claims. Running costs sit in overhead. Bots do not build these programmes.
 
 **Decreasing term (`valuation.py`, `market.py`).** A decreasing term policy pays the balance of a repayment loan (the starting sum insured is the loan, the rate is the game prime {_PCT(_PR.DEFAULT_LOAN_RATE, 2)}, A-PROD-PRIME) that falls each policy year, so the benefit on a death in policy year *t* is *b*<sub>*t*</sub> of the starting sum, *b*<sub>*t*</sub> = (1 − *v*<sup>*n*−*t*+1</sup>) ÷ (1 − *v*<sup>*n*</sup>). The valuation tables carry a second assurance factor *A*<sub>dec</sub>, so the same price, reserve and SCR formulas apply with the falling benefit; claims, the sum at risk and reinsurance use the benefit payable now. It is priced and reserved on the insurer's own bases. Home-loan holders want it: {_PCT(_MA.dec_share)} of them look for bond cover when any insurer sells it (A-MKT-PDEC), judge prices against a decreasing-term reference rate and are lapse-compared with the cheapest decreasing term. A launch needs a cover ratio of 1.5, no supervision and no other launch under way; a new line opens at starter prices on your basis and assumptions, and you reprice it after that.
 
