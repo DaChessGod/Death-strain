@@ -26,7 +26,7 @@ from deathstrain.operations import UW_UNITS
 from deathstrain.policies import EXIT_REASONS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
-from deathstrain import factors, findings, lapse_studies, reinsurers, studies
+from deathstrain import alm, factors, findings, lapse_studies, reinsurers, studies
 from deathstrain.reinsurers import retention_limit
 from deathstrain.sim import quote_book, starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
@@ -149,7 +149,7 @@ def decisions_from(d: dict) -> Decisions:
     kw = {}
     simple = ("marketing_budget", "marketing_age", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "raise_rate", "study", "uw_menu", "rating", "reviewable", "review",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
-              "standby_limit", "retention_programme", "sign_broker", "note", "dividend", "issue_shares")
+              "standby_limit", "retention_programme", "asset_strategy", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
         if k in d:
             kw[k] = d.pop(k)
@@ -304,12 +304,15 @@ def setup_view() -> str:
         "research_bought": ops.research_bought, "project_queue": ops.project_queue,
         "queue_names": [p_.get("report") or k_ for k_, p_ in zip(ops.project_queue, ops.queue_payloads)],
         "reports_waiting": [p_["report"] for p_ in ops.queue_payloads if p_.get("report")],
-        "gates": {"own_mortality_study": studies.mortality_gate(ins), "own_lapse_study": lapse_studies.lapse_gate(st, ins)},
+        "gates": {"alm_study": {"ok": "economic_scenarios" in ins.research_findings, "why": "" if "economic_scenarios" in ins.research_findings else "Buy the economic scenario report first: it shows whether the duration gap matters."}, "own_mortality_study": studies.mortality_gate(ins), "own_lapse_study": lapse_studies.lapse_gate(st, ins)},
         "cox": {"factors": {f: {"name": sp["name"], "how": sp["how"], "levels": [[val, lab] for val, lab in sp["levels"]], "terms": len(sp["levels"]) - (0 if f == "conditions" else 1)} for f, sp in factors.FACTORS.items()},
                 "min_deaths": factors.CA.min_deaths, "per_term": factors.CA.deaths_per_term, "have_deaths": float(((pol.insurer == ins.id) & (pol.exit_reason == EXIT_REASONS["death"])).sum()),
                 "gate": factors.cox_gate(st, ins), "queued": "cox_model" in ins.operations.project_queue, "pricing_queued": "factor_pricing" in ins.operations.project_queue,
                 "have_model": "cox_model" in ins.research_findings, "refit_growth": factors.CA.refit_growth,
                 "last_deaths": (ins.research_findings.get("cox_model") or {}).get("summary", {}).get("deaths"), "mortality_done": "own_mortality_study" in ins.research_findings, "active": ins.factor_pricing},
+        "alm": {"strategy": ins.asset_strategy, "duration": alm.duration(ins), "measured": ins.res_duration > 0, "interest_scr": alm.interest_scr(ins), "giveup": alm.AA.giveup,
+                "hedge": alm.AA.hedge, "have_scenarios": "economic_scenarios" in ins.research_findings, "have_study": "alm_study" in ins.research_findings,
+                "queued": "alm_study" in ins.operations.project_queue},
         "retention_programme": {"on": ins.operations.retention, "cost": oa.retention_cost, "cut": oa.retention_cut},
         "treaties": ins.treaties,
         "findings": [v["card"] for v in ins.research_findings.values() if isinstance(v, dict) and "card" in v],

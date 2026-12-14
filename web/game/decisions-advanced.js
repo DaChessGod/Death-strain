@@ -77,6 +77,8 @@ export function wireTreatyFindings(form, onChange) {
   wireFindings(form, (key) => (lastFinding?.key === key ? lastFinding : allFindings.find((f) => f.key === key)), (pre, slot) => {
     if (slot === "lapses") { if (pre?.lapse_w) { pre.lapse_w.forEach((x, i) => { $(`p-lw${i}`).value = x; }); $("p-lapses").checked = true; } onChange(); return; }
     if (slot === "factors") { if (pre?.loadings) { for (const [f, t] of Object.entries(pre.loadings)) for (const [lv, x] of Object.entries(t)) { const el = document.querySelector(`.fl-in[data-f="${f}"][data-v="${lv}"]`); if (el) el.value = x; } if ($("pr-factor")) $("pr-factor").checked = true; } onChange(); return; }
+    if (slot === "projects") { if (pre?.project === "alm_study" && $("pr-alm") && !$("pr-alm").disabled) $("pr-alm").checked = true; onChange(); return; }
+    if (slot === "asset_strategy") { if (pre?.asset_strategy && $("pr-strategy")) $("pr-strategy").value = pre.asset_strategy; onChange(); return; }
     if (slot === "pricing") { if (pre?.commission_initial != null && $("p-c0")) $("p-c0").value = pre.commission_initial;
       if (pre?.multiplier != null) { $("b-m").value = pre.multiplier; openPricingBasis(); } onChange(); return; }
     if (slot !== "reinsurance") return;
@@ -143,6 +145,7 @@ export const RESEARCH = {
   broker_survey: { name: "Broker survey", what: "How brokers rank insurers on commission, and an estimate (with a range) of how many more clients +10% commission wins, against what it costs you. Also the commission each rival pays.", use: "Setting your first-year commission (Pricing tab). Brokers steer clients to whoever pays more.", effort: "Money; an analyst digests it for a quarter.", status: "built" },
   competitor_intel: { name: "Competitor intelligence", what: "Where each rival really sells (by age band and channel), their underwriting menu, commission and any factor loadings, and the age band with the fewest rival policies per head.", use: "Choosing a niche, your price by band and your underwriting menu. Shows when a rival has started pricing smokers higher.", effort: "Money; an analyst digests it for a quarter.", status: "built" },
   price_sensitivity: { name: "Price-sensitivity study", what: "How much your sales change when you change price, by age band, with a range. Narrows as you sell more in the band.", use: "Deciding where a price cut pays and where you can charge more.", effort: "Money; an analyst digests it for a quarter.", status: "built" },
+  economic_scenarios: { name: "Economic scenarios", what: "Five named shocks (rates down 3 points, rates up 3 points, an inflation spike, stagflation, a recession) run through your own book: what each does to your own funds and your cover ratio.", use: "Seeing whether your long reserves on cash-like assets are a real risk, and whether to commission an asset-liability matching study.", effort: "Money, plus an analyst-quarter to digest it; arrives in a couple of quarters. Out of date after eight quarters.", status: "built" },
   mortality_data_rival: { name: "A rival's book (consultant)", what: "One rival's whole book, up to last quarter, anonymised. Current, but only as like yours as that rival is.", use: "As the industry data. Useful when a rival sells to the same people you do.", effort: "Money only; arrives next quarter.", status: "built" },
 };
 const PROJECTS = [
@@ -212,6 +215,7 @@ export function projectsPanel(v) {
     <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Retention programme</b><p>Service calls and win-back offers to policyholders who are about to leave. It cuts lapse chances by " + Math.round(v.retention_programme.cut * 100) + "%, mostly the price-driven ones.</p><p>Costs " + money(v.retention_programme.cost) + " a year while it runs; untick to stop.</p>")}"><input id="pr-ret" type="checkbox" ${v.retention_programme.on ? "checked" : ""}><span><b>Run a retention programme</b><span class="note">Costs ${money(v.retention_programme.cost)} a year. Cuts lapses by about ${Math.round(v.retention_programme.cut * 100)}%.</span></span></label>
     ${launchPanel(v)}
     ${coxPanel(v)}
+    ${almPanel(v)}
     <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Model upgrade</b><p>Level 0 to 1 gives the full profit test grid with NPV, IRR and margin, one pricing project. Level 1 to 2 adds stress tests and capital, two more. Needs a pricing actuary.</p>")}"><input id="pr-model" type="checkbox"><span><b>Queue a model upgrade project</b><span class="note">Lifts your profit-test model one level. Needs a pricing actuary; waits in the queue until one is free.</span></span></label>
     <table class="cmp proj"><thead><tr><th>Project</th><th>What it does</th><th>Whose time</th></tr></thead><tbody>${PROJECTS.map(([n, w, t]) => `<tr><td><b>${n}</b></td><td>${w}</td><td>${t}</td></tr>`).join("")}</tbody></table>
     <div class="mkt-grid"><div class="card inner"><div class="note">Capacity this quarter (projects)</div><div class="mini"><span>Valuation team</span><b>${cap("valuation").toFixed(1)}</b></div><div class="mini"><span>Pricing team</span><b>${cap("pricing").toFixed(1)}</b></div><div class="mini"><span>Product team</span><b>${cap("product").toFixed(1)}</b></div><div class="note">Hire actuaries and graduates in Staffing to raise it.</div></div>
@@ -219,6 +223,15 @@ export function projectsPanel(v) {
     ${(v.findings ?? []).length ? `<h4 style="margin-top:1rem">Your findings <span class="note">what the reports and studies found, and what it means for you</span></h4>${v.findings.map((f) => findingCard(f, { now: v.step })).join("")}` : ""}
     ${locked([{ name: "In-house research analyst", what: "A hired analyst who produces reports instead of buying them.", how: "planned as a hire on Staffing" }])}`;
 }
+
+/** Asset-liability matching: the study project and the asset strategy it unlocks. */
+const almPanel = (v) => {
+  const m = v.alm, g = v.gates?.alm_study;
+  const info = `<b>Asset-liability matching</b><p>Your reserves are long promises (about ${m.duration.toFixed(1)} years${m.measured ? "" : ", a default until your first year end"}) but your assets are cash-like. If rates fall, the reserves grow in value and the assets do not. A <b>matched</b> strategy hedges about ${P(m.hedge, 0)} of that gap, which cuts the interest-rate part of your SCR (now ${R(m.interest_scr)}), and costs about ${P(m.giveup, 1)} a year of yield.</p><p>The study is a valuation actuary-quarter and needs the economic scenario report first.</p>`;
+  return `<div class="card inner" tabindex="0" data-tip="${tip(info)}" style="margin:.6rem 0"><label class="inline"><input id="pr-alm" type="checkbox" ${g?.ok && !m.queued ? "" : "disabled"}><span><b>Queue an asset-liability matching study</b><span class="note">${m.have_study ? "Done; run it again to update." : "Compares cash and matched assets on capital, yield and a rate fall."} <b>${g?.ok ? (m.queued ? "Waiting for an analyst." : "Open.") : "Not yet: " + (g?.why ?? "")}</b></span></span></label>
+    <label>Asset strategy <select id="pr-strategy"><option value="cash" ${m.strategy === "cash" ? "selected" : ""}>Cash-like (current yield)</option><option value="matched" ${m.strategy === "matched" ? "selected" : ""} ${m.have_study ? "" : "disabled"}>Matched to reserves${m.have_study ? "" : " (needs the study)"}</option></select></label>
+    <div id="tr-pins-alm"></div></div>`;
+};
 
 // ---------- loans and financing ----------
 export const financingPanel = (v) => {

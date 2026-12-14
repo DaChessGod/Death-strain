@@ -27,6 +27,7 @@ from deathstrain import capital, experience, operations, overview, products, pro
 from deathstrain.game_state import BasisChoice, ProfitCriterion
 from deathstrain.lapses import LapseAssumptions
 from deathstrain.rates import RateAssumptions
+from deathstrain.alm import AlmAssumptions
 from deathstrain.intel import IntelAssumptions
 from deathstrain.market import MarketAssumptions
 from deathstrain.mortality import N_NORM_BANDS, MortalityAssumptions
@@ -84,6 +85,12 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-FEEPRICE": ("Placeholder", "price of the price-sensitivity study"),
     "A-INTEL-BROKERS": ("Placeholder", "brokers a survey reaches"),
     "A-INTEL-BNOISE": ("Placeholder", "noise in a surveyed broker's stated response"),
+    "A-OPS-FEESCEN": ("Placeholder", "price of the economic scenario report"),
+    "A-ALM-SHOCK": ("Placeholder", "size of the rate fall behind the interest-rate SCR term (the standard formula's interest shock is of this order; check the figure)"),
+    "A-ALM-GIVEUP": ("Placeholder", "yield a matched strategy gives up"),
+    "A-ALM-HEDGE": ("Placeholder", "share of the reserve duration a matched strategy hedges"),
+    "A-ALM-DURCAP": ("Placeholder", "cap on the measured reserve duration"),
+    "A-ALM-DUR0": ("Placeholder", "reserve duration before the first year-end measurement"),
     "A-INTEL-PNOISE": ("Placeholder", "noise in the price-sensitivity estimate"),
     "A-MKT-PEND": ("Placeholder", "share of income bands 4 and 5 who want a savings product (endowment) when an insurer sells it"),
     "A-FUN-WAIT": ("Assumption", "funeral waiting period: six months is the usual market practice for natural deaths"),
@@ -290,6 +297,7 @@ _CLASSES = (
     ("studies", "StudyAssumptions", StudyAssumptions),
     ("cox", "CoxAssumptions", CoxAssumptions),
     ("intel", "IntelAssumptions", IntelAssumptions),
+    ("alm", "AlmAssumptions", AlmAssumptions),
     ("progression", "ProgressionAssumptions", ProgressionAssumptions),
     ("population", "PopulationAssumptions", PopulationAssumptions),
 )
@@ -375,6 +383,7 @@ _I, _RDR = BasisChoice('t').interest, ProfitCriterion().rdr
 _CA = CoxAssumptions()
 from deathstrain import products as _PR
 _IA = IntelAssumptions()
+_AA = AlmAssumptions()
 _MA = MarketAssumptions()
 _PCT = lambda x, d=0: f"{x * 100:.{d}f}%"  # noqa: E731
 _CA = CoxAssumptions()
@@ -423,6 +432,8 @@ so *M* = 1 gives the base table back, and a multiplier acts on the force of mort
 **Cox model and pricing by factor (`cox.py`, `factors.py`).** A *Cox model* is a pricing-team or valuation-team project of two actuary-quarters, and it needs your own mortality investigation done first. It fits, on your own policies, the effect of each factor you tick: smoker, build (BMI band), income band, occupation, diagnosed conditions. The hazard of death at age *t* is a baseline for that age times exp(Σ βx), so the baseline cancels out of the partial likelihood and only the β are fitted. Age is the time scale and each policy is watched from the age it was bought at (left truncation: nobody can be seen to die before they buy cover). The β are found by Newton-Raphson with step halving, with Breslow's rule for deaths at the same age, and the standard errors come from the observed information. For each level the card shows the hazard ratio against the most common level, its 95% range and p-value. Diagnosed conditions are only known for applicants who had a medical (full or simplified underwriting), so ticking them fits the model on those policies. It needs {_v('A-COX-MINDEATHS')} deaths and {_v('A-COX-EPV')} deaths per fitted term (A-COX-MINDEATHS, A-COX-EPV), and a refit needs {_PCT(_CA.refit_growth)} more deaths than the last (A-COX-REFIT). *Pricing by factor* is a pricing project per live product: premiums become the standard rate times a loading for each level the applicant declares. The suggested loading is exp(Z × β), with Z = τ² ÷ (τ² + se²) and τ = {_CA.prior_sd:g} (A-COX-PRIORSD), so a poorly measured effect is pulled towards 1. The loadings are made neutral on adoption: they are divided by the average loading on your book in force, so prices move between groups without a general price rise. Because applicants compare quotes, a group you load drifts to rivals that do not, which is real anti-selection across companies.
 
 **Broker commission and market reports (`market.py`, `intel.py`).** A broker steers clients to the insurer that pays more: broker reach is multiplied by (your first-year commission ÷ the average among insurers whose broker channel is open) ^ β<sub>C</sub>, with β<sub>C</sub> = {_MA.beta_commission:g} (A-MKT-BCOMM) and the factor held between 1 ÷ {_MA.comm_clip:g} and {_MA.comm_clip:g} (A-MKT-COMMCLIP). Commission is also a pricing assumption, so paying more raises the premium or cuts margin. The *broker survey* ({_R(_OA.fee_broker_survey)}) shows each insurer's commission and broker sales and estimates β<sub>C</sub> from about {_IA.n_brokers:g} brokers with noise (spread {_IA.broker_noise:g} per broker on the log scale), giving a range for the sales gain from +10% commission and the cost to you. *Competitor intelligence* ({_R(_OA.fee_competitor_intel)}) lists each rival's sales by age band and channel, underwriting menu, commission and factor loadings, and the age band with the fewest rival policies per 1,000 uninsured adults. The *price-sensitivity study* ({_R(_OA.fee_price_sensitivity)}) estimates your sales elasticity by age band as −β<sub>P</sub> × (1 − your share of the band's sales) with noise that shrinks with the square root of your own sales in the band (spread {_IA.price_noise:g}; A-INTEL-PNOISE). They are market reports: out of date after four quarters.
+
+**Economic scenarios and asset-liability matching (`alm.py`).** Assets are cash-like (no duration) while reserves are long-dated, so a fall in rates raises the economic value of the reserves and not of the assets. The reserve duration is measured at each year end by revaluing the in-force book at the reserving rate ± 0.5 points (capped at {_AA.max_duration:g} years (A-ALM-DURCAP); before the first measurement it is {_AA.default_duration:g} years; A-ALM-DUR0). The interest-rate SCR term is {_AA.shock:.1%} (A-ALM-SHOCK) × duration × reserves × the unhedged share, and it adds to the mortality SCR in quadrature before the SCR floor applies. The *economic scenario report* ({_R(_OA.fee_economic_scenarios)}) runs five named shocks (rates ∓3 points, an inflation spike, stagflation, recession) through your own book: change in own funds = −duration × reserves × Δr on the reserve, plus the same on the hedged part of the assets, plus Δr × assets of investment income, less Δinflation × a year of costs; it shows the cover ratio afterwards. The *asset-liability matching study* is a valuation-team project, open only once you hold the scenario report, and offers a *matched* strategy: it hedges {_AA.hedge:.0%} of the duration (A-ALM-HEDGE) and gives up {_AA.giveup:.1%} a year of yield (A-ALM-GIVEUP). Bots stay on cash. The scenario report is a market-style report that is out of date after eight quarters.
 
 **Decreasing term (`valuation.py`, `market.py`).** A decreasing term policy pays the balance of a repayment loan (the starting sum insured is the loan, the rate is the game prime {_PCT(_PR.DEFAULT_LOAN_RATE, 2)}, A-PROD-PRIME) that falls each policy year, so the benefit on a death in policy year *t* is *b*<sub>*t*</sub> of the starting sum, *b*<sub>*t*</sub> = (1 − *v*<sup>*n*−*t*+1</sup>) ÷ (1 − *v*<sup>*n*</sup>). The valuation tables carry a second assurance factor *A*<sub>dec</sub>, so the same price, reserve and SCR formulas apply with the falling benefit; claims, the sum at risk and reinsurance use the benefit payable now. It is priced and reserved on the insurer's own bases. Home-loan holders want it: {_PCT(_MA.dec_share)} of them look for bond cover when any insurer sells it (A-MKT-PDEC), judge prices against a decreasing-term reference rate and are lapse-compared with the cheapest decreasing term. A launch needs a cover ratio of 1.5, no supervision and no other launch under way; a new line opens at starter prices on your basis and assumptions, and you reprice it after that.
 

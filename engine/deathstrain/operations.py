@@ -161,6 +161,7 @@ class OpsAssumptions:
     fee_broker_survey: float = assumption(100_000.0, "A-OPS-FEEBROKER", "Broker survey (rand)")
     fee_competitor_intel: float = assumption(120_000.0, "A-OPS-FEECOMP", "Competitor intelligence (rand)")
     fee_price_sensitivity: float = assumption(200_000.0, "A-OPS-FEEPRICE", "Price-sensitivity study (rand)")
+    fee_economic_scenarios: float = assumption(150_000.0, "A-OPS-FEESCEN", "Economic scenario report (rand): five named shocks run through your own book")
     fee_rate_outlook: float = assumption(150_000.0, "A-OPS-FEERATE", "Interest-rate outlook report (rand): the rate model's own forecast fan")
 
     def office(self, size: str) -> tuple[int, float, float]:
@@ -220,7 +221,7 @@ class OpsAssumptions:
                 "mortality_data_reinsurer": self.fee_mortality_reinsurer, "mortality_data_rival": self.fee_mortality_rival,
                 "lapse_study": self.fee_lapse_study, "expense_survey": self.fee_expense_survey,
                 "lapse_survey": lapse_survey_fee, "rate_outlook": self.fee_rate_outlook,
-                "broker_survey": self.fee_broker_survey, "competitor_intel": self.fee_competitor_intel, "price_sensitivity": self.fee_price_sensitivity}[report]
+                "broker_survey": self.fee_broker_survey, "competitor_intel": self.fee_competitor_intel, "price_sensitivity": self.fee_price_sensitivity, "economic_scenarios": self.fee_economic_scenarios}[report]
 
 
 def cost_index(k: int, dt: float, oa: OpsAssumptions, index: float | None = None) -> float:
@@ -516,7 +517,7 @@ def run_projects(ins: Insurer, k: int, spy: int, apply, oa: OpsAssumptions) -> t
         total = ops.team_carry[team] + team_capacity(ops, oa, team)
         free[team] = int(total + 1e-9)
         ops.team_carry[team] = total - free[team] if ops.staff[f"actuary_{team}"] >= 1 else 0.0
-    teams_for = {"reserving_basis": ("valuation",), "own_mortality_study": ("valuation",), "own_lapse_study": ("pricing",), "cox_model": ("pricing", "valuation"), "factor_pricing": ("pricing",), "launch": ("product", "valuation")}
+    teams_for = {"reserving_basis": ("valuation",), "own_mortality_study": ("valuation",), "own_lapse_study": ("pricing",), "cox_model": ("pricing", "valuation"), "factor_pricing": ("pricing",), "alm_study": ("valuation",), "launch": ("product", "valuation")}
     done, keep_kinds, keep_payloads = [], [], []
     for kind, payload in zip(ops.project_queue, ops.queue_payloads):
         team = next((t for t in teams_for.get(kind, ("pricing", "valuation")) if free[t] > 0), None)
