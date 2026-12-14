@@ -205,7 +205,7 @@ def default_rivals(n_incumbents: int = 4, n_startups: int = 8) -> list[BotSpec]:
         BotSpec("Karoo Life", "naive", "incumbent", margin=0.10, reviewable=True),
         BotSpec("Highveld Mutual", "credibility", "incumbent", margin=0.12, launch=("decreasing_term",)),
         BotSpec("Jacaranda Assurance", "naive", "incumbent", margin=0.08, direct=False),
-        BotSpec("Protea Life", "credibility", "incumbent", margin=0.15, age_tilt=((18, 35, 0.9), (50, 66, 1.1)), marketing_age=(0.1, 0.2, 0.3, 0.4), reviewable=True),
+        BotSpec("Protea Life", "credibility", "incumbent", margin=0.15, launch=("endowment",), age_tilt=((18, 35, 0.9), (50, 66, 1.1)), marketing_age=(0.1, 0.2, 0.3, 0.4), reviewable=True),
     ]
     start = [
         BotSpec("Aloe Cover", "naive", margin=0.05, broker=False, age_tilt=((18, 40, 0.85),), marketing_age=(0.5, 0.3, 0.1, 0.1)),

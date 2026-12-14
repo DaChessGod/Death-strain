@@ -230,6 +230,8 @@ def interest_sensitivity(assumptions_json: str, pricing_json: str, reserving_jso
 
 
 LAUNCH_INFO = {
+    "endowment": ("Endowment assurance",
+                  "Pays the sum insured on death or at the end of the term, and a surrender value if the policy lapses. Premiums are many times those of term cover and most of each one is saved, so reserves and assets grow and investment return matters. Sold to higher incomes, taxed on investment return at the trustee rate. Reinsurance does not cover the savings."),
     "decreasing_term": ("Decreasing term (bond cover)",
                         "Pays the balance of a home loan, so the benefit falls each year and the premium is lower than level term. Home-loan holders look for it first, so a lender-style niche opens up: fewer rivals sell it. Starts priced on your basis and assumptions; reprice it after launch."),
 }

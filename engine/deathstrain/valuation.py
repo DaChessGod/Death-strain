@@ -54,6 +54,7 @@ class BasisTables:
     dt: float
     spy: int
     i: float
+    E: np.ndarray | None = None  # pure endowment: PV of 1 paid at the end of the term to a survivor (endowment assurance)
     A_dec: np.ndarray | None = None  # as A, for a benefit that falls with a loan balance (decreasing term), per unit of the starting sum insured
 
 
@@ -87,17 +88,19 @@ def build_basis_tables(bases: tuple[Basis, Basis], multiplier: float, i: float, 
     q_step = 1.0 - (1.0 - np.repeat(q_year, spy, axis=2)) ** dt  # (2, ages, kmax)
     v = (1.0 + i) ** -dt
     shape = (len(PRICE_TERMS), 2, N_AGES, kmax + 1)
-    A, D, C, A_dec = (np.zeros(shape) for _ in range(4))
+    A, D, C, A_dec, E = (np.zeros(shape) for _ in range(5))
     bal = balance_steps(spy)
     for ti, term in enumerate(PRICE_TERMS):
         K = term * spy
+        E[ti, :, :, K] = 1.0
         for k in range(K - 1, -1, -1):
+            E[ti, :, :, k] = v * (1.0 - q_step[:, :, k]) * E[ti, :, :, k + 1]
             q, p = q_step[:, :, k], 1.0 - q_step[:, :, k]
             A[ti, :, :, k] = v * (q + p * A[ti, :, :, k + 1])
             A_dec[ti, :, :, k] = v * (q * bal[ti][k] + p * A_dec[ti, :, :, k + 1])
             D[ti, :, :, k] = dt + v * p * D[ti, :, :, k + 1]
             C[ti, :, :, k] = (dt if k >= spy else 0.0) + v * p * C[ti, :, :, k + 1]
-    return BasisTables(A, D, C, q_step, dt, spy, i, A_dec)
+    return BasisTables(A, D, C, q_step, dt, spy, i, E, A_dec)
 
 
 def age_index(entry_age: np.ndarray) -> np.ndarray:
@@ -116,7 +119,7 @@ def term_index(term_steps: np.ndarray, spy: int) -> np.ndarray:
 def equivalence_price_list(
     tabs: BasisTables, sum_insured: float, initial_expense: float, renewal_expense: float,
     claim_expense: float, commission_initial: float, commission_renewal: float, margin: float,
-    decreasing: bool = False,
+    decreasing: bool = False, endowment: bool = False,
 ) -> np.ndarray:
     """Rate per R1,000 of sum insured for every [sex, age 18..65, term]: the equivalence premium
     G = ((S + f) A0 + I + e C0) / (D0 (1 - margin) - c0 - cr C0), computed for sum insured S and
@@ -124,7 +127,8 @@ def equivalence_price_list(
     A0, D0, C0 = (np.moveaxis(x[:, :, :, 0], 0, -1) for x in ((tabs.A_dec if decreasing else tabs.A), tabs.D, tabs.C))  # (sex, age, term)
     # spec §4.3 (aligned 13 Dec 2026): G (D0 (1 - lambda) - c0 - cr C0) = (S + f) A0 + I + e C0, with the
     # renewal expense and renewal commission from policy year 2 on (C0 is the annuity from year 2)
-    G = ((sum_insured + claim_expense) * A0 + initial_expense + renewal_expense * C0) / (
+    E0 = np.moveaxis(tabs.E[:, :, :, 0], 0, -1) if endowment else 0.0  # the maturity benefit
+    G = ((sum_insured + claim_expense) * A0 + sum_insured * E0 + initial_expense + renewal_expense * C0) / (
         D0 * (1 - margin) - commission_initial - commission_renewal * C0)
     return G / sum_insured * 1000.0
 
@@ -132,7 +136,7 @@ def equivalence_price_list(
 def reserves(
     tabs: BasisTables, method: str, zeroise: bool, *, sex, entry_age, term_steps, elapsed,
     sum_insured, premium, claim_expense: float, renewal_expense: float, commission_renewal: float,
-    decreasing=None,
+    decreasing=None, endowment=None,
 ) -> np.ndarray:
     """Reserve of each policy with `elapsed` steps gone, before the next instalment is paid.
 
@@ -148,13 +152,17 @@ def reserves(
     if decreasing is not None and np.any(decreasing):  # these policies' benefit falls with the loan balance
         dec = np.asarray(decreasing, dtype=bool)
         A = np.where(dec, tabs.A_dec[ti, sex, ai, elapsed], A)
+    Ek = Ek0 = 0.0
+    if endowment is not None and np.any(endowment):  # an endowment also pays S to the survivors at the end of the term
+        en = np.asarray(endowment, dtype=bool)
+        Ek, Ek0 = np.where(en, tabs.E[ti, sex, ai, elapsed], 0.0), np.where(en, tabs.E[ti, sex, ai, 0], 0.0)
     if method == "net":
         A0 = tabs.A[ti, sex, ai, 0] if decreasing is None else np.where(np.asarray(decreasing, bool), tabs.A_dec[ti, sex, ai, 0], tabs.A[ti, sex, ai, 0])
         D0 = tabs.D[ti, sex, ai, 0]
-        V = S * (A - A0 / D0 * D)
+        V = S * ((A + Ek) - (A0 + Ek0) / D0 * D)
     elif method == "gross":
         G = np.asarray(premium, dtype=float)
-        V = (S + claim_expense) * A + renewal_expense * C - G * (D - commission_renewal * C)
+        V = (S + claim_expense) * A + S * Ek + renewal_expense * C - G * (D - commission_renewal * C)
     else:
         raise ValueError("reserve method must be 'gross' or 'net'")
     return np.maximum(V, 0.0) if zeroise else V
