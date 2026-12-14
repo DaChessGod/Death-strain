@@ -37,7 +37,7 @@ import dataclasses
 
 import numpy as np
 
-from deathstrain.capital import status_for, tax_due
+from deathstrain.capital import TRUSTEE_TAX_RATE, status_for, tax_due
 from deathstrain.experience import credibility, suggested_multiplier, wilson_hilferty_interval
 from deathstrain.game_state import (
     BasisChoice, DebugReport, Decisions, Insurer, NotableClaim, PRICE_AGES, PRICE_TERMS, PricingAssumptions,
@@ -71,7 +71,7 @@ from deathstrain.valuation import (
 )
 from deathstrain.world import World, WorldInputs
 
-PRODUCT_CODES = ("level_term", "decreasing_term")  # live in the sim (endowment and funeral follow)
+PRODUCT_CODES = ("level_term", "decreasing_term", "endowment")  # live in the sim (funeral follows)
 DOT_RATIO = 50
 AGE_BANDS = (("18-29", 18, 30), ("30-39", 30, 40), ("40-49", 40, 50), ("50-64", 50, 200))
 
@@ -89,7 +89,7 @@ def basis_tables(world: World, choice: BasisChoice, dt: float) -> BasisTables:
 def starter_price_list(world: World, basis: BasisChoice, pa: PricingAssumptions, dt: float, product: str = "level_term") -> np.ndarray:
     return equivalence_price_list(
         basis_tables(world, basis, dt), world.sim.price_ref_sum, pa.initial_expense, pa.renewal_expense,
-        pa.claim_expense, pa.commission_initial, pa.commission_renewal, pa.margin, decreasing=(product == "decreasing_term"))
+        pa.claim_expense, pa.commission_initial, pa.commission_renewal, pa.margin, decreasing=(product == "decreasing_term"), endowment=(product == "endowment"))
 
 
 def new_product_line(state: State, ins: Insurer, code: str) -> ProductLine:
@@ -137,7 +137,8 @@ def _v_best(w: World, ins: Insurer, pol: Policies, still: np.ndarray, elapsed_en
             tabs, "gross", False, sex=pol.sex[sel], entry_age=pol.entry_age[sel], term_steps=pol.term_q[sel],
             elapsed=elapsed_end[sel], sum_insured=S[sel], premium=pol.premium[sel], claim_expense=a.claim_expense,
             renewal_expense=a.renewal_expense, commission_renewal=a.commission_renewal,
-            decreasing=np.ones(int(sel.sum()), bool) if line.code == "decreasing_term" else None).sum())
+            decreasing=np.ones(int(sel.sum()), bool) if line.code == "decreasing_term" else None,
+            endowment=np.ones(int(sel.sum()), bool) if line.code == "endowment" else None).sum())
     return total
 
 
@@ -507,10 +508,13 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
     pol.close_deaths(died, k)
     S0 = pol.sum_insured.astype(float)
     dec = np.zeros(len(pol), bool)  # decreasing term policies: the benefit follows a loan balance
+    endow = np.zeros(len(pol), bool)  # endowments: a maturity benefit and a surrender value
     for ins_ in insurers:
         for pi_, code_ in enumerate(product_codes[ins_.id]):
             if code_ == "decreasing_term":
                 dec |= (pol.insurer == ins_.id) & (pol.product == pi_)
+            elif code_ == "endowment":
+                endow |= (pol.insurer == ins_.id) & (pol.product == pi_)
     S = S0.copy()  # what a death in this step pays (a decreasing term follows its loan balance)
     if dec.any():
         S[dec] = S0[dec] * benefit_share(pol.term_q[dec], elapsed0[dec], spy)
@@ -529,7 +533,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
     for i_ in insurers:
         keeps[i_.id] = i_.operations.retention
     lapse_and_expire(pol, k, dt, spy, rng_for(state.seed, k, "lapses"), w.lapse, risk, best_market_rates(open_ins or insurers),
-                     keeps[pol.insurer], w.ops.retention_cut, w.ops.retention_eta, dec, best_market_rates(open_ins or insurers, "decreasing_term"))
+                     keeps[pol.insurer], w.ops.retention_cut, w.ops.retention_eta,
+                     [(dec, best_market_rates(open_ins or insurers, "decreasing_term")), (endow, best_market_rates(open_ins or insurers, "endowment"))])
     for ins in insurers:  # bought research arrives this step, after the year's exits
         bought = ins.operations.digest_done  # findings open the step an analyst has digested the report
         for key in ("lapse_survey", "lapse_study"):  # the same industry-wide numbers, as the survey and as the study
@@ -582,7 +587,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
                 tabs_res[ins.id], w.sim.reserve_method, w.sim.zeroise, sex=pol.sex[sel], entry_age=pol.entry_age[sel],
                 term_steps=pol.term_q[sel], elapsed=elapsed_end[sel], sum_insured=S0[sel], premium=pol.premium[sel],
                 claim_expense=a.claim_expense, renewal_expense=a.renewal_expense, commission_renewal=a.commission_renewal,
-                decreasing=dec[sel] if dec[sel].any() else None)
+                decreasing=dec[sel] if dec[sel].any() else None, endowment=endow[sel] if endow[sel].any() else None)
         dsar = np.maximum(S_next - V, 0.0)
         eds = float((q_res[mine] * dsar[mine]).sum())
         ads = float(dsar[died_m].sum())
@@ -598,10 +603,15 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
 
         mn["re_prem"], mn["re_comm"] = res_ins.premium, res_ins.commission
         claims = float(S[died_m].sum())
+        matured = mine & expired & endow  # the endowment pays its sum insured to the survivors; a lapse pays the surrender value (1 - penalty) x reserve
+        surrendered = mine & lapsed & endow
+        maturity = float(S0[matured].sum())
+        surrender = float(((1.0 - w.sim.surrender_penalty) * np.maximum(V[surrendered], 0.0)).sum())
         expenses = mn["expenses"]  # claims handling is inside the operations salaries
         pre_invest = ins.assets + mn["premiums"] - mn["commission"] - expenses - mn["overhead"] - mn["re_prem"] + mn["re_comm"]
         invest = pre_invest * ((1 + rates.asset_yield(state, k)) ** dt - 1)  # the CIR path, not a fixed rate
-        ins.assets = pre_invest + invest - claims + res_ins.recoveries
+        ins.assets = pre_invest + invest - claims - maturity - surrender + res_ins.recoveries
+        ins.trustee_income += float(V[still & endow].sum()) * ((1 + rates.asset_yield(state, k)) ** dt - 1)  # investment return on endowment reserves: taxed at the trustee rate
         ins.reserves = new_reserves
         ins.scr = scr
         fin = settle_finance(ins, spy, dt, w.ops)
@@ -622,7 +632,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         rep.expected_deaths, rep.expected_amount = ex.expected_n, ex.expected_amt
         rep.claims_amount = ex.actual_amt
         rep.ae_count, rep.ae_amount = ex.ae_count(), ex.ae_amount()
-        rep.premiums, rep.claims_paid, rep.commission = mn["premiums"], claims, mn["commission"]
+        rep.premiums, rep.claims_paid, rep.commission = mn["premiums"], claims + maturity + surrender, mn["commission"]
         rep.expenses, rep.overhead, rep.investment_income = expenses, mn["overhead"], invest
         rep.reinsurance_premium, rep.reinsurance_recoveries, rep.reinsurance_commission = mn["re_prem"], res_ins.recoveries, mn["re_comm"]
         rep.eds, rep.ads = eds, ads
@@ -658,7 +668,10 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             pretax = sum(r.premiums + r.investment_income - r.claims_paid - r.commission - r.expenses - r.overhead
                          - r.reinsurance_premium + r.reinsurance_recoveries + r.reinsurance_commission for r in rs)
             pretax -= new_reserves - rs[0].reserves_start
-            tax, ins.assessed_loss = tax_due(pretax, ins.assessed_loss)
+            trustee = TRUSTEE_TAX_RATE * ins.trustee_income  # endowment funds pay tax on their investment return, not on profit
+            tax, ins.assessed_loss = tax_due(pretax - ins.trustee_income, ins.assessed_loss)
+            tax += trustee
+            ins.trustee_income = 0.0
             ins.assets -= tax
             rep.ledger["tax"] = tax
             exp_cum = ins.exp_cum

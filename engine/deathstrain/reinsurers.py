@@ -30,7 +30,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from deathstrain.capital import SCR_Z, scr_proxy
-from deathstrain.game_state import PROPORTIONAL_KINDS, Treaty
+from deathstrain.game_state import PROPORTIONAL_KINDS, SAVINGS, Treaty
 from deathstrain.state import assumption
 
 
@@ -95,7 +95,7 @@ class Book:
 
 def _cover(tr: Treaty, product: np.ndarray, codes: tuple[str, ...]) -> np.ndarray:
     if not tr.products:
-        return np.ones(product.size, dtype=bool)
+        return ~np.isin(product, [codes.index(c) for c in SAVINGS if c in codes])
     return np.isin(product, [codes.index(c) for c in tr.products if c in codes])
 
 

@@ -136,6 +136,7 @@ class ProfitCriterion:
         _need(0 < self.rdr < 1, "risk discount rate must be between 0 and 1")
 
 
+SAVINGS = ("endowment",)  # products with a savings element: a treaty that names no products leaves them out (not insurable risk)
 AGE_BANDS = ((18, 30), (30, 40), (40, 50), (50, 66))  # entry-age bands (lo <= age < hi): the market heatmap's bands, for niche pricing and marketing aim
 EVEN_AIM = (0.25,) * len(AGE_BANDS)
 
@@ -384,6 +385,7 @@ class Insurer:
     operations: Operations = field(default_factory=Operations)
     treaties: list[Treaty] = field(default_factory=list)
     treaty_ytd: dict[int, float] = field(default_factory=dict)  # year-to-date totals per treaty index
+    trustee_income: float = 0.0  # investment return on endowment reserves this year, taxed at the trustee rate at the year end
     factor_pricing: dict | None = None  # {"loadings": {factor: {level: x}}, "norm": mean loading when adopted, "step": k}: premium loadings by declared trait
     treaty_acct: dict[int, float] = field(default_factory=dict)  # financing treaties: unrecouped allowance per treaty index
     scr_cache: dict = field(default_factory=dict)  # the player's book at the last SCR (arrays), for what-if reinsurance quotes

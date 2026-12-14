@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from deathstrain.game_state import Treaty
+from deathstrain.game_state import SAVINGS, Treaty
 
 
 @dataclass
@@ -56,7 +56,7 @@ def apply_treaties(
     for idx, tr in enumerate(treaties):
         if not tr.active_at(step):
             continue
-        cover = (np.ones(product.size, dtype=bool) if not tr.products
+        cover = (~np.isin(product, [product_codes.index(c) for c in SAVINGS if c in product_codes]) if not tr.products
                  else np.isin(product, [product_codes.index(c) for c in tr.products if c in product_codes]))
         S, prem, dead = sum_insured[cover], step_premium[cover], died[cover]
         claims = S[dead]

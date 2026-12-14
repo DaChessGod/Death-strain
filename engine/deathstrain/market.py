@@ -50,6 +50,7 @@ class MarketAssumptions:
     kappa: float = assumption(0.3, "A-MKT-KAPPA", "Self-knowledge: weight of own hidden risk in the decision (0 to 1)")
     beta_commission: float = assumption(0.8, "A-MKT-BCOMM", "Broker reach elasticity to first-year commission relative to the market average (+10% commission, about +8% broker reach)")
     comm_clip: float = assumption(1.5, "A-MKT-COMMCLIP", "The commission effect on broker reach is held between 1/x and x (brokers cannot be bought without limit)")
+    end_share: float = assumption(0.20, "A-MKT-PEND", "Share of income bands 4 and 5 who want a savings product (endowment) when an insurer sells it")
     dec_share: float = assumption(0.35, "A-MKT-PDEC", "Share of home-loan holders who want bond cover (decreasing term) when an insurer sells it; they buy no level term instead")
     broker_pref: float = assumption(0.5, "A-MKT-BPREF", "Chance of buying through the broker when both channels reach the person")
     product_mix: tuple = assumption((("level_term", 1.0),), "A-MKT-PMIX", "Demand for each product type among buyers")
@@ -159,6 +160,9 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.n
     if "decreasing_term" in sold and "decreasing_term" in ref_by:  # home-loan holders want bond cover where someone sells it
         want = people.home_loan[who] & (u["prod"][who] < ma.dec_share)
         prod_code = np.where(want, "decreasing_term", prod_code)
+    if "endowment" in sold and "endowment" in ref_by:  # the better off put some money into savings cover
+        saver = (band >= 3) & (u["prod"][who] > 1.0 - ma.end_share) & (prod_code != "decreasing_term")
+        prod_code = np.where(saver, "endowment", prod_code)
     ref = np.full(who.size, np.nan)
     for code, table in ref_by.items():
         m_ = prod_code == code

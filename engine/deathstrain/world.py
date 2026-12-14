@@ -46,6 +46,7 @@ class SimAssumptions:
     notable_claim: float = assumption(1_000_000.0, "A-SIM-NOTABLE", "Claims at or above this appear as notable")
     reserve_method: str = assumption("gross", "A-SIM-RESMETH", "Reserve method: gross or net")
     zeroise: bool = assumption(True, "A-SIM-ZERO", "Floor each policy's reserve at 0")
+    surrender_penalty: float = assumption(0.10, "A-PT-SURR", "Surrender value of an endowment = (1 - penalty) x reserve (the same as the profit test)")
     launch_steps: int = assumption(2, "A-SIM-LAUNCH", "Steps from launching a product to selling it, until operations.py")
     starter_margin: float = assumption(0.15, "A-SIM-MARGIN", "Loading in the starter price list")
 
