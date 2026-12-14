@@ -58,6 +58,7 @@ from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
 from deathstrain.reinsurers import Book, net_scr, settle
+from deathstrain.alm import alm_study, combine_scr, reserve_duration, scenario_report, AA as ALM
 from deathstrain.intel import broker_survey, competitor_intel, price_sensitivity
 from deathstrain.factors import cox_gate, cox_study, neutral_norm
 from deathstrain.lapse_studies import industry_card, lapse_gate, own_lapse_study
@@ -227,6 +228,9 @@ def _finish_project(state: State, ins: Insurer, payload: dict) -> None:
     elif what == "factor_pricing":
         loads = {f: {str(v): float(x) for v, x in t.items()} for f, t in payload["loadings"].items() if t}
         ins.factor_pricing = {"loadings": loads, "norm": neutral_norm(state, ins, loads), "step": state.step} if loads else None
+    elif what == "alm_study":
+        res = alm_study(state, ins, state.step)
+        ins.research_findings["alm_study"] = {"card": res["finding"], "summary": {k_: v for k_, v in res.items() if k_ != "finding"}}
     elif what == "own_lapse_study":
         industry = next((ins.research_findings[x] for x in ("lapse_study", "lapse_survey") if x in ins.research_findings), None)
         res = own_lapse_study(state, ins, best_market_rates([i for i in state.insurers.values() if i.status == "active"] or list(state.insurers.values())), industry)
@@ -275,6 +279,16 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
             raise ValueError("pricing by factor needs a Cox model first")
         if "factor_pricing" in ins.operations.project_queue:
             raise ValueError("pricing by factor is already waiting for an analyst")
+    if d.asset_strategy is not None:
+        if d.asset_strategy not in ("cash", "matched"):
+            raise ValueError("asset strategy is cash or matched")
+        if d.asset_strategy == "matched" and ins.asset_strategy != "matched" and "alm_study" not in ins.research_findings:
+            raise ValueError("a matched asset strategy needs an asset-liability matching study first")
+    if "alm_study" in d.projects:
+        if "economic_scenarios" not in ins.research_findings:
+            raise ValueError("asset-liability matching study: buy the economic scenario report first")
+        if "alm_study" in ins.operations.project_queue:
+            raise ValueError("an asset-liability matching study is already waiting for an analyst")
     if "own_lapse_study" in d.projects and not lapse_gate(state, ins)["ok"]:
         raise ValueError("own lapse investigation: " + lapse_gate(state, ins)["why"])
     if "own_mortality_study" in d.projects and not mortality_gate(ins)["ok"]:
@@ -342,6 +356,10 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
             units = 1 if line.model_level == 0 else 2  # products.md §5: level 1 is 1 project, level 2 is 2 more
             for i in range(units):  # the level goes up when the last project finishes
                 queue_project(ins, "model_upgrade", {"what": "model_upgrade", "code": line.code, "final": i == units - 1}, k)
+    if "alm_study" in d.projects and "alm_study" not in ins.operations.project_queue:
+        queue_project(ins, "alm_study", {"what": "alm_study"}, k)
+    if d.asset_strategy is not None:
+        ins.asset_strategy = d.asset_strategy
     if d.retention_programme is not None:
         ins.operations.retention = d.retention_programme
     if d.channels_on is not None:
@@ -555,6 +573,9 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             if bought.get(key) == k:
                 res = fn(state, ins, k)
                 ins.research_findings[key] = {"card": res["finding"], "summary": {c: v for c, v in res.items() if c != "finding"}}
+        if bought.get("economic_scenarios") == k:
+            res = scenario_report(state, ins, k)
+            ins.research_findings["economic_scenarios"] = {"card": res["finding"], "summary": {c: v for c, v in res.items() if c != "finding"}}
         if bought.get("industry_stats") == k:
             ins.research_findings["industry_stats"] = market_overview(state, ins.name)
         if bought.get("expense_survey") == k:
@@ -605,7 +626,24 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         nxt = np.minimum(elapsed_end, 20 * spy - 1)
         q_next = tabs_res[ins.id].q_step[pol.sex[still].astype(int), ages_i[still], nxt[still]]
         parts = net_scr(ins.treaties, k + 1, q_next, S_next[still], dsar[still], pol.product[still], product_codes[ins.id], spy)  # net of reinsurance
-        scr = max(parts["scr"], w.sim.scr_floor)  # A-SIM-SCRFLOOR
+        new_reserves = float(V[still].sum())
+        if year_end:  # reserve duration, from revaluing the in-force book at the reserving rate +/- 0.5 points
+            def _book_value(i_rate, _ins=ins, _still=still):
+                tabs_i = basis_tables(w, BasisChoice(_ins.reserving_basis.table, _ins.reserving_basis.multiplier, i_rate), dt)
+                tot = 0.0
+                for pi_, line_ in enumerate(_ins.products.values()):
+                    sel_ = _still & (pol.product == pi_) & (elapsed_end <= pol.term_q)
+                    if not sel_.any():
+                        continue
+                    a_ = line_.assumptions
+                    tot += float(reserves(tabs_i, w.sim.reserve_method, w.sim.zeroise, sex=pol.sex[sel_], entry_age=pol.entry_age[sel_], term_steps=pol.term_q[sel_],
+                                          elapsed=elapsed_end[sel_], sum_insured=S0[sel_], premium=pol.premium[sel_], claim_expense=a_.claim_expense,
+                                          renewal_expense=a_.renewal_expense, commission_renewal=a_.commission_renewal,
+                                          decreasing=dec[sel_] if dec[sel_].any() else None, endowment=endow[sel_] if endow[sel_].any() else None,
+                                          funeral=fun[sel_] if fun[sel_].any() else None).sum())
+                return tot
+            ins.res_duration = reserve_duration(_book_value, ins.reserving_basis.interest)
+        scr = max(combine_scr(parts["scr"], ins, new_reserves), w.sim.scr_floor)  # A-SIM-SCRFLOOR; mortality and interest-rate risk in quadrature
         if ins.kind == "human":  # kept so the Decisions page can price a treaty's effect on the SCR before it is bought
             ins.scr_cache = dict(step=k + 1, q_next=q_next, S=S_next[still], dsar=dsar[still], product=pol.product[still], codes=product_codes[ins.id])
         new_reserves = float(V[still].sum())
@@ -618,10 +656,12 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         surrender = float(((1.0 - w.sim.surrender_penalty) * np.maximum(V[surrendered], 0.0)).sum())
         expenses = mn["expenses"]  # claims handling is inside the operations salaries
         pre_invest = ins.assets + mn["premiums"] - mn["commission"] - expenses - mn["overhead"] - mn["re_prem"] + mn["re_comm"]
-        invest = pre_invest * ((1 + rates.asset_yield(state, k)) ** dt - 1)  # the CIR path, not a fixed rate
+        earned = rates.asset_yield(state, k) - (ALM.giveup if ins.asset_strategy == "matched" else 0.0)  # matched assets earn a little less (A-ALM-GIVEUP)
+        invest = pre_invest * ((1 + earned) ** dt - 1)  # the CIR path, not a fixed rate
         ins.assets = pre_invest + invest - claims - maturity - surrender + res_ins.recoveries
         ins.trustee_income += float(V[still & endow].sum()) * ((1 + rates.asset_yield(state, k)) ** dt - 1)  # investment return on endowment reserves: taxed at the trustee rate
         ins.reserves = new_reserves
+        ins.annual_cost = (expenses + mn["overhead"]) / dt if dt > 0 else 0.0
         ins.scr = scr
         fin = settle_finance(ins, spy, dt, w.ops)
 

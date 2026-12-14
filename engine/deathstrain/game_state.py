@@ -45,10 +45,11 @@ ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "a
 TEAMS = ("valuation", "pricing", "product")
 STUDY_TEAMS = TEAMS + ("underwriter", "operations")  # whose graduates or trainees can be supported through study or training
 STUDY_LEVELS = ("off", "standard", "full")
-PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study", "own_lapse_study", "cox_model", "factor_pricing", "report")
+PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study", "own_lapse_study", "cox_model", "factor_pricing", "alm_study", "report")
 RESEARCH_REPORTS = (
     "industry_stats", "mortality_study", "mortality_data_reinsurer", "mortality_data_rival", "lapse_study", "expense_survey", "rate_outlook",
     "broker_survey", "competitor_intel", "price_sensitivity",  # research stage 5 (intel.py)
+    "economic_scenarios",  # stage 7 (alm.py)
     "lapse_survey",  # why people lapse (price rise, competitor, hardship); feeds lapse-supported pricing
 )
 # Reinsurance (Devon, 13 Dec): proportional, excess of loss, and aggregate versions.
@@ -385,6 +386,9 @@ class Insurer:
     operations: Operations = field(default_factory=Operations)
     treaties: list[Treaty] = field(default_factory=list)
     treaty_ytd: dict[int, float] = field(default_factory=dict)  # year-to-date totals per treaty index
+    asset_strategy: str = "cash"  # "cash" or "matched" (alm.py): matched assets hedge the reserve duration, give up some yield
+    res_duration: float = 0.0  # duration of the reserves in years, measured at each year end (alm.reserve_duration)
+    annual_cost: float = 0.0  # four times the last step's expenses and overhead (rand), for the economic scenarios
     trustee_income: float = 0.0  # investment return on endowment reserves this year, taxed at the trustee rate at the year end
     factor_pricing: dict | None = None  # {"loadings": {factor: {level: x}}, "norm": mean loading when adopted, "step": k}: premium loadings by declared trait
     treaty_acct: dict[int, float] = field(default_factory=dict)  # financing treaties: unrecouped allowance per treaty index
@@ -427,7 +431,7 @@ class Insurer:
         self.exp_last.check()
         self.exp_cum.check()
         self.operations.check()
-        _need(set(self.research_findings) <= set(RESEARCH_REPORTS) | {"own_mortality_study", "own_lapse_study", "cox_model"}, "unknown research finding")
+        _need(set(self.research_findings) <= set(RESEARCH_REPORTS) | {"own_mortality_study", "own_lapse_study", "cox_model", "alm_study"}, "unknown research finding")
         self.shareholding.check()
 
 
@@ -485,6 +489,7 @@ class Decisions:
     standby_limit: float | None = None
     sign_broker: bool = False
     retention_programme: bool | None = None  # start or stop the retention programme
+    asset_strategy: str | None = None  # "cash" or "matched" (needs an asset-liability matching study)
     buy_research: tuple[str, ...] = ()
     projects: tuple[str, ...] = ()  # project kinds to queue
     cox_factors: tuple[str, ...] = ()  # factors to fit in a Cox model (queues a cox_model project)

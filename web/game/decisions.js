@@ -353,6 +353,7 @@ export function collectDecisions() {
   if (Object.keys(fire).length) d.fire = fire;
   if ($("o-move").value) d.move_office_to = $("o-move").value;
   if ($("pr-ret") && $("pr-ret").checked !== !!v.retention_programme.on) d.retention_programme = $("pr-ret").checked;
+  if ($("pr-strategy") && $("pr-strategy").value !== v.alm.strategy) d.asset_strategy = $("pr-strategy").value;
   if ($("o-buy").checked) d.buy_office = true;
   if ($("o-sell").checked) d.sell_office = true;
   if (num("l-mort") > 0) d.borrow_mortgage = num("l-mort");
@@ -360,7 +361,7 @@ export function collectDecisions() {
   if (num("l-standby") !== v.loans.standby_limit) d.standby_limit = num("l-standby");
   if (num("s-div") > 0) d.dividend = num("s-div");
   if (num("s-issue") > 0) d.issue_shares = num("s-issue");
-  const projects = [...(($("pr-model").checked) ? ["model_upgrade"] : []), ...(($("pr-mort").checked) ? ["own_mortality_study"] : []), ...(($("pr-lapse")?.checked) ? ["own_lapse_study"] : [])];
+  const projects = [...(($("pr-model").checked) ? ["model_upgrade"] : []), ...(($("pr-mort").checked) ? ["own_mortality_study"] : []), ...(($("pr-lapse")?.checked) ? ["own_lapse_study"] : []), ...(($("pr-alm")?.checked) ? ["alm_study"] : [])];
   if (projects.length) d.projects = projects;
   const cf = [...document.querySelectorAll(".cx-f:checked")].map((x) => x.value);
   if ($("pr-cox")?.checked && cf.length) d.cox_factors = cf;

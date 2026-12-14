@@ -93,3 +93,4 @@ Rule changed by Devon on 11 Dec 2026: Claude may write engine code in scoped pie
 | 14 Dec 2026 | `engine/deathstrain/valuation.py` (waiting-period factor), `sim.py`, `market.py` (low-income demand, no medical), `bots.py`, `world.py`; `web/py/game_api.py`; `tests/test_funeral.py` | Research stage 6c: funeral cover live in the sim (20-year renewable, six-month waiting period). Claude-assisted. |
 
 Conversations with Claude are kept in the Death Strain Claude Project and exported from time to time.
+| 14 Dec 2026 | `engine/deathstrain/alm.py`; `sim.py`, `game_state.py`, `operations.py`, `model_doc.py`; `web/py/game_api.py`; `web/game/decisions-advanced.js`, `decisions.js`; `tests/test_alm.py` | Research stage 7: economic scenarios report (R5), asset-liability matching study (P11), measured reserve duration, interest-rate SCR term and matched asset strategy. Claude-assisted. |
