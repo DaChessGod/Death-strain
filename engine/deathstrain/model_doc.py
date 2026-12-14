@@ -86,6 +86,8 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-INTEL-BNOISE": ("Placeholder", "noise in a surveyed broker's stated response"),
     "A-INTEL-PNOISE": ("Placeholder", "noise in the price-sensitivity estimate"),
     "A-MKT-PEND": ("Placeholder", "share of income bands 4 and 5 who want a savings product (endowment) when an insurer sells it"),
+    "A-FUN-WAIT": ("Assumption", "funeral waiting period: six months is the usual market practice for natural deaths"),
+    "A-MKT-PFUN": ("Placeholder", "share of income bands 1 to 3 who want funeral cover when an insurer sells it"),
     "A-MKT-PDEC": ("Placeholder", "share of home-loan holders who want bond cover (decreasing term) when an insurer sells it"),
     "A-MKT-BPREF": ("Assumption", "broker share when both channels reach the person"),
     "A-MKT-PMIX": ("Assumption", "demand by product type (level term only in the demo)"),
@@ -221,6 +223,8 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-PT-FLOOR": ("Convention", "floor reserves at 0 in the profit test"),
     "A-FAIR-PROFIT": ("Placeholder", "what counts as a reasonable profit when the Market page says rivals charge more than a fair price"),
     "A-PT-STRESS": ("Placeholder", "the Level 2 stress set"),
+    "A-SIM-FUNSA": ("Assumption", "funeral sums insured R10k to R100k (products.md)"),
+    "A-SIM-FUNREF": ("Placeholder", "sum insured the funeral starter price is worked out for"),
     "A-PT-SURR": ("Placeholder", "surrender penalty (products.md section 5)"),
     "A-SEL-BROKER": ("Assumption", "order of magnitude from SA85-90 light select/ultimate ratios (scripts/selection_evidence.py); the round number is assumed"),
     "A-SEL-DIRECT": ("Assumption", "order of magnitude from SA85-90 heavy select/ultimate ratios; the round number is assumed"),
@@ -307,6 +311,7 @@ _EXTRAS = (
     ("A-POP-DEP", "data/traits/a_pop_dep.csv", "table", "Dependants by age band and sex"),
     ("A-POP-BOND", "data/traits/a_pop_bond.csv", "table", "Home loan by income band and age band"),
     ("A-PROD-PRIME", "products.DEFAULT_LOAN_RATE", products.DEFAULT_LOAN_RATE, "Loan rate of decreasing term (game prime)"),
+    ("A-FUN-WAIT", "valuation.FUNERAL_WAIT_YEARS", 0.5, "Funeral cover pays no death benefit (only the premiums back) in the first half year"),
     ("A-PT-FLOOR", "profit_test (floor argument)", True, "Negative reserves set to 0"),
     ("A-FAIR-PROFIT", "overview.FAIR_CRITERION", f"profit margin {overview.FAIR_CRITERION[0]:.0%} at a {overview.FAIR_CRITERION[1]:.0%} risk discount rate",
      "The fair price on the Market page: the price giving this after-tax profit margin on the engine's starter expenses"),
@@ -422,6 +427,8 @@ so *M* = 1 gives the base table back, and a multiplier acts on the force of mort
 **Decreasing term (`valuation.py`, `market.py`).** A decreasing term policy pays the balance of a repayment loan (the starting sum insured is the loan, the rate is the game prime {_PCT(_PR.DEFAULT_LOAN_RATE, 2)}, A-PROD-PRIME) that falls each policy year, so the benefit on a death in policy year *t* is *b*<sub>*t*</sub> of the starting sum, *b*<sub>*t*</sub> = (1 − *v*<sup>*n*−*t*+1</sup>) ÷ (1 − *v*<sup>*n*</sup>). The valuation tables carry a second assurance factor *A*<sub>dec</sub>, so the same price, reserve and SCR formulas apply with the falling benefit; claims, the sum at risk and reinsurance use the benefit payable now. It is priced and reserved on the insurer's own bases. Home-loan holders want it: {_PCT(_MA.dec_share)} of them look for bond cover when any insurer sells it (A-MKT-PDEC), judge prices against a decreasing-term reference rate and are lapse-compared with the cheapest decreasing term. A launch needs a cover ratio of 1.5, no supervision and no other launch under way; a new line opens at starter prices on your basis and assumptions, and you reprice it after that.
 
 **Endowment assurance (`valuation.py`, `sim.py`).** An endowment pays the sum insured on death and again to the survivors at the end of the term. The valuation tables carry the pure-endowment factor *E*, so the price is G (D<sub>0</sub>(1 − λ) − c<sub>0</sub> − c<sub>r</sub> C<sub>0</sub>) = (S + f) A<sub>0</sub> + S E<sub>0</sub> + I + e C<sub>0</sub> and the reserve adds S E<sub>k</sub> (so it is S at the end of the term). The premium is many times that of term cover because most of it is saved. At expiry the sum insured is paid out; a lapse pays the surrender value (1 − {_PCT(_SA.surrender_penalty)}) × reserve (A-PT-SURR, as in the profit test). Both are counted with benefits paid. Endowment funds pay tax on their investment return at the trustee rate ({_PCT(capital.TRUSTEE_TAX_RATE)}) instead of the profit tax: each step's return on the endowment reserves is added up and taxed at the year end, and taken out of the profit that the {_PCT(capital.TAX_RATE)} tax is charged on. A treaty that names no products covers the risk products only: the savings part is not insurable risk. {_PCT(_MA.end_share)} of income bands 4 and 5 look for an endowment when any insurer sells it (A-MKT-PEND), and are lapse-compared with the cheapest endowment.
+
+**Funeral cover (`valuation.py`, `market.py`).** Small sums insured ({_R(_SA.funeral_sums[0])} to {_R(_SA.funeral_sums[-1])}, A-SIM-FUNSA) for lower incomes, with no medical (applicants are written at the no-underwriting level with no price adjustment and use no underwriter time) and a half-year waiting period (A-FUN-WAIT): a death in it refunds the premiums paid, and the price and reserve use a factor *A*<sub>fun</sub> with no death benefit in those steps. The starter price spreads the fixed expenses over a {_R(_SA.funeral_ref_sum)} policy (A-SIM-FUNREF), which is why the rate per R1,000 is high. {_PCT(_MA.fun_share)} of income bands 1 to 3 look for it when an insurer sells it (A-MKT-PFUN). It is modelled as 20-year renewable cover: the price terms stop at 20 years, so true whole-of-life cover to age 100 is a later change.
 
 **Lapses and retention (`lapse_studies.py`).** The *industry lapse study* gives market lapse rates by policy year, a 95% range and whether healthy lives are leaving first. Your *own lapse investigation* fits the price-gap effect λ by Poisson maximum likelihood (Newton's method) on your policy-years of the last year and blends it with the industry rates by credibility. Your profit test can use lapse rates (A-LAP-ASSUMED) when lapses are switched on in pricing. The *retention programme* costs {_v('A-OPS-RETCOST')} a year (A-OPS-RETCOST) and cuts lapse chances by {_v('A-OPS-RETCUT')} (A-OPS-RETCUT), mostly the price-sensitive ones (A-OPS-RETETA).
 

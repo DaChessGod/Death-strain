@@ -41,6 +41,8 @@ class SimAssumptions:
     sum_insured_probs: tuple = assumption((0.40, 0.35, 0.19, 0.05, 0.01), "A-SIM-SAP", "Probability of each sum insured")
     term_choices: tuple = assumption((10, 15, 20), "A-SIM-TERMS", "Terms (years) of new policies")
     term_probs: tuple = assumption((0.3, 0.3, 0.4), "A-SIM-TERMP", "Probability of each term")
+    funeral_sums: tuple = assumption((10_000.0, 20_000.0, 50_000.0, 100_000.0), "A-SIM-FUNSA", "Sums insured of new funeral policies (products.md: R10k to R100k)")
+    funeral_ref_sum: float = assumption(30_000.0, "A-SIM-FUNREF", "Sum insured the funeral starter price list is worked out for (fixed expenses weigh on small sums)")
     price_ref_sum: float = assumption(500_000.0, "A-SIM-REFSUM", "Sum insured the starter price list is worked out for")
     max_buy_age: int = assumption(65, "A-SIM-MAXAGE", "Oldest age last birthday at which anyone buys")
     notable_claim: float = assumption(1_000_000.0, "A-SIM-NOTABLE", "Claims at or above this appear as notable")

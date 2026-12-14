@@ -55,7 +55,15 @@ class BasisTables:
     spy: int
     i: float
     E: np.ndarray | None = None  # pure endowment: PV of 1 paid at the end of the term to a survivor (endowment assurance)
+    A_fun: np.ndarray | None = None  # as A, with no death benefit in the waiting period (funeral cover)
     A_dec: np.ndarray | None = None  # as A, for a benefit that falls with a loan balance (decreasing term), per unit of the starting sum insured
+
+
+FUNERAL_WAIT_YEARS = 0.5  # A-FUN-WAIT: no death benefit in the first six months (the premiums paid are refunded)
+
+
+def waiting_steps(spy: int) -> int:
+    return int(round(FUNERAL_WAIT_YEARS * spy))
 
 
 @lru_cache(maxsize=8)
@@ -88,7 +96,8 @@ def build_basis_tables(bases: tuple[Basis, Basis], multiplier: float, i: float, 
     q_step = 1.0 - (1.0 - np.repeat(q_year, spy, axis=2)) ** dt  # (2, ages, kmax)
     v = (1.0 + i) ** -dt
     shape = (len(PRICE_TERMS), 2, N_AGES, kmax + 1)
-    A, D, C, A_dec, E = (np.zeros(shape) for _ in range(5))
+    A, D, C, A_dec, E, A_fun = (np.zeros(shape) for _ in range(6))
+    wait = waiting_steps(spy)
     bal = balance_steps(spy)
     for ti, term in enumerate(PRICE_TERMS):
         K = term * spy
@@ -97,10 +106,11 @@ def build_basis_tables(bases: tuple[Basis, Basis], multiplier: float, i: float, 
             E[ti, :, :, k] = v * (1.0 - q_step[:, :, k]) * E[ti, :, :, k + 1]
             q, p = q_step[:, :, k], 1.0 - q_step[:, :, k]
             A[ti, :, :, k] = v * (q + p * A[ti, :, :, k + 1])
+            A_fun[ti, :, :, k] = v * (q * (1.0 if k >= wait else 0.0) + p * A_fun[ti, :, :, k + 1])
             A_dec[ti, :, :, k] = v * (q * bal[ti][k] + p * A_dec[ti, :, :, k + 1])
             D[ti, :, :, k] = dt + v * p * D[ti, :, :, k + 1]
             C[ti, :, :, k] = (dt if k >= spy else 0.0) + v * p * C[ti, :, :, k + 1]
-    return BasisTables(A, D, C, q_step, dt, spy, i, E, A_dec)
+    return BasisTables(A, D, C, q_step, dt, spy, i, E, A_fun, A_dec)
 
 
 def age_index(entry_age: np.ndarray) -> np.ndarray:
@@ -119,12 +129,12 @@ def term_index(term_steps: np.ndarray, spy: int) -> np.ndarray:
 def equivalence_price_list(
     tabs: BasisTables, sum_insured: float, initial_expense: float, renewal_expense: float,
     claim_expense: float, commission_initial: float, commission_renewal: float, margin: float,
-    decreasing: bool = False, endowment: bool = False,
+    decreasing: bool = False, endowment: bool = False, funeral: bool = False,
 ) -> np.ndarray:
     """Rate per R1,000 of sum insured for every [sex, age 18..65, term]: the equivalence premium
     G = ((S + f) A0 + I + e C0) / (D0 (1 - margin) - c0 - cr C0), computed for sum insured S and
     expressed per R1,000 (so the rand expenses are spread as if every policy were this size)."""
-    A0, D0, C0 = (np.moveaxis(x[:, :, :, 0], 0, -1) for x in ((tabs.A_dec if decreasing else tabs.A), tabs.D, tabs.C))  # (sex, age, term)
+    A0, D0, C0 = (np.moveaxis(x[:, :, :, 0], 0, -1) for x in ((tabs.A_dec if decreasing else tabs.A_fun if funeral else tabs.A), tabs.D, tabs.C))  # (sex, age, term)
     # spec §4.3 (aligned 13 Dec 2026): G (D0 (1 - lambda) - c0 - cr C0) = (S + f) A0 + I + e C0, with the
     # renewal expense and renewal commission from policy year 2 on (C0 is the annuity from year 2)
     E0 = np.moveaxis(tabs.E[:, :, :, 0], 0, -1) if endowment else 0.0  # the maturity benefit
@@ -136,7 +146,7 @@ def equivalence_price_list(
 def reserves(
     tabs: BasisTables, method: str, zeroise: bool, *, sex, entry_age, term_steps, elapsed,
     sum_insured, premium, claim_expense: float, renewal_expense: float, commission_renewal: float,
-    decreasing=None, endowment=None,
+    decreasing=None, endowment=None, funeral=None,
 ) -> np.ndarray:
     """Reserve of each policy with `elapsed` steps gone, before the next instalment is paid.
 
@@ -152,6 +162,8 @@ def reserves(
     if decreasing is not None and np.any(decreasing):  # these policies' benefit falls with the loan balance
         dec = np.asarray(decreasing, dtype=bool)
         A = np.where(dec, tabs.A_dec[ti, sex, ai, elapsed], A)
+    if funeral is not None and np.any(funeral):
+        A = np.where(np.asarray(funeral, dtype=bool), tabs.A_fun[ti, sex, ai, elapsed], A)
     Ek = Ek0 = 0.0
     if endowment is not None and np.any(endowment):  # an endowment also pays S to the survivors at the end of the term
         en = np.asarray(endowment, dtype=bool)

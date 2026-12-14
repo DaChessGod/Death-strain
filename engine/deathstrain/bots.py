@@ -211,7 +211,7 @@ def default_rivals(n_incumbents: int = 4, n_startups: int = 8) -> list[BotSpec]:
         BotSpec("Aloe Cover", "naive", margin=0.05, broker=False, age_tilt=((18, 40, 0.85),), marketing_age=(0.5, 0.3, 0.1, 0.1)),
         BotSpec("Baobab Life", "credibility", margin=0.10),
         BotSpec("Fynbos Assure", "naive", margin=0.20, multiplier=1.1),
-        BotSpec("Marula Cover", "credibility", margin=0.07, broker=False),
+        BotSpec("Marula Cover", "credibility", margin=0.07, broker=False, launch=("funeral",)),
         BotSpec("Sabie Life", "naive", margin=0.12, direct=False, age_tilt=((40, 66, 0.9),), marketing_age=(0.1, 0.2, 0.35, 0.35)),
         BotSpec("Tsitsikamma Life", "credibility", margin=0.15, multiplier=0.9),
         BotSpec("Umgeni Assurance", "naive", margin=0.03, multiplier=0.95),

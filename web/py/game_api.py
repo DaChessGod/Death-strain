@@ -230,6 +230,8 @@ def interest_sensitivity(assumptions_json: str, pricing_json: str, reserving_jso
 
 
 LAUNCH_INFO = {
+    "funeral": ("Funeral cover",
+                "Small sums (R10k to R100k) for lower incomes, with no medical and a six-month waiting period (a death in it only refunds the premiums). Fixed costs weigh on small policies, so price and expenses matter. Modelled as 20-year renewable cover, not whole of life."),
     "endowment": ("Endowment assurance",
                   "Pays the sum insured on death or at the end of the term, and a surrender value if the policy lapses. Premiums are many times those of term cover and most of each one is saved, so reserves and assets grow and investment return matters. Sold to higher incomes, taxed on investment return at the trustee rate. Reinsurance does not cover the savings."),
     "decreasing_term": ("Decreasing term (bond cover)",
