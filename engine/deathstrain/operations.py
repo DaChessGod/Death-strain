@@ -19,6 +19,7 @@ import numpy as np
 from deathstrain.game_state import (
     AGE_BANDS, BUILDING_RECOGNISED, Decisions, Insurer, OFFICE_SIZES, ROLES, STUDY_TEAMS, TEAMS, UNDERWRITING_LEVELS,
 )
+from deathstrain import programmes
 from deathstrain.state import assumption
 
 ACTUARY_ROLES = ("actuary_valuation", "actuary_pricing", "actuary_product")
@@ -162,6 +163,7 @@ class OpsAssumptions:
     fee_competitor_intel: float = assumption(120_000.0, "A-OPS-FEECOMP", "Competitor intelligence (rand)")
     fee_price_sensitivity: float = assumption(200_000.0, "A-OPS-FEEPRICE", "Price-sensitivity study (rand)")
     fee_economic_scenarios: float = assumption(150_000.0, "A-OPS-FEESCEN", "Economic scenario report (rand): five named shocks run through your own book")
+    fee_reinsurance_survey: float = assumption(50_000.0, "A-OPS-FEERESURV", "Reinsurance market survey (rand): what each reinsurer would quote for each treaty type, beside the fair price")
     fee_rate_outlook: float = assumption(150_000.0, "A-OPS-FEERATE", "Interest-rate outlook report (rand): the rate model's own forecast fan")
 
     def office(self, size: str) -> tuple[int, float, float]:
@@ -221,7 +223,7 @@ class OpsAssumptions:
                 "mortality_data_reinsurer": self.fee_mortality_reinsurer, "mortality_data_rival": self.fee_mortality_rival,
                 "lapse_study": self.fee_lapse_study, "expense_survey": self.fee_expense_survey,
                 "lapse_survey": lapse_survey_fee, "rate_outlook": self.fee_rate_outlook,
-                "broker_survey": self.fee_broker_survey, "competitor_intel": self.fee_competitor_intel, "price_sensitivity": self.fee_price_sensitivity, "economic_scenarios": self.fee_economic_scenarios}[report]
+                "broker_survey": self.fee_broker_survey, "competitor_intel": self.fee_competitor_intel, "price_sensitivity": self.fee_price_sensitivity, "economic_scenarios": self.fee_economic_scenarios, "reinsurance_survey": self.fee_reinsurance_survey}[report]
 
 
 def cost_index(k: int, dt: float, oa: OpsAssumptions, index: float | None = None) -> float:
@@ -517,7 +519,7 @@ def run_projects(ins: Insurer, k: int, spy: int, apply, oa: OpsAssumptions) -> t
         total = ops.team_carry[team] + team_capacity(ops, oa, team)
         free[team] = int(total + 1e-9)
         ops.team_carry[team] = total - free[team] if ops.staff[f"actuary_{team}"] >= 1 else 0.0
-    teams_for = {"reserving_basis": ("valuation",), "own_mortality_study": ("valuation",), "own_lapse_study": ("pricing",), "cox_model": ("pricing", "valuation"), "factor_pricing": ("pricing",), "alm_study": ("valuation",), "launch": ("product", "valuation")}
+    teams_for = {"reserving_basis": ("valuation",), "own_mortality_study": ("valuation",), "own_lapse_study": ("pricing",), "cox_model": ("pricing", "valuation"), "factor_pricing": ("pricing",), "alm_study": ("valuation",), "automated_uw": ("product", "pricing", "valuation"), "claims_management": ("product", "pricing", "valuation"), "digital_platform": ("product", "pricing", "valuation"), "brand_campaign": ("product", "pricing", "valuation"), "treaty_renegotiation": ("pricing", "valuation"), "launch": ("product", "valuation")}
     done, keep_kinds, keep_payloads = [], [], []
     for kind, payload in zip(ops.project_queue, ops.queue_payloads):
         team = next((t for t in teams_for.get(kind, ("pricing", "valuation")) if free[t] > 0), None)
@@ -584,6 +586,7 @@ def underwrite(ins: Insurer, people, t: float, model, who: np.ndarray, chan_name
     n = who.size
     level_of = np.asarray(levels, dtype=object) if n else np.asarray([])
     units = np.asarray([UW_UNITS[lv] for lv in level_of]) if n else np.zeros(0)
+    units = programmes.uw_units(units, level_of, ins) if n else units
     capacity = effective_staff(ins.operations, oa, "underwriter") * oa.uw_capacity * dt * capacity_scale
     order = np.argsort(order_u, kind="stable")
     used = np.cumsum(units[order])
@@ -646,6 +649,7 @@ def step_ledger(ins: Insurer, k: int, dt: float, oa: OpsAssumptions, *, medical:
         "research": research,
         "one_offs": one_offs,
         "retention": oa.retention_cost * dt * idx if ops.retention else 0.0,
+        "programmes": programmes.running_cost(ins, dt, idx),
     }
 
 
@@ -660,7 +664,7 @@ def allocate(ledger: dict[str, float], ops, oa: OpsAssumptions) -> dict[str, flo
         "initial": ledger["salaries_underwriter"] + ledger["medical_evidence"] + ledger["marketing"] + uw_rent,
         "renewal": oa.ops_renewal_share * operations_cost + ledger.get("retention", 0.0),
         "claim": (1 - oa.ops_renewal_share) * operations_cost,
-        "overhead": (ledger["salaries_actuary"] + ledger["head_office"] + ledger["research"] + rest_rent
+        "overhead": (ledger["salaries_actuary"] + ledger["head_office"] + ledger["research"] + ledger.get("programmes", 0.0) + rest_rent
                      + ledger.get("building_upkeep", 0.0) + ledger.get("interest", 0.0)),
         "one_off": ledger["one_offs"],
     }

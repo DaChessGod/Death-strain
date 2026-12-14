@@ -32,6 +32,7 @@ from deathstrain.factors import loading_factor
 from deathstrain.game_state import Insurer, State
 from deathstrain.operations import UW_CODE, broker_open, choose_levels, marketing_factor_by_age, scale_factor, underwrite
 from deathstrain.policies import CHANNELS
+from deathstrain import programmes
 from deathstrain.reinsurers import retained_amount, retention_limit
 from deathstrain.state import assumption, rng_for
 from deathstrain.valuation import age_index, term_index
@@ -193,7 +194,8 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.n
                 continue
             m = prod_code == code
             ch_b = m & (u["reach_b"][who] < np.minimum(1.0, reach_b * (1 + w.ops.brand_lift_broker * ins.awareness) * commission_factor(ma, line.assumptions.commission_initial, comm_ref[code]))) & broker_open(ins, k)
-            ch_d = m & (u["reach_d"][who] < np.minimum(1.0, reach_d * mkt[j] * (1 + w.ops.brand_lift_direct * ins.awareness))) & ins.channels_on["direct"]
+            dig = np.where(a < programmes.PA.digital_age, 1.0 + programmes.PA.digital_reach, 1.0) if programmes.live(ins, "digital_platform") else 1.0
+            ch_d = m & (u["reach_d"][who] < np.minimum(1.0, reach_d * dig * mkt[j] * (1 + w.ops.brand_lift_direct * ins.awareness))) & ins.channels_on["direct"]
             rate = line.price_list[sex, ai, ti] * (fmul if fmul is not None else 1.0)
             ok = (ch_b | ch_d) & ~np.isnan(rate)
             price[ok, j] = rate[ok]

@@ -32,6 +32,7 @@ multiplier the player changes); death strain, reserves and SCR use the RESERVING
 
 from __future__ import annotations
 
+import math
 import copy
 import dataclasses
 
@@ -58,6 +59,7 @@ from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
 from deathstrain.reinsurers import Book, net_scr, settle
+from deathstrain import programmes
 from deathstrain.alm import alm_study, combine_scr, reserve_duration, scenario_report, AA as ALM
 from deathstrain.intel import broker_survey, competitor_intel, price_sensitivity
 from deathstrain.factors import cox_gate, cox_study, neutral_norm
@@ -228,6 +230,13 @@ def _finish_project(state: State, ins: Insurer, payload: dict) -> None:
     elif what == "factor_pricing":
         loads = {f: {str(v): float(x) for v, x in t.items()} for f, t in payload["loadings"].items() if t}
         ins.factor_pricing = {"loadings": loads, "norm": neutral_norm(state, ins, loads), "step": state.step} if loads else None
+    elif what in programmes.PROGRAMMES:
+        ins.operations.programmes[what] = state.step
+    elif what == "brand_campaign":
+        ins.awareness = programmes.brand_jump(ins.awareness, payload["spend"])
+    elif what == "treaty_renegotiation":
+        res = programmes.renegotiate(state, ins, state.step, quote_book, rates.prime(state, state.step))
+        ins.research_findings["treaty_renegotiation"] = {"card": res["finding"], "summary": {c: v for c, v in res.items() if c != "finding"}}
     elif what == "alm_study":
         res = alm_study(state, ins, state.step)
         ins.research_findings["alm_study"] = {"card": res["finding"], "summary": {k_: v for k_, v in res.items() if k_ != "finding"}}
@@ -279,6 +288,25 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
             raise ValueError("pricing by factor needs a Cox model first")
         if "factor_pricing" in ins.operations.project_queue:
             raise ValueError("pricing by factor is already waiting for an analyst")
+    pa = programmes.PA
+    for kind in ("automated_uw", "claims_management", "digital_platform"):
+        if kind in d.projects:
+            if kind in ins.operations.programmes or kind in ins.operations.project_queue:
+                raise ValueError(f"{programmes.PROGRAMMES[kind][0]}: already running or waiting for an analyst")
+            if ins.decisions is not None and ins.assets < programmes.PROGRAMMES[kind][1]:
+                raise ValueError(f"{programmes.PROGRAMMES[kind][0]}: needs {programmes.PROGRAMMES[kind][1]:,.0f} of assets for the build")
+    if d.brand_campaign:
+        if not pa.campaign_min <= d.brand_campaign <= pa.campaign_max:
+            raise ValueError(f"a brand campaign costs between {pa.campaign_min:,.0f} and {pa.campaign_max:,.0f}")
+        if "brand_campaign" in ins.operations.project_queue:
+            raise ValueError("a brand campaign is already waiting")
+    if "treaty_renegotiation" in d.projects:
+        if "own_mortality_study" not in ins.research_findings:
+            raise ValueError("renegotiating a treaty needs an own mortality investigation first: the reinsurer reprices from your credible experience")
+        if not any(t.reinsurer and t.active_at(k) for t in ins.treaties):
+            raise ValueError("renegotiating a treaty needs a running treaty with a reinsurer")
+        if "treaty_renegotiation" in ins.operations.project_queue:
+            raise ValueError("a renegotiation is already waiting for an analyst")
     if d.asset_strategy is not None:
         if d.asset_strategy not in ("cash", "matched"):
             raise ValueError("asset strategy is cash or matched")
@@ -356,6 +384,14 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
             units = 1 if line.model_level == 0 else 2  # products.md §5: level 1 is 1 project, level 2 is 2 more
             for i in range(units):  # the level goes up when the last project finishes
                 queue_project(ins, "model_upgrade", {"what": "model_upgrade", "code": line.code, "final": i == units - 1}, k)
+    for kind in ("automated_uw", "claims_management", "digital_platform", "treaty_renegotiation"):
+        if kind in d.projects and kind not in ins.operations.project_queue:
+            queue_project(ins, kind, {"what": kind}, k)
+            if kind in programmes.PROGRAMMES:
+                one_offs += programmes.PROGRAMMES[kind][1] * cost_index(k, dt, w.ops, rates.price_index(state, k))
+    if d.brand_campaign:
+        queue_project(ins, "brand_campaign", {"what": "brand_campaign", "spend": d.brand_campaign}, k)
+        one_offs += d.brand_campaign
     if "alm_study" in d.projects and "alm_study" not in ins.operations.project_queue:
         queue_project(ins, "alm_study", {"what": "alm_study"}, k)
     if d.asset_strategy is not None:
@@ -513,8 +549,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
                           commission_renewal=comm_ren, research=research, one_offs=one_offs[ins.id],
                           interest=interest_this_step(ins, dt, oa, rates.prime(state, k)))
         expenses = (led["salaries_underwriter"] + led["salaries_operations"] + led["medical_evidence"] + led["outsourcing"]
-                    + led["rent"] + led["building_upkeep"] + led["marketing"] + led["one_offs"] + led["retention"])
-        overhead = led["salaries_actuary"] + led["head_office"] + led["research"] + led["interest"]
+                    + led["rent"] + led["building_upkeep"] + led["marketing"] + led["one_offs"] + led["retention"])  # programmes (running costs of automated UW etc.) sit in overhead
+        overhead = led["salaries_actuary"] + led["head_office"] + led["research"] + led["interest"] + led["programmes"]
         ops_cap = effective_staff(ops, oa, "operations") * oa.ops_capacity * scale
         use = {"underwriters": nb["uw_units"] / nb["uw_capacity"] if nb["uw_capacity"] > 0 else float("nan"),
                "operations": n_mine / ops_cap if ops_cap > 0 else float("nan")}
@@ -573,6 +609,9 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             if bought.get(key) == k:
                 res = fn(state, ins, k)
                 ins.research_findings[key] = {"card": res["finding"], "summary": {c: v for c, v in res.items() if c != "finding"}}
+        if bought.get("reinsurance_survey") == k:
+            res = programmes.reinsurance_survey(state, ins, k, quote_book, rates.prime(state, k))
+            ins.research_findings["reinsurance_survey"] = {"card": res["finding"], "summary": {}}
         if bought.get("economic_scenarios") == k:
             res = scenario_report(state, ins, k)
             ins.research_findings["economic_scenarios"] = {"card": res["finding"], "summary": {c: v for c, v in res.items() if c != "finding"}}
@@ -650,6 +689,9 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
 
         mn["re_prem"], mn["re_comm"] = res_ins.premium, res_ins.commission
         claims = float(S[died_m].sum())
+        if programmes.live(ins, "claims_management"):  # early-duration claims are investigated: a few per cent are recovered (non-disclosure)
+            claims -= programmes.PA.claims_recover * float(S[died_m & (elapsed0 < programmes.PA.claims_years * spy)].sum())
+            ins.awareness *= math.exp(-programmes.PA.claims_rep * dt)
         matured = mine & expired & endow  # the endowment pays its sum insured to the survivors; a lapse pays the surrender value (1 - penalty) x reserve
         surrendered = mine & lapsed & endow
         maturity = float(S0[matured].sum())

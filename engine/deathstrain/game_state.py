@@ -45,11 +45,12 @@ ROLES = ("underwriter", "operations", "actuary_valuation", "actuary_pricing", "a
 TEAMS = ("valuation", "pricing", "product")
 STUDY_TEAMS = TEAMS + ("underwriter", "operations")  # whose graduates or trainees can be supported through study or training
 STUDY_LEVELS = ("off", "standard", "full")
-PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study", "own_lapse_study", "cox_model", "factor_pricing", "alm_study", "report")
+PROJECT_KINDS = ("valuation", "reserving_basis", "reprice", "pricing_basis", "launch", "model_upgrade", "own_mortality_study", "own_lapse_study", "cox_model", "factor_pricing", "alm_study", "automated_uw", "claims_management", "digital_platform", "brand_campaign", "treaty_renegotiation", "report")
 RESEARCH_REPORTS = (
     "industry_stats", "mortality_study", "mortality_data_reinsurer", "mortality_data_rival", "lapse_study", "expense_survey", "rate_outlook",
     "broker_survey", "competitor_intel", "price_sensitivity",  # research stage 5 (intel.py)
     "economic_scenarios",  # stage 7 (alm.py)
+    "reinsurance_survey",  # stage 8 (programmes.py)
     "lapse_survey",  # why people lapse (price rise, competitor, hardship); feeds lapse-supported pricing
 )
 # Reinsurance (Devon, 13 Dec): proportional, excess of loss, and aggregate versions.
@@ -72,7 +73,7 @@ DEFAULT_LAPSE_W = (0.10, 0.10, 0.10)  # A-LAP-ASSUMED: the lapse rates by policy
 LEDGER_LINES = (
     "salaries_underwriter", "salaries_operations", "salaries_actuary", "medical_evidence",
     "outsourcing", "rent", "building_upkeep", "head_office", "marketing", "commission_initial",
-    "commission_renewal", "research", "interest", "one_offs", "tax", "reinsurance_premium", "retention",
+    "commission_renewal", "research", "interest", "one_offs", "tax", "reinsurance_premium", "retention", "programmes",
 )
 # Allocation buckets and counts kept beside each step's ledger lines (growth.md §6.2)
 ALLOCATION_KEYS = ("initial", "renewal", "claim", "overhead", "one_off")
@@ -300,6 +301,7 @@ class Operations:
     mortgage_steps_left: int = 0
     standby_limit: float = 0.0
     broker_agreement_step: int = -1  # step the channel opens, -1 = no agreement
+    programmes: dict[str, int] = field(default_factory=dict)  # live operations programmes (programmes.py) -> step they went live; each carries a running cost
     retention: bool = False  # runs a retention programme (fewer early lapses, fewer healthy lives leaving)
     research_bought: dict[str, int] = field(default_factory=dict)  # report -> step bought
     digest_done: dict[str, int] = field(default_factory=dict)  # report -> step an analyst finished digesting it (its findings open then)
@@ -431,7 +433,7 @@ class Insurer:
         self.exp_last.check()
         self.exp_cum.check()
         self.operations.check()
-        _need(set(self.research_findings) <= set(RESEARCH_REPORTS) | {"own_mortality_study", "own_lapse_study", "cox_model", "alm_study"}, "unknown research finding")
+        _need(set(self.research_findings) <= set(RESEARCH_REPORTS) | {"own_mortality_study", "own_lapse_study", "cox_model", "alm_study", "treaty_renegotiation"}, "unknown research finding")
         self.shareholding.check()
 
 
@@ -489,6 +491,7 @@ class Decisions:
     standby_limit: float | None = None
     sign_broker: bool = False
     retention_programme: bool | None = None  # start or stop the retention programme
+    brand_campaign: float = 0.0  # rand to spend on a one-off brand campaign (programmes.py)
     asset_strategy: str | None = None  # "cash" or "matched" (needs an asset-liability matching study)
     buy_research: tuple[str, ...] = ()
     projects: tuple[str, ...] = ()  # project kinds to queue
