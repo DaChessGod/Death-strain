@@ -67,11 +67,11 @@ from deathstrain.shareholders import (
 )
 from deathstrain.state import GameConfig, rng_for
 from deathstrain.valuation import (
-    BasisTables, age_index, benefit_share, build_basis_tables, equivalence_price_list, reserves, term_index,
+    BasisTables, age_index, benefit_share, waiting_steps, build_basis_tables, equivalence_price_list, reserves, term_index,
 )
 from deathstrain.world import World, WorldInputs
 
-PRODUCT_CODES = ("level_term", "decreasing_term", "endowment")  # live in the sim (funeral follows)
+PRODUCT_CODES = ("level_term", "decreasing_term", "endowment", "funeral")  # live in the sim
 DOT_RATIO = 50
 AGE_BANDS = (("18-29", 18, 30), ("30-39", 30, 40), ("40-49", 40, 50), ("50-64", 50, 200))
 
@@ -88,8 +88,8 @@ def basis_tables(world: World, choice: BasisChoice, dt: float) -> BasisTables:
 
 def starter_price_list(world: World, basis: BasisChoice, pa: PricingAssumptions, dt: float, product: str = "level_term") -> np.ndarray:
     return equivalence_price_list(
-        basis_tables(world, basis, dt), world.sim.price_ref_sum, pa.initial_expense, pa.renewal_expense,
-        pa.claim_expense, pa.commission_initial, pa.commission_renewal, pa.margin, decreasing=(product == "decreasing_term"), endowment=(product == "endowment"))
+        basis_tables(world, basis, dt), world.sim.funeral_ref_sum if product == "funeral" else world.sim.price_ref_sum, pa.initial_expense, pa.renewal_expense,
+        pa.claim_expense, pa.commission_initial, pa.commission_renewal, pa.margin, decreasing=(product == "decreasing_term"), endowment=(product == "endowment"), funeral=(product == "funeral"))
 
 
 def new_product_line(state: State, ins: Insurer, code: str) -> ProductLine:
@@ -138,7 +138,8 @@ def _v_best(w: World, ins: Insurer, pol: Policies, still: np.ndarray, elapsed_en
             elapsed=elapsed_end[sel], sum_insured=S[sel], premium=pol.premium[sel], claim_expense=a.claim_expense,
             renewal_expense=a.renewal_expense, commission_renewal=a.commission_renewal,
             decreasing=np.ones(int(sel.sum()), bool) if line.code == "decreasing_term" else None,
-            endowment=np.ones(int(sel.sum()), bool) if line.code == "endowment" else None).sum())
+            endowment=np.ones(int(sel.sum()), bool) if line.code == "endowment" else None,
+            funeral=np.ones(int(sel.sum()), bool) if line.code == "funeral" else None).sum())
     return total
 
 
@@ -509,15 +510,21 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
     S0 = pol.sum_insured.astype(float)
     dec = np.zeros(len(pol), bool)  # decreasing term policies: the benefit follows a loan balance
     endow = np.zeros(len(pol), bool)  # endowments: a maturity benefit and a surrender value
+    fun = np.zeros(len(pol), bool)  # funeral cover: small sums, no medical, a waiting period
     for ins_ in insurers:
         for pi_, code_ in enumerate(product_codes[ins_.id]):
             if code_ == "decreasing_term":
                 dec |= (pol.insurer == ins_.id) & (pol.product == pi_)
             elif code_ == "endowment":
                 endow |= (pol.insurer == ins_.id) & (pol.product == pi_)
+            elif code_ == "funeral":
+                fun |= (pol.insurer == ins_.id) & (pol.product == pi_)
     S = S0.copy()  # what a death in this step pays (a decreasing term follows its loan balance)
+    wait = waiting_steps(spy)
     if dec.any():
         S[dec] = S0[dec] * benefit_share(pol.term_q[dec], elapsed0[dec], spy)
+    inwait = fun & (elapsed0 < wait)  # a death in the waiting period only gets the premiums back
+    S[inwait] = pol.premium[inwait].astype(float) * dt * (elapsed0[inwait] + 1)
     q_price = np.zeros(len(pol))
     q_res = np.zeros(len(pol))
     dur_steps = np.minimum(elapsed0, 20 * spy - 1)
@@ -534,7 +541,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         keeps[i_.id] = i_.operations.retention
     lapse_and_expire(pol, k, dt, spy, rng_for(state.seed, k, "lapses"), w.lapse, risk, best_market_rates(open_ins or insurers),
                      keeps[pol.insurer], w.ops.retention_cut, w.ops.retention_eta,
-                     [(dec, best_market_rates(open_ins or insurers, "decreasing_term")), (endow, best_market_rates(open_ins or insurers, "endowment"))])
+                     [(dec, best_market_rates(open_ins or insurers, "decreasing_term")), (endow, best_market_rates(open_ins or insurers, "endowment")), (fun, best_market_rates(open_ins or insurers, "funeral"))])
     for ins in insurers:  # bought research arrives this step, after the year's exits
         bought = ins.operations.digest_done  # findings open the step an analyst has digested the report
         for key in ("lapse_survey", "lapse_study"):  # the same industry-wide numbers, as the survey and as the study
@@ -564,6 +571,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
     S_next = S0.copy()  # what a death in the next step would pay
     if dec.any():
         S_next[dec] = S0[dec] * benefit_share(pol.term_q[dec], np.minimum(elapsed_end[dec], pol.term_q[dec] - 1), spy)
+    nw = fun & (elapsed_end < wait)
+    S_next[nw] = pol.premium[nw].astype(float) * dt * (elapsed_end[nw] + 1)
     total_in_force_end = int(pol.in_force.sum())
     year_end = state.is_year_end_step
     first_of_year = k - (k % spy)
@@ -587,7 +596,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
                 tabs_res[ins.id], w.sim.reserve_method, w.sim.zeroise, sex=pol.sex[sel], entry_age=pol.entry_age[sel],
                 term_steps=pol.term_q[sel], elapsed=elapsed_end[sel], sum_insured=S0[sel], premium=pol.premium[sel],
                 claim_expense=a.claim_expense, renewal_expense=a.renewal_expense, commission_renewal=a.commission_renewal,
-                decreasing=dec[sel] if dec[sel].any() else None, endowment=endow[sel] if endow[sel].any() else None)
+                decreasing=dec[sel] if dec[sel].any() else None, endowment=endow[sel] if endow[sel].any() else None, funeral=fun[sel] if fun[sel].any() else None)
         dsar = np.maximum(S_next - V, 0.0)
         eds = float((q_res[mine] * dsar[mine]).sum())
         ads = float(dsar[died_m].sum())

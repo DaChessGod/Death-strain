@@ -51,6 +51,7 @@ class MarketAssumptions:
     beta_commission: float = assumption(0.8, "A-MKT-BCOMM", "Broker reach elasticity to first-year commission relative to the market average (+10% commission, about +8% broker reach)")
     comm_clip: float = assumption(1.5, "A-MKT-COMMCLIP", "The commission effect on broker reach is held between 1/x and x (brokers cannot be bought without limit)")
     end_share: float = assumption(0.20, "A-MKT-PEND", "Share of income bands 4 and 5 who want a savings product (endowment) when an insurer sells it")
+    fun_share: float = assumption(0.40, "A-MKT-PFUN", "Share of income bands 1 to 3 who want funeral cover when an insurer sells it (they buy no level term instead)")
     dec_share: float = assumption(0.35, "A-MKT-PDEC", "Share of home-loan holders who want bond cover (decreasing term) when an insurer sells it; they buy no level term instead")
     broker_pref: float = assumption(0.5, "A-MKT-BPREF", "Chance of buying through the broker when both channels reach the person")
     product_mix: tuple = assumption((("level_term", 1.0),), "A-MKT-PMIX", "Demand for each product type among buyers")
@@ -163,6 +164,10 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.n
     if "endowment" in sold and "endowment" in ref_by:  # the better off put some money into savings cover
         saver = (band >= 3) & (u["prod"][who] > 1.0 - ma.end_share) & (prod_code != "decreasing_term")
         prod_code = np.where(saver, "endowment", prod_code)
+    if "funeral" in sold and "funeral" in ref_by:  # lower incomes: small sums, no medical
+        low = (band <= 2) & (u["prod"][who] > 1.0 - ma.fun_share) & (prod_code == "level_term")
+        prod_code = np.where(low, "funeral", prod_code)
+        sa = np.where(prod_code == "funeral", np.asarray(sim.funeral_sums)[np.minimum((u["sa"][who] * len(sim.funeral_sums)).astype(int), len(sim.funeral_sums) - 1)], sa)
     ref = np.full(who.size, np.nan)
     for code, table in ref_by.items():
         m_ = prod_code == code
@@ -211,11 +216,14 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.n
         broker = np.where(both, u["chan"][who[idx]] < ma.broker_pref, avail[0, idx, j])
         chan = np.where(broker, CHANNELS["broker"], CHANNELS["direct"])
         levels = choose_levels(ins.operations.uw_menu, risk[who[idx]], u["uwc"][who[idx]], w.ops)
+        is_fun = np.asarray([list(ins.products)[p_] == "funeral" if p_ >= 0 else False for p_ in prod_index[idx, j]])
+        if is_fun.any():
+            levels = np.where(is_fun, "none", levels).astype(object)  # funeral cover has no medical and no underwriter time
         uw = underwrite(ins, people, t, w.mortality, who[idx], np.where(broker, "broker", "direct"), levels,
                         u["uw"][who[idx]], scale_factor(int((in_force & (pol.insurer == ins.id)).sum()), w.ops), dt, w.ops)
         out[ins.id].update(lost=uw["lost"], declined=uw["declined"], rated=uw["rated"], medical=uw["medical"],
                            uw_units=uw["units_used"], uw_capacity=uw["capacity"])
-        adj = np.asarray([ins.operations.uw_menu[lv] for lv in levels])  # the price of the level the applicant chose
+        adj = np.asarray([0.0 if f_ else ins.operations.uw_menu[lv] for lv, f_ in zip(levels, is_fun)])  # the price of the level the applicant chose (funeral has no adjustment)
         loading = (uw["loading"] * (1.0 + adj))[uw["accept"]]
         uw_code = np.asarray([UW_CODE[lv] for lv in levels])[uw["accept"]]
         idx, chan = idx[uw["accept"]], chan[uw["accept"]]

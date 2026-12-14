@@ -44,7 +44,8 @@ class Product:
 LEVEL_TERM = Product("level_term", "Level term", "basic", "level", "none", False)
 DECREASING_TERM = Product("decreasing_term", "Decreasing term", "basic", "loan_balance", "none", False)
 ENDOWMENT = Product("endowment", "Endowment assurance", "intermediate", "level", "maturity", True, "individual")
-PRODUCTS = {p.code: p for p in (LEVEL_TERM, DECREASING_TERM, ENDOWMENT)}
+FUNERAL = Product("funeral", "Funeral cover", "basic", "level", "none", False)  # a six-month waiting period applies in the sim (valuation.FUNERAL_WAIT_YEARS)
+PRODUCTS = {p.code: p for p in (LEVEL_TERM, DECREASING_TERM, ENDOWMENT, FUNERAL)}
 
 
 def schedules(product: Product, n: int, loan_rate: float = DEFAULT_LOAN_RATE) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
