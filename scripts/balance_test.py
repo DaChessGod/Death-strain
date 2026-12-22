@@ -231,10 +231,10 @@ def report(games: list[dict], quarters: int) -> str:
         check("Skilled over steady at the end, on average", f"{got / base:.1f}x" if base else "steady is worth nothing", "at least 1.7x")
     if "random" in by:
         gs = by["random"].values()
-        check("Random player survives", f"{sum(g['status'] != 'ruined' for g in gs)} of {len(gs)}", "fewer than 1 in 5")
+        check("Random player still trading", f"{sum(g['status'] == 'active' for g in gs)} of {len(gs)}", "fewer than 1 in 5")
     if "starter" in by:
         gs = list(by["starter"].values())
-        alive = [g for g in gs if g["status"] != "ruined"]
+        alive = [g for g in gs if g["status"] == "active"]  # an insurer under supervision has not survived
         check("Recommended start survives", f"{len(alive)} of {len(gs)}", "at least 9 in 10")
         check("Recommended start ends in the top five", f"{sum((g['rows'][-1]['rank_full'] or 99) <= 5 for g in alive)} of {len(gs)}", "none")
     early = [r["rank_full"] for g in games for r in g["rows"] if r["n"] < 16 and r.get("rank_full")]
@@ -275,7 +275,7 @@ def main() -> None:
     # only the first seed of each strategy replays its save: the replay costs as much as the game
     jobs = [(n, s, a.quarters, a.lives, s == 1 and not a.no_save_check) for n in names for s in range(1, a.seeds + 1)]
     games = []
-    with Pool(a.processes) as pool:
+    with Pool(a.processes, maxtasksperchild=1) as pool:  # a fresh process a game: memory is not given back between games
         for g in pool.imap_unordered(play_game, jobs):
             games.append(g)
             print(f"{len(games)}/{len(jobs)} {g['strategy']} seed {g['seed']} {g['seconds']:.0f}s {g['status']}", file=sys.stderr, flush=True)
