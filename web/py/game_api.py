@@ -38,6 +38,7 @@ from loaders.world import load_world_inputs
 
 PLAYER = "You"
 SAVE_VERSION = 2  # raise it whenever a change makes old decisions replay differently; older saves are not converted
+# 2: new valuation and share price rules (22 Dec 2026)
 _inputs = None
 G = {"market": None, "cfg": None, "history": [], "log": []}
 
@@ -689,7 +690,7 @@ def load_save(save_json: str) -> str:
     """Rebuild a game by replaying the saved decisions. Returns the summary."""
     sv = json.loads(save_json)
     if sv.get("version") != SAVE_VERSION:
-        raise ValueError("this save is from an older version of the game and cannot be opened")
+        raise ValueError("This save is from an older version of the game and cannot be opened. Start a new game.")
     G["market"], G["cfg"], G["history"], G["log"] = _build(sv["config"]), sv["config"], [], []
     for raw in sv["history"]:
         _log(G["market"].play({PLAYER: decisions_from(raw)}), G["market"].state)

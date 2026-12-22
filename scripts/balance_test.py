@@ -189,8 +189,8 @@ def report(games: list[dict], quarters: int) -> str:
     for name, seeds in by.items():
         gs = list(seeds.values())
         closed = sum(g["status"] == "ruined" for g in gs)
-        ranks = [min(r["rank"] for r in g["rows"]) for g in gs]
-        top3 = [next((r["n"] for r in g["rows"] if r["rank"] <= 3), None) for g in gs]
+        ranks = [min((r["rank_full"] for r in g["rows"] if r["rank_full"] is not None), default=99) for g in gs]  # 99: never sold
+        top3 = [next((r["n"] for r in g["rows"] if r["rank_full"] is not None and r["rank_full"] <= 3), None) for g in gs]
         top3 = [t for t in top3 if t is not None]
         rises = [b["market_cap"] / a["market_cap"] for g in gs for a, b in zip(g["rows"], g["rows"][1:]) if a["market_cap"] > 1e6]
         out.append(f"{name:9} {len(gs):>5} {closed:>6} {rm(mean([value(g, quarters) for g in gs])):>18} {min(ranks):>9} "
@@ -214,7 +214,7 @@ def report(games: list[dict], quarters: int) -> str:
         gs = list(by["starter"].values())
         alive = [g for g in gs if g["status"] != "ruined"]
         check("Recommended start survives", f"{len(alive)} of {len(gs)}", "9 in 10, not top five")
-        check("Recommended start ends in the top five", f"{sum(g['rows'][-1]['rank'] <= 5 for g in alive)} of {len(gs)}", "none")
+        check("Recommended start ends in the top five", f"{sum((g['rows'][-1]['rank_full'] or 99) <= 5 for g in alive)} of {len(gs)}", "none")
     if "steady" in by:
         for launch in ("endow", "funeral", "dec_term"):
             if launch in by:

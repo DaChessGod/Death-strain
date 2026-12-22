@@ -200,3 +200,8 @@ def test_full_mode_is_one_constant(monkeypatch):
     monkeypatch.setattr(game_api, "RANK_MODE", "full")
     r = _run(1)[0]
     assert r["table"] == "full" and not r["switch_soon"] and not r["switched"]
+
+
+def test_an_old_save_is_refused_with_a_plain_message():
+    with pytest.raises(ValueError, match="older version of the game"):
+        game_api.load_save(json.dumps({"version": 1, "config": {}, "history": []}))

@@ -66,7 +66,8 @@ from deathstrain.factors import cox_gate, cox_study, neutral_norm
 from deathstrain.lapse_studies import industry_card, lapse_gate, own_lapse_study
 from deathstrain.studies import SOURCES, mortality_gate, exposure, external_card, external_pool, own_study
 from deathstrain.shareholders import (
-    COST_OF_EQUITY, apply_shareholder_levers, board_fires, embedded_value, net_worth, outstanding_years, update_price,
+    COST_OF_EQUITY, apply_shareholder_levers, board_fires, embedded_value, lapse_loaded_rate, maintenance_cost,
+    net_worth, outstanding_years, update_price,
 )
 from deathstrain.state import GameConfig, rng_for
 from deathstrain.valuation import (
@@ -123,27 +124,50 @@ def _new_insurer(world: World, dt: float, ident: int, name: str, kind: str, defa
     return ins
 
 
-def _v_best(w: World, ins: Insurer, pol: Policies, still: np.ndarray, elapsed_end: np.ndarray, S: np.ndarray,
-            dt: float) -> float:
-    """Gross premium value of the insurer's in-force book at the RDR on the market's best estimate: its pricing
-    table with the credibility-weighted multiplier (suggested_m), not zeroised (shareholders.py)."""
-    if not still.any():
+def book_lapse_rate(w: World, pol: Policies, sel: np.ndarray, elapsed_end: np.ndarray, spy: int) -> float:
+    """One level yearly lapse rate for a book: each policy's average industry rate over its next 8 policy years."""
+    if not sel.any():
         return 0.0
-    tabs = basis_tables(w, BasisChoice(ins.pricing_basis.table, ins.suggested_m, COST_OF_EQUITY), dt)
-    total = 0.0
+    la = w.lapse
+    tab = np.array([[(sum(r[d:]) + r[2] * (5 + d)) / 8.0 for d in range(3)] for r in (la.w_broker, la.w_direct)])
+    return float(tab[pol.channel[sel].astype(int), np.minimum(elapsed_end[sel] // spy, 2)].mean())
+
+
+def _v_best(w: World, ins: Insurer, pol: Policies, still: np.ndarray, elapsed_end: np.ndarray, S: np.ndarray,
+            dt: float) -> tuple[float, float]:
+    """(V_BE, average lapse rate) of the insurer's in-force book on the market's best estimate (shareholders.py):
+    its pricing table with the credibility-weighted multiplier, industry lapses and the costs in its ledger."""
+    if not still.any():
+        return 0.0, 0.0
+    spy, ra = round(1 / dt), w.sim.rates
+    cost = maintenance_cost(ins.operations.ledger_history, dt)
+    f = ra.infl_a + ra.infl_b * ra.theta
+    grid = lambda x: round(x * 200) / 200  # nearest 0.5%, so the basis-table cache is hit  # noqa: E731
+    total, wsum = 0.0, 0.0
     for pi, line in enumerate(ins.products.values()):
         sel = still & (pol.product == pi)
         if not sel.any():
             continue
-        a = line.assumptions
+        n = int(sel.sum())
+        # an endowment pays a surrender value on a lapse, so lapses do not take value out of it
+        wl = 0.0 if line.code == "endowment" else book_lapse_rate(w, pol, sel, elapsed_end, spy)
+        wsum += wl * n
+        i_star = lapse_loaded_rate(COST_OF_EQUITY, wl)
+        j = (1.0 + i_star) / (1.0 + f) - 1.0
+        tabs = lambda i: basis_tables(w, BasisChoice(ins.pricing_basis.table, ins.suggested_m, grid(i)), dt)  # noqa: E731, B023
+        kw = dict(sex=pol.sex[sel], entry_age=pol.entry_age[sel], term_steps=pol.term_q[sel], elapsed=elapsed_end[sel])
+        is_ = lambda code: np.ones(n, bool) if line.code == code else None  # noqa: E731, B023
+        broker = pol.channel[sel] == CHANNELS["broker"]
+        # premiums, claims and broker renewal commission; expenses follow separately, at their own rate
         total += float(reserves(
-            tabs, "gross", False, sex=pol.sex[sel], entry_age=pol.entry_age[sel], term_steps=pol.term_q[sel],
-            elapsed=elapsed_end[sel], sum_insured=S[sel], premium=pol.premium[sel], claim_expense=a.claim_expense,
-            renewal_expense=a.renewal_expense, commission_renewal=a.commission_renewal,
-            decreasing=np.ones(int(sel.sum()), bool) if line.code == "decreasing_term" else None,
-            endowment=np.ones(int(sel.sum()), bool) if line.code == "endowment" else None,
-            funeral=np.ones(int(sel.sum()), bool) if line.code == "funeral" else None).sum())
-    return total
+            tabs(i_star), "gross", False, sum_insured=S[sel], premium=pol.premium[sel], claim_expense=0.0,
+            renewal_expense=0.0, commission_renewal=np.where(broker, line.assumptions.commission_renewal, 0.0),
+            decreasing=is_("decreasing_term"), endowment=is_("endowment"), funeral=is_("funeral"), **kw).sum())
+        # the value of R1 a year per policy still in force, times the cost per policy
+        total += cost * float(reserves(
+            tabs(j), "gross", False, sum_insured=np.zeros(n), premium=np.zeros(n), claim_expense=0.0,
+            renewal_expense=1.0, commission_renewal=0.0, **kw).sum())
+    return total, wsum / int(still.sum())
 
 
 def add_insurer(state: State, name: str, kind: str = "naive_bot") -> Insurer:
@@ -785,9 +809,9 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         rep.free_assets_end, rep.cover_ratio, rep.status = ins.free_assets, ins.cover_ratio, ins.status
 
         # embedded value and share price (shareholders.py)
-        v_best = _v_best(w, ins, pol, still, elapsed_end, S0, dt)
+        v_best, book_w = _v_best(w, ins, pol, still, elapsed_end, S0, dt)
         n_years = outstanding_years(pol.term_q[still], elapsed_end[still], S_next[still], spy)
-        sr = embedded_value(net_worth(ins), ins.reserves, v_best, ins.scr, n_years, w.sim.asset_yield)
+        sr = embedded_value(net_worth(ins), ins.reserves, v_best, ins.scr, n_years, w.sim.asset_yield, lapse=book_w)
         sr.dividend, sr.raised, sr.new_shares = flows[ins.id]
         sr.dividend_per_share = sr.dividend / (ins.shareholding.shares - sr.new_shares) if sr.dividend else 0.0
         sr.issue_price = sr.raised / sr.new_shares if sr.new_shares else 0.0

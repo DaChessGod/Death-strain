@@ -354,6 +354,7 @@ class Shareholding:
     ev_history: list[float] = field(default_factory=list)  # EV at the end of each step, last steps_per_year + 1
     spare_history: list[float] = field(default_factory=list)  # spare capital at the same times
     flow_history: list[tuple[float, float]] = field(default_factory=list)  # (dividends, gross capital raised) per step
+    p_ev: float = 1.0  # the price/EV multiple investors pay now; moves slowly towards its target
     price_history: list[float] = field(default_factory=list)  # price at the end of each step, last 2 years + 1
     dividends_paid: float = 0.0  # total since the insurer opened
     capital_raised: float = 0.0  # total gross since the insurer opened
@@ -584,7 +585,7 @@ class ShareReport:
 
     net_worth: float = 0.0  # assets - reserves - mortgage - sub loan
     v_held: float = 0.0  # reserves held (reserving basis)
-    v_best: float = 0.0  # gross premium value at the RDR on the market's best estimate
+    v_best: float = 0.0  # gross premium value on the market's best estimate, with lapses and real costs
     vif_before_costs: float = 0.0  # (1 - tax) (v_held - v_best)
     cost_of_reserves: float = 0.0
     cost_of_capital: float = 0.0  # holding the SCR
@@ -599,7 +600,7 @@ class ShareReport:
     business_roev: float = float("nan")  # return on business EV, spare capital's yield taken out
     payout: float = 0.0  # share of the year's EV earnings paid out
     growth: float = 0.0
-    p_ev: float = 1.0  # justified price / EV
+    p_ev: float = 1.0  # price / EV multiple applied to the business EV
     solvency_factor: float = 1.0
     fair_value: float = 0.0
     fair_price: float = 0.0
