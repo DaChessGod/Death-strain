@@ -17,6 +17,7 @@ import { renderPlay, solvency } from "./play.js";
 import { debrief, guideCard, guideOff, setGuide } from "./guide.js";
 import { collectDecisions, loadDecisions, openFeature, openSection, resetDraft, showSegment } from "./decisions.js";
 import { offerUnlocks, pendingUnlocks } from "./unlock-tours.js";
+import { extraForecasts } from "./decisions-effects.js";
 import { createMoneyBar } from "./money-bar.js";
 import { $, F2, HEART, ICON, N, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
@@ -372,7 +373,7 @@ async function main() {
   try { OLD_KEYS.forEach((k) => localStorage.removeItem(k)); } catch {}
 
   py = new PyWorker({ onProgress: (m) => busy(m.message) });
-  bar = createMoneyBar({ host: $("top"), game: (...a) => py.game(...a), draft: collectDecisions, summary: () => summary });
+  bar = createMoneyBar({ host: $("top"), game: (...a) => py.game(...a), draft: collectDecisions, summary: () => summary, extras: extraForecasts });
   await py.init();
   const o = await py.game("options");
   const KIND = {

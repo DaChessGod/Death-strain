@@ -175,3 +175,14 @@ def test_opening_with_funeral_cover():
     assert out["after"]["year"]["money_in"]["premiums"] != out["before"]["year"]["money_in"]["premiums"]
     items = json.loads(game_api.forecast_split(json.dumps({"first_product": "funeral"})))["items"]
     assert [i["text"] for i in items] == ["Open with funeral"]
+
+
+def test_rows_carry_what_the_help_beside_the_controls_needs():
+    new(played=3)
+    out = ask()["before"]
+    year = out["year"]
+    assert 0 < year["commission_initial"] <= year["money_out"]["commission"]
+    assert year["head_office"] == pytest.approx(sum(r["head_office"] for r in out["rows"])) and year["head_office"] > 0
+    # policies on the books over the year, in policy-years: between the smallest and largest quarter-end book
+    books = [r["in_force"] for r in out["rows"]]
+    assert 0.8 * min(books) <= year["policy_years"] <= 1.2 * max(books)

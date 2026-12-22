@@ -125,6 +125,7 @@ def _ruined_row(ins) -> dict:
     return {"money_in": zero_in, "money_out": zero_out, "reserve_change": 0.0, "profit": 0.0, "profit_low": 0.0,
             "profit_high": 0.0, "assets": ins.assets, "scr": ins.scr, "available_capital": ins.free_assets,
             "cover": ins.cover_ratio, "sales": 0.0, "sales_direct": 0.0, "sales_broker": 0.0, "lost_sales": 0.0, "in_force": 0.0,
+            "commission_initial": 0.0, "head_office": 0.0, "policy_years": 0.0,
             "_var": (0.0, 0.0, 0.0)}
 
 
@@ -373,7 +374,8 @@ def _run(state: State, name: str, d: Decisions, quarters: int, people: People) -
             "money_in": money_in, "money_out": money_out, "reserve_change": reserve_change, "profit": profit,
             **_range(profit, var), "assets": ins.assets, "scr": ins.scr, "available_capital": ins.free_assets,
             "cover": ins.cover_ratio, "sales": sales, "sales_direct": direct, "sales_broker": sales - direct,
-            "lost_sales": float(nb["lost"]), "in_force": float(W1.sum()), "_var": var})
+            "lost_sales": float(nb["lost"]), "in_force": float(W1.sum()), "commission_initial": ci,
+            "head_office": led["head_office"], "policy_years": n_force * dt, "_var": var})
 
         keep = W1 > 0
         B = {c: v[keep] for c, v in B.items()}
@@ -394,7 +396,8 @@ def total(rows: list[dict]) -> dict:
     out = {x: last[x] for x in ("assets", "scr", "available_capital", "cover", "in_force")}
     for side in ("money_in", "money_out"):
         out[side] = {x: sum(r[side][x] for r in rows) for x in last[side]}
-    for x in ("reserve_change", "profit", "sales", "sales_direct", "sales_broker", "lost_sales"):
+    for x in ("reserve_change", "profit", "sales", "sales_direct", "sales_broker", "lost_sales",
+              "commission_initial", "head_office", "policy_years"):
         out[x] = sum(r[x] for r in rows)
     var = tuple(sum(r["_var"][i] for r in rows) for i in range(3))
     return {**out, **_range(out["profit"], var), "_var": var}

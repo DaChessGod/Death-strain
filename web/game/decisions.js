@@ -7,6 +7,7 @@ import { projectsPanel, showResearch, syncCox, syncResearch, wireResearch } from
 import { aidButton, fillAids, livePricePanel, rescaleLive, resetLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
 import { bandLabel, marketingAimBlock, marketingAim, nichePriceBlock, priceAgeScale, syncAim, syncNichePrice } from "./decisions-niche.js";
 import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncRaise, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
+import { syncEffects } from "./decisions-effects.js";
 import { capitalCard, coverRisesBlock, endowmentInterestField, leverReach } from "./decisions-growth.js";
 import { INTEREST_HELP, LAPSE_HELP, REVIEWABLE_HELP, REVIEW_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
 
@@ -62,7 +63,7 @@ function pricingBody() {
           <label data-tip="${tip(costTip("e"))}"><span>Renewal expense per policy ${q(costTip("e"))}</span> ${U(`<input id="p-e" type="number" value="${a.renewal_expense}">`, "R a year")}</label>
           <label data-tip="${tip(costTip("f"))}"><span>Claim expense ${q(costTip("f"))}</span> ${U(`<input id="p-f" type="number" value="${a.claim_expense}">`, "R per claim")}</label>
           <label data-tip="${tip(costTip("c0"))}"><span>Initial commission ${q(costTip("c0"))}</span> ${U(`<input id="p-c0" type="number" step="0.01" max="${curProduct === "funeral" ? 1 : 0.85}" value="${a.commission_initial}">`, "× premium")}<em class="note">${curProduct === "funeral" ? "No legal cap on funeral cover." : "Legal cap: 32.5% on 10-year, 48.8% on 15-year, 65% on 20-year policies. Anything above is not paid."}</em></label>
-          <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label>${endowmentInterestField(v, a, curProduct)}</div>${aidButton("costs", "📊 What do costs and commission really look like?")}</details>
+          <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label>${endowmentInterestField(v, a, curProduct)}</div><p class="note fx" id="fx-commission" hidden></p>${aidButton("costs", "📊 What do costs and commission really look like?")}</details>
         <details class="grp" id="grp-basis"><summary>Pricing basis <span class="note">mortality table, multiplier, interest</span></summary><div id="tr-pins-pricing"></div><div class="grid">
           <label><span>Pricing table ${q(tableHelp(pb.table))}</span> <select id="b-table">${opt(v.bases, pb.table)}</select></label>
           <label data-tip="${tip(MULT_HELP)}"><span><button type="button" class="ghost linkbtn" data-aid="mult" aria-expanded="false">Multiplier m (scales mortality rates) ▾</button></span> ${U(`<input id="b-m" type="number" step="0.01" value="${pb.multiplier}">`, "× table")}</label>
@@ -123,7 +124,7 @@ export async function loadDecisions(pyWorker, force = false) {
       ${panel("marketing", marketingPanel(v, rep) + marketingAimBlock(v))}
       ${panel("distribution", distributionPanel(v))}
       ${panel("underwriting", underwritingPanel(v, rep))}
-      ${panel("staffing", staffingPanel(v))}
+      ${panel("staffing", `<div id="fx-staff" class="card inner fx" hidden></div>${staffingPanel(v)}`)}
       ${panel("reserving", `${reservingIntro(v)}<div class="grid">
         <label data-tip="${tip(RES_HELP.table)}"><span>Table ${q(RES_HELP.table)}</span> <select id="r-table">${opt(v.bases, rb.table)}</select></label>
         <label data-tip="${tip(RES_HELP.m)}"><span>Multiplier m (scales mortality rates) ${q(RES_HELP.m)}</span> ${U(`<input id="r-m" type="number" step="0.01" value="${rb.multiplier}">`, "× table")}</label>
@@ -204,7 +205,7 @@ function switchProduct(code) {
 /** Table descriptions and the profit-rule hint follow what is selected. */
 function syncHelp() {
   for (const [sel, box] of [["b-table", "b-table-info"], ["r-table", "r-table-info"]]) if ($(sel)) $(box).innerHTML = tableHelp($(sel).value);
-  leverReach(view); syncMarketing(view); syncAim(view); syncNichePrice(view, ctx?.mk, curProduct); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty(); syncCox();
+  leverReach(view); syncMarketing(view); syncEffects(view, ctx?.rep, collectDecisions); syncAim(view); syncNichePrice(view, ctx?.mk, curProduct); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty(); syncCox();
   if ($("c-kind")) { $("c-info").innerHTML = ruleHint($("c-kind").value); $("c-target-q").innerHTML = q(ruleHint($("c-kind").value)); const u = { margin: "of premium", npv: "rand", irr: "a year", payback: "years" }[$("c-kind").value]; $("c-target").nextElementSibling.textContent = u; $("c-target").step = $("c-kind").value === "npv" ? "1000" : $("c-kind").value === "payback" ? "1" : "0.01"; }
 }
 
@@ -260,6 +261,7 @@ export function openSection(id) {
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.dataset.sec !== id));
   document.querySelectorAll(".subnav").forEach((b) => b.setAttribute("aria-current", String(b.dataset.sec === id)));
   $("considerations").innerHTML = `<div class="hd"><h3>💡 Key considerations</h3></div>${HINTS[id].map((t) => `<p class="note">${t}</p>`).join("")}`;
+  document.dispatchEvent(new Event("draft")); // a tab can want its own forecast (decisions-effects.js)
 }
 
 const assumptionsNow = () => ({ initial_expense: num("p-I"), renewal_expense: num("p-e"), claim_expense: num("p-f"),

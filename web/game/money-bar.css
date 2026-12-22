@@ -11,6 +11,7 @@ html { scroll-padding-top: var(--moneybar-h, 0px); }
 .mb-fig b { color: var(--teal); font-size: 1.05rem; }
 .mb-fig small { font-size: .72rem; white-space: nowrap; }
 .mb-good { color: var(--teal); font-weight: 600; } .mb-bad { color: #ec4899; font-weight: 600; }
+.fx-stale { opacity: .5; }
 .mb-wait .mb-figs, .mb-wait .mb-range, .mb-wait .mb-panel { opacity: .5; }
 .mb-when { display: flex; flex-direction: column; align-items: stretch; }
 .mb-when button { font-size: .72rem; padding: .1rem .55rem; background: transparent; border-color: var(--line2); color: var(--muted); border-radius: 0; font-weight: 500; }

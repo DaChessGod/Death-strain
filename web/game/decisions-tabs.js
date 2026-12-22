@@ -22,6 +22,8 @@ const reachRows = (v, f) => {
     return { name: x.short, n, b: o.reach_broker[i], d, bn: n * o.reach_broker[i], dn: (n - old + old * o.direct_old_factor) * d };
   });
 };
+/** Uninsured adults the direct channel reaches this quarter at this budget. */
+export const consider = (v, budget) => reachRows(v, reachFactor(v, budget)).reduce((a, r) => a + r.dn, 0);
 const bars = (rows) => {
   const tot = rows.reduce((a, r) => ({ n: a.n + r.n, bn: a.bn + r.bn, dn: a.dn + r.dn }), { n: 0, bn: 0, dn: 0 });
   return `<table class="reach"><thead><tr><th>Income a month</th><th>Uninsured adults</th><th>Broker reaches</th><th>Direct reaches</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.name}</td><td>${N(r.n)}</td>
@@ -40,6 +42,7 @@ export function marketingPanel(v, rep) {
   return `<p>Marketing buys <b>reach on the direct channel</b>: the share of shoppers who get to hear of you and will <b>consider</b> your cover. Reach is not a sale: a reached person still compares your price with rivals and may buy nothing. It is a cost every quarter, whether or not it sells. With no budget you make no direct sales at all.</p>
     <div class="slider"><label for="m-budget-r">Marketing budget ${q("The same number as the key lever at the top. Set it with this slider or the box up there; they move together.")}</label>
       <div style="display:flex;gap:.8rem;align-items:center"><input id="m-budget-r" type="range" min="0" max="3000000" step="50000" value="${v.marketing_budget}" style="flex:1;padding:0"><b id="mkt-amt"></b><span class="note">a quarter</span></div></div>
+    <div id="fx-marketing" class="card inner fx" hidden></div>
     <div class="mkt-grid"><div class="card inner"><div class="note">Share of shoppers your direct channel puts your cover in front of</div><div class="big" id="mkt-reach"></div><div class="note" id="mkt-abs"></div>
       <div class="note" id="mkt-marginal"></div></div>
       <div class="card inner"><div class="note">Reach at some budgets (diminishing returns)</div>${[250000, 500000, 1000000, 2000000].map((m) => `<div class="mini"><span>${R(m)}</span><b>${P(reachFactor(v, m), 0)}</b></div>`).join("")}</div></div>
