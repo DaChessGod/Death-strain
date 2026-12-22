@@ -183,7 +183,7 @@ const staffRow = (v, r, label, note = "") => {
     <td>${n}${sf.founders[r] ? ` <span class="pill" data-tip="${tip("A founder is someone the company started with. Founders cannot be poached, so the company can never be left with nobody. If you let a founder go you give up that protection.")}">${sf.founders[r] === n ? "founder" : sf.founders[r] + " founder"}</span>` : ""}${arr ? ` <b class="up">(+${arr} arriving)</b>` : ""}
       ${n ? `<div class="note" style="font-size:.72rem">${sf.tenure_avg[r].toFixed(1)} yrs in the job, +${Math.round((sf.boost[r] - 1) * 100)}% output</div>` : ""}</td>
     <td><span class="inp"><input id="pay-${r}" type="number" min="50" max="200" step="5" value="${Math.round(sf.pay[r] * 100)}"><em>% of market</em></span><div class="note" style="font-size:.72rem">market ${Rm(sf.market_pay[r])} · you <span id="payabs-${r}">${Rm(sf.your_pay[r])}</span><br><span id="leave-${r}"></span></div></td>
-    <td><label class="inline">Hire <input id="hire-${r}" type="number" min="0" value="0"></label><br><label class="inline">Let go <input id="fire-${r}" type="number" min="0" value="0"></label></td>
+    <td><label class="inline">Hire <input id="hire-${r}" type="number" min="0" value="0"></label><div class="note" style="font-size:.72rem">joins ${v.hire_arrives}</div><label class="inline">Let go <input id="fire-${r}" type="number" min="0" value="0"></label></td>
   </tr>`;
 };
 const teamBlock = (v, t) => {

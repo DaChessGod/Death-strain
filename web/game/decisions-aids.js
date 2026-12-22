@@ -4,6 +4,7 @@
 import { COLORS, lineChart } from "./charts.js";
 import { costBenchmark, locked } from "./decisions-tabs.js";
 import { costBreakdown } from "./decisions-costs.js";
+import { INCOME } from "./market.js";
 import { $, N, P, R } from "./ui.js";
 
 export const aidButton = (id, label = "📊 Data for this decision") => `<div class="aidwrap"><button type="button" class="ghost aidbtn" data-aid="${id}" aria-expanded="false">${label}</button><div class="aid card inner" id="aid-${id}" hidden></div></div>`;
@@ -29,6 +30,9 @@ export function livePricePanel() {
     <div id="lp-body" class="note">Calculating…</div></div>`;
 }
 
+/** Forget the last rate card, e.g. when the player switches product and the next preview is not back yet. */
+export function resetLive() { live.base = null; }
+
 /** Called with the engine's preview rates ({ages, before, after}, per R1,000 a year, male, 20-year term). */
 export function updateLive(rates, ctx, scale) {
   if (rates) live.base = { before: rates.before, after: rates.after, scale: scale || 1 };
@@ -41,12 +45,14 @@ export function rescaleLive(scale) { live.scale = scale || 1; drawLive(); }
 function drawLive() {
   const body = $("lp-body"); if (!body) return;
   live.age = +($("lp-age")?.value ?? live.age); live.cover = +($("lp-cover")?.value ?? live.cover);
-  const b = live.base; if (!b) return;
+  const b = live.base; if (!b) { if ($("lp-mini")) $("lp-mini").textContent = ""; return; }
   const i = AGES.indexOf(live.age), k = live.cover / 1000, ratio = live.scale / b.scale;
   const mine = b.after[i] * ratio, was = b.before[i];
   const rr = rivalRates(live.ctx?.mk), money = (x) => R(x * k), mo = (x) => R((x * k) / 12);
   const d = (x, y) => (Math.abs(x - y) < 1e-9 * Math.max(1, Math.abs(y)) ? `<span class="flat">no change</span>` : `<b class="${x > y ? "up" : "dn"}">${x > y ? "+" : "−"}${P(Math.abs(x / y - 1), 1)}</b>`);
   const pos = rr ? (mine < rr.min[i] ? "below the cheapest rival" : mine < rr.avg[i] ? "below the rival average" : "above the rival average") : "no rival is selling yet";
+  // the same example in the bar at the bottom of the page, so it is in view wherever the player has scrolled
+  if ($("lp-mini")) $("lp-mini").innerHTML = `<span class="note">Sample premium · male ${live.age}, ${R(live.cover)}</span><b>${mo(mine)} a month</b><span class="note">${d(mine, was)}</span>`;
   body.className = "";
   body.innerHTML = `<div class="live-hero"><div><div class="note">Premium for this example</div><div class="big" id="lp-premium">${mo(mine)} <small>a month</small></div><div class="note">${money(mine)} a year · ${mine.toFixed(2)} per R1,000 a year</div></div>
     <div><div class="note">Change from your current rate card</div><div class="big">${d(mine, was)}</div><div class="note">now ${mo(was)} a month</div></div>
@@ -64,7 +70,7 @@ export function wireLive() { for (const id of ["lp-age", "lp-cover"]) $(id)?.add
 const lastQ = (v, rep) => (rep ? rep : null);
 
 function rateCardAid(c) {
-  const rr = rivalRates(c.mk), t = c.v.products.level_term.rates_term20;
+  const rr = rivalRates(c.mk), t = (c.v.products[c.product] ?? c.v.products.level_term).rates_term20;
   return `<p><b>Where your prices stand.</b> Rate per R1,000 a year for a man on a 20-year level term.</p>
     <table class="cmp"><thead><tr><th></th>${AGES.map((a) => `<th>Age ${a}</th>`).join("")}</tr></thead><tbody><tr><td>You (current card)</td>${t.male.map((x) => `<td>${x.toFixed(2)}</td>`).join("")}</tr>
     ${rr ? `<tr><td>Rival average (${rr.n})</td>${rr.avg.map((x) => `<td>${x.toFixed(2)}</td>`).join("")}</tr><tr><td>Cheapest rival</td>${rr.min.map((x) => `<td>${x.toFixed(2)}</td>`).join("")}</tr>` : ""}</tbody></table>
@@ -148,7 +154,21 @@ function reservingInterestAid(c) {
     <p><b>Why reserve at a lower rate than you price at.</b> Pricing is what you hope to earn over the policy's life, and you are competing for business. Reserving must hold up if things go badly, because it protects policyholders and the regulator checks it. ${i < pi ? `You reserve at ${P(i, 2)} against a pricing rate of ${P(pi, 2)}, so each reserve is a little bigger than the premium assumed: that is the usual cautious setup.` : i === pi ? "You reserve at the same rate you price at, so the reserve carries no extra caution." : `You reserve at ${P(i, 2)}, above your pricing rate of ${P(pi, 2)}: the reserve is thinner than your price assumed, which flatters profit now.`}</p>
     <p class="note">Rule of thumb: pick a rate comfortably under the long-run asset yield (${P(c.rv?.long_run_yield ?? 0, 1)}) and under what your assets earn now. A lower rate costs profit and cover today and protects you if rates fall. A change to the reserving basis takes a project to carry out. ${goto("model", "Model page: the interest-rate section")}</p>`;
 }
-const BUILD = { ratecard: rateCardAid, costs: costsAid, basis: basisAid, mult: multAid, interest: interestAid, rinterest: reservingInterestAid, profit: profitAid };
+/** The Market page's heatmap, opened beside the price-by-age-band boxes. */
+function heatAid(c) {
+  const m = c.mk;
+  if (!m?.stats?.available) return `<p class="note">You have no industry statistics yet, so there is no heatmap. Buy an edition under Research and projects.</p>`;
+  const all = m.segments, product = all.some((s) => s.product === c.product) ? c.product : all[0]?.product;
+  const segs = all.filter((s) => s.product === product), bands = [...new Set(segs.map((s) => s.age_band))];
+  const gaps = segs.map((s) => 1 - (s.insured_share ?? 0)), lo = Math.min(...gaps, 0), hi = Math.max(...gaps, 0.0001);
+  const cell = (s) => s ? `<td style="background:rgba(34,184,196,${(0.08 + 0.85 * ((1 - (s.insured_share ?? 0) - lo) / (hi - lo || 1))).toFixed(2)})" class="${s.under_served ? "niche" : ""}" title="${N(s.adults)} adults, ${N(s.insured)} insured, average price ${s.avg_price == null ? "none yet" : s.avg_price.toFixed(2)} per R1,000">${P(s.insured_share, 0)}${s.under_served ? " ★" : ""}<div style="font-size:.7rem">${s.avg_price == null ? "no price" : "R" + s.avg_price.toFixed(2)}</div></td>` : "<td></td>";
+  return `<p><b>Who holds ${product.replaceAll("_", " ")} cover</b>: age down the side, monthly income across. Each square shows the share insured and the average price per R1,000. Darker teal is a bigger gap; ★ is under-served.</p>
+    <div class="scroll-x"><table class="heat"><thead><tr><th>Age</th>${INCOME.map((x) => `<th>${x.short}</th>`).join("")}</tr></thead><tbody>
+    ${bands.map((b) => `<tr><td>${b}</td>${[1, 2, 3, 4, 5].map((i) => cell(segs.find((s) => s.age_band === b && s.income_band === i))).join("")}</tr>`).join("")}</tbody></table></div>
+    <p class="note">From your industry statistics, so it is only as fresh as your latest edition. ${goto("market", "Market page")}</p>`;
+}
+
+const BUILD = { heat: heatAid, ratecard: rateCardAid, costs: costsAid, basis: basisAid, mult: multAid, interest: interestAid, rinterest: reservingInterestAid, profit: profitAid };
 export const AID_ORDER = Object.keys(BUILD);
 
 /** Fill (or refresh) every aid panel from the data we hold. Cheap: only open panels are drawn. */

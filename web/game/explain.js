@@ -101,12 +101,16 @@ export function setExplainLoader(fn) { loader = fn; }
 
 const sec = (h, t) => (t ? `<h4>${h}</h4>${Array.isArray(t) ? t.filter(Boolean).map((x) => `<p>${x}</p>`).join("") : `<p>${t}</p>`}` : "");
 
+let shown = null;
 export async function openExplain(key) {
   const f = E[key]; if (!f) return;
+  if (!$("drawer").hidden && shown === key) { $("drawer").hidden = true; return; } // a second click on the same thing closes it
+  shown = key;
   $("drawer").hidden = false;
   $("drawer-body").innerHTML = `<p class="note">Loading…</p>`;
   let c = {};
   try { c = (await loader?.()) ?? {}; } catch { c = {}; }
+  if (shown !== key) return; // another explainer was asked for while this one loaded
   const x = f(c);
   $("drawer-body").innerHTML = `<h3>${x.title}</h3>${sec("What it measures", x.measures)}${sec("How it is calculated", x.how)}${sec("Why it matters", x.why)}${sec("When it gets worse", x.worse)}
     <p class="note" style="margin-top:1rem">Where these numbers come from: <a href="#" id="to-model">Model documentation${MODEL[key]?.tag ? ` (${MODEL[key].tag})` : ""}</a>.</p>`;
