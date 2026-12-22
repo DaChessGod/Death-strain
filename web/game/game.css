@@ -347,3 +347,12 @@ details.team .chips { display: flex; gap: .4rem; flex-wrap: wrap; } .chip { font
 .qc th.sel, .qc td.sel { background: rgba(45,212,191,.12); } .qc thead th.sel button { border-color: rgba(45,212,191,.7); }
 .qc b.up { color: rgb(45,212,191); } .qc b.down { color: #e0414f; } #tr-finding.busy { opacity: .55; transition: opacity .15s; }
 .inp input[type=range] { width: 8rem; padding: 0; }
+
+/* Staffing: team workload bars and project lists */
+.teamload { flex-basis: 100%; display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; font-size: .8rem; color: var(--muted); }
+.teamload-track { width: 14rem; max-width: 40%; height: .55rem; border-radius: 99px; background: var(--line); overflow: hidden; }
+.teamload-track i { display: block; height: 100%; background: var(--teal); }
+.teamload.load-warn .teamload-track i { background: var(--warn); } .teamload.load-bad .teamload-track i { background: var(--bad); } .teamload.load-bad { color: var(--fg); }
+.team-next { margin: .2rem 0 .6rem; }
+details.worklist { border: 1px solid var(--line2); border-radius: 8px; margin: .5rem 0; padding: .55rem .8rem; }
+details.worklist > summary { cursor: pointer; font-weight: 600; }
