@@ -297,6 +297,10 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
     if ins.status == "ruined":
         return 0.0
     w, dt = state.world, state.config.dt
+    if d.close:  # closed to new business for good: any launch not yet on sale is dropped
+        ins.status = "run_off"
+        for code in [c for c, x in ins.launches.items() if x["stage"] != "ready"]:
+            launches.cancel(ins, code)
     setup = ins.decisions is None  # the first decisions set the insurer up: no project needed
     if d.first_product is not None:
         if not setup:
@@ -909,13 +913,13 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
 
     # published price lists: what every rival can see (observable, nothing hidden)
     published = {i.name: {c: ln.price_list.copy() for c, ln in i.products.items() if ln.status == "live"}
-                 for i in insurers if i.status != "ruined"}
+                 for i in insurers if i.status not in ("ruined", "run_off")}
     for name, rep in reports.items():
         rep.rival_premiums = {n: lists for n, lists in published.items() if n != name}
 
     for ins in insurers:  # the regulator approves: the product can be priced, and put on sale, from next quarter
         for code, x in ins.launches.items():
-            if x["stage"] == "approval" and k >= x["ready_step"] and ins.status != "ruined":
+            if x["stage"] == "approval" and k >= x["ready_step"] and ins.status not in ("ruined", "run_off"):
                 x["stage"] = "ready"
                 ins.products[code] = new_product_line(state, ins, code)
 

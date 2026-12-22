@@ -41,9 +41,12 @@ def tax_due(taxable_profit: float, assessed_loss: float, floor: float = SETOFF_F
 
 
 def status_for(assets: float, reserves: float, free_assets: float, previous: str) -> str:
-    """Free assets below 0 -> supervision; assets below reserves -> ruined (and ruin is final)."""
+    """Free assets below 0 -> supervision; assets below reserves -> ruined (and ruin is final). A company that has closed
+    to new business stays in run_off unless it is ruined."""
     if previous == "ruined" or assets < reserves:
         return "ruined"
+    if previous == "run_off":
+        return "run_off"
     return "supervision" if free_assets < 0 else "active"
 
 

@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 
 from deathstrain import launches
+from deathstrain.bots import default_rivals, new_market_game
 from deathstrain.game_state import Decisions
+from deathstrain.state import GameConfig
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web" / "py"))
 import game_api  # noqa: E402
@@ -143,11 +145,16 @@ def test_trust_in_a_new_product_builds_over_a_year():
 
 
 def test_a_start_up_rival_launches_funeral_cover_when_it_qualifies():
-    game_api.new_game(json.dumps({"seed": 3, "n_lives": 20_000, "n_incumbents": 1, "n_startups": 4, "warmup_years": 1}))
-    st = game_api.G["market"].state
+    m = new_market_game(GameConfig(n_lives=20_000, horizon_years=8), 3, game_api.inputs(game_api.DEFAULT_MARKET_ACTIVITY), (),
+                        default_rivals(1, 4), warmup_years=1)
+    st = m.state
     marula = st.insurers["Marula Cover"]
     assert list(marula.products) == ["level_term"]
-    for _ in range(16):
-        st, _ins = play()
+    marula.assets += 100e6  # capital to spare: in so small a market a start-up does not otherwise keep the cover of 2 a launch needs
+    for _ in range(12):  # rivals launch from about year 4
+        m.play()
+    assert "funeral" not in marula.products and not marula.launches
+    for _ in range(12):
+        m.play()
     marula = st.insurers["Marula Cover"]
     assert marula.products["funeral"].status == "live", marula.launches
