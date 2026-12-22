@@ -26,6 +26,8 @@ import numpy as np
 from deathstrain.policies import CHANNELS, Policies
 from deathstrain.state import GameConfig, People
 
+LOADING_MIN, LOADING_MAX = 0.5, 3.0  # a premium loading by factor, as a multiple of the standard premium
+
 if TYPE_CHECKING:  # world.py imports this module, so only the type is imported here
     from deathstrain.world import World
 
@@ -523,7 +525,7 @@ class Decisions:
         _need(set(self.projects) <= set(PROJECT_KINDS), "unknown project kind")
         _need(set(self.cox_factors) <= {"smoker", "bmi", "income", "occupation", "conditions"}, "unknown Cox factor")
         if self.factor_loadings:
-            _need(all(isinstance(t, dict) and all(np.isfinite(v) and 0.5 <= v <= 3.0 for v in t.values()) for t in self.factor_loadings.values()),
+            _need(all(isinstance(t, dict) and all(np.isfinite(v) and LOADING_MIN <= v <= LOADING_MAX for v in t.values()) for t in self.factor_loadings.values()),
                   "a loading is between 0.5 and 3.0 times the standard premium")
         if self.marketing_budget is not None:
             _need(self.marketing_budget >= 0, "marketing budget must be >= 0")

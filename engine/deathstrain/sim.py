@@ -494,7 +494,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         start_of_step(ins)
         accrue_experience(ins, dt)
         if ins.kind == "human" and ins.status != "ruined":  # the rivals pay the market rate, i.e. their pay rise matches wage growth
-            annual_pay_round(ins, k, spy, rates.price_index(state, k), rates.price_index(state, max(k - spy, 0)), w.ops)
+            # counted from the quarter the player's game starts: the world's warm-up years must not give a rise in the first quarter
+            annual_pay_round(ins, k - state.start_step, spy, rates.price_index(state, k), rates.price_index(state, max(k - spy, 0)), w.ops)
         if ins.kind == "human" and ins.status != "ruined":  # only the player's staff is poached and studies (rivals' staff follow fixed rules)
             ins.operations.staff_events = staff_turnover(ins, rng_for(state.seed, k, "staff"), dt, w.ops)
         one_offs[ins.id] = apply_decisions(state, ins, decisions.get(ins.name, Decisions()), k)

@@ -7,6 +7,7 @@ A save game is {config, seed, history}: the decisions the player gave at each st
 replays them, so a save is tiny and exact (the engine is deterministic given the seed).
 """
 
+import copy
 import dataclasses
 import json
 import math
@@ -391,7 +392,7 @@ def staffing_view(st, ins) -> dict:
             "boost": {r: experience_boost(ops, oa, r) for r in ROLES}, "exp_gain": oa.exp_gain, "exp_tau": oa.exp_tau,
             "raise_rate": ops.raise_rate, "last_raise": ops.last_raise,
             "inflation_now": _rates.inflation(st), "market_growth_last_year": (idx / _rates.price_index(st, max(st.step - st.config.steps_per_year, 0)) - 1.0) if st.step >= st.config.steps_per_year else None,
-            "next_round_in": (-st.step) % st.config.steps_per_year or (st.config.steps_per_year if st.step == 0 else 0), "steps_per_year": st.config.steps_per_year,
+            "next_round_in": (-(st.step - st.start_step)) % st.config.steps_per_year or (st.config.steps_per_year if st.step == st.start_step else 0), "steps_per_year": st.config.steps_per_year,
             "quit_base": dict(oa.quit_base), "pay_sens": oa.pay_sensitivity, "pay": ops.pay, "study": ops.study, "events": ops.staff_events,
             "market_pay": {r: oa.salary(r) * idx for r in ROLES},
             "your_pay": {r: oa.salary(r, ops.pay[r]) * idx for r in ROLES},
@@ -538,7 +539,12 @@ def step(decisions_json: str = "{}") -> str:
         raise RuntimeError("no game running")
     raw = _with_starter_plan(json.loads(decisions_json or "{}"))
     dec = decisions_from(raw)
-    reports = m.play({PLAYER: dec})
+    before = copy.deepcopy(m)  # about 30 ms: a refused quarter must leave no trace, or the save would replay differently
+    try:
+        reports = m.play({PLAYER: dec})
+    except Exception:
+        G["market"] = before
+        raise
     _log(reports, m.state)
     G["history"].append(raw)
     return _dumps({"summary": json.loads(summary()), "report": reports[PLAYER]})
