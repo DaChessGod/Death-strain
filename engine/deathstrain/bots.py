@@ -18,8 +18,14 @@ tax as a dividend, cut so that SCR cover stays >= 2 and free assets >= 0; when c
 shares to bring cover back to 1.8 (unless it is taking its sub loan that step).
 
 Every bot can also tilt its rates by age band (a niche: cheap for the young, dear for the old) and switch
-channels, so the market has gaps to find. Not here yet: staffing and offices (operations.py) and
-incumbents' unit-cost advantage; every bot pays the engine's flat costs for now.
+channels, so the market has gaps to find. Not here yet: incumbents' unit-cost advantage; every bot pays
+the engine's flat costs for now.
+
+Stage 5A (Claude-written, 23 Dec 2026): every rival has a style, a commission rate and a sales plan. After
+each year end it compares the year with the plan and reacts in its own style (`Bot._review`), refreshing its
+prices for inflation. Shareholders rescue it at most twice, and a start-up whose owners are unhappy for four
+quarters in a row closes to new business (status run_off). Rivals with strong capital start programmes.
+Start-ups' margin, multiplier and marketing vary a little from game to game.
 """
 
 from __future__ import annotations
@@ -50,7 +56,23 @@ BOT_XOL = (2_000_000.0, 4_000_000.0)  # retention, limit: keeps at most R2m on a
 
 REVIEW_RISE = 0.10  # a reviewable bot's premium increase after a year with a loss (the guarantee and one-a-year limits are the game's)
 
-Pricer = Callable[[BasisChoice, float], np.ndarray]
+Pricer = Callable[..., np.ndarray]  # pricer(basis, margin, commission=0.5, product="level_term") -> price list
+
+STYLES = ("hawk", "brand", "broker", "steady")  # chases price | spends on marketing | pays commission | holds its course
+
+# Yearly review (all assumptions, stage 5 spec)
+RETRENCH_COVER = 1.6
+PUSH_BELOW, HARVEST_ABOVE = 0.85, 1.15  # sales against plan
+PLAN_GROWTH, PLAN_RETRENCH, PLAN_FLOOR = 1.08, 0.80, 300.0
+# Failing
+MAX_RESCUES, RESCUE_PRICE = 2, 0.6  # market value needed, as a share of the money put in
+WEAK_VALUE, WEAK_QUARTERS = 0.7, 4
+WEAK_VALUE_YEARS = 4  # the value test applies from the year after these
+# Same options as the player
+LAUNCH_YEARS, LAUNCH_COVER = 3, 2.0  # start-ups launch from about year 4
+PROGRAMME_COVER, PROGRAMME_GAP_YEARS = 2.5, 2
+# Game-to-game variation of the start-ups
+VARY_MARGIN, VARY_MULTIPLIER, VARY_MARKETING = 0.02, 0.05, 0.20
 
 
 # Rivals offer the same underwriting menu the player has (Devon, 13 Dec): incumbents check properly and reward it, start-ups go light.
@@ -75,6 +97,9 @@ class BotSpec:
     capital: float = 0.0  # A-SH-CAPINC: extra opening capital of an established insurer (rand)
     launch: tuple = ()  # advanced products (not every bot sells them): an incumbent has them already, a start-up launches them once it qualifies
     reviewable: bool = False  # sells on reviewable terms; raises in-force premiums by REVIEW_RISE after a loss-making year
+    style: str = "steady"  # what it does when it sells less than planned (STYLES)
+    commission: float = 0.50  # first-year commission it offers brokers (the legal cap still applies)
+    first_plan: float = 1000.0  # policies it plans to sell in its first year
 
     def __post_init__(self) -> None:
         if self.kind not in ("naive", "credibility") or self.entry not in ("incumbent", "startup"):
@@ -83,11 +108,13 @@ class BotSpec:
             raise ValueError("a bot needs at least one channel")
         if not -0.5 < self.margin < 5 or self.multiplier <= 0 or self.marketing_budget < 0:
             raise ValueError("bad margin, multiplier or marketing budget")
+        if self.style not in STYLES or not 0 <= self.commission <= 1 or self.first_plan <= 0:
+            raise ValueError("bad style, commission or sales plan")
 
 
 @dataclass
 class Bot:
-    """A bot's own memory is its current multiplier and whether it has opened. Nothing else."""
+    """A bot's own memory: what it has set for itself (multiplier, margin, marketing, commission, plan) and its own past."""
 
     spec: BotSpec
     m: float | None = None
@@ -97,12 +124,104 @@ class Bot:
     office: str = "small"
     borrowed: bool = False  # has taken its subordinated loan
     treaty_until: int | None = None  # step at which its treaty ends (None = not yet bought)
+    margin: float | None = None
+    marketing: float = 0.0  # a quarter's budget in first-day rand (indexed to prices when spent)
+    commission: float = 0.5
+    plan: float | None = None  # policies it expects to sell this year
+    start_capital: float = 50e6  # what its owners put in when it opened
+    rescues: int = 0  # share issues made because cover was low
+    weak: int = 0  # quarters in a row its owners have been unhappy
+    closed: bool = False
+    programme_year: int | None = None  # the year it last started a programme
+    log: list = field(default_factory=list)  # (step, what it did, ...), for tests and balance checks; never shown to players
 
-    def _prices(self, pricer: Pricer) -> np.ndarray:
-        rates = pricer(BasisChoice(self.spec.table, self.m), self.spec.margin).copy()
-        for lo, hi, factor in self.spec.age_tilt:
-            rates[:, (PRICE_AGES >= lo) & (PRICE_AGES < hi), :] *= factor
+    def _prices(self, pricer: Pricer, product: str = "level_term") -> np.ndarray:
+        margin = self.spec.margin if self.margin is None else self.margin
+        rates = pricer(BasisChoice(self.spec.table, self.m), margin, self.commission, product).copy()
+        if product == "level_term":
+            for lo, hi, factor in self.spec.age_tilt:
+                rates[:, (PRICE_AGES >= lo) & (PRICE_AGES < hi), :] *= factor
         return rates
+
+    def _product(self, pricer: Pricer, product: str = "level_term") -> ProductDecision:
+        """A fresh price list, with the commission and margin it was priced on."""
+        make = getattr(pricer, "assumptions", None)
+        margin = self.spec.margin if self.margin is None else self.margin
+        return ProductDecision(price_list=self._prices(pricer, product), assumptions=None if make is None else make(margin, self.commission))
+
+    def _open(self) -> None:
+        sp = self.spec
+        self.m, self.margin, self.marketing, self.commission = sp.multiplier, sp.margin, sp.marketing_budget, sp.commission
+
+    def _review(self, report: Report, dt: float) -> str:
+        """Once a year: compare the year's sales with the plan and act in the company's own style. The first rule that fits wins."""
+        sp, spy = self.spec, round(1 / dt)
+        sales = float(sum(np.sum(x.new_business) for x in self.history[-spy:]))
+        profit = report.year_end.profit_after_tax
+        age = len(self.history) // spy
+        act = "hold"
+        if 0 < report.cover_ratio < RETRENCH_COVER or (age >= 3 and profit < 0):
+            act = "retrench"
+            self.margin = min(self.margin + 0.04, sp.margin + 0.16)
+            self.marketing = min(self.marketing, max(0.6 * self.marketing, 3e5))
+            self.commission = max(self.commission - 0.05, 0.30)
+        elif self.plan is None and sp.entry == "incumbent":
+            pass  # an established insurer's first year of the game's records only sets its plan
+        elif sales < PUSH_BELOW * (self.plan or sp.first_plan):
+            act = "push"
+            if sp.style == "hawk":
+                self.margin = min(self.margin, max(self.margin - 0.03, -0.02))
+            elif sp.style == "brand":
+                self.marketing = max(self.marketing, min(1.3 * self.marketing, 4e6))
+            elif sp.style == "broker" and sp.broker:
+                self.commission = max(self.commission, min(self.commission + 0.08, 0.65))
+            else:
+                self.margin = min(self.margin, max(self.margin - 0.015, 0.03))
+        elif sales > HARVEST_ABOVE * (self.plan or sp.first_plan) and report.cover_ratio > 2:
+            act = "harvest"
+            self.margin = max(self.margin, min(self.margin + 0.015, sp.margin + 0.10))
+        self.plan = max((PLAN_RETRENCH if act == "retrench" else PLAN_GROWTH) * sales, PLAN_FLOOR)
+        self.log.append((report.step, act, round(sales), round(self.margin, 4), round(self.marketing), round(self.commission, 2)))
+        return act
+
+    def _programme(self, report: Report, own: dict, dt: float) -> str | None:
+        """A well-capitalised rival starts one programme every other year, the one that answers its own problem."""
+        spy = round(1 / dt)
+        year = len(self.history) // spy
+        if year < 2 or report.status != "active" or report.cover_ratio <= PROGRAMME_COVER:
+            return None
+        if self.programme_year is not None and year - self.programme_year < PROGRAMME_GAP_YEARS:
+            return None
+        if sum(x.lost_sales for x in self.history[-spy:]) > 0:
+            want = "automated_uw"
+        elif not self.spec.broker:
+            want = "claims_management"
+        else:
+            want = "digital_platform"
+        if want in own["programmes"]:
+            return None
+        self.programme_year = year
+        self.log.append((report.step, want))
+        return want
+
+    def _failing(self, report: Report, dt: float) -> bool:
+        """Count the quarters its owners have been unhappy; True when a start-up has had enough of them."""
+        sh = report.shares
+        unhappy = report.status == "supervision"
+        if sh is not None and len(self.history) > WEAK_VALUE_YEARS * round(1 / dt):
+            paid = sh.capital_raised + self.start_capital
+            unhappy = unhappy or sh.market_cap + sh.dividends_paid < WEAK_VALUE * paid
+        self.weak = self.weak + 1 if unhappy else 0
+        return self.weak >= WEAK_QUARTERS and self.spec.entry == "startup"
+
+    def _close(self, report: Report) -> Decisions:
+        """Stop selling: channels and marketing off, staff down to one in each team, any launch dropped. Claims are still paid."""
+        self.closed = True
+        self.log.append((report.step, "closed"))
+        fire = {r: self.staff[r] + self.arriving[r] - 1 for r in self.staff if self.staff[r] + self.arriving[r] > 1}
+        for r, n in fire.items():
+            self.staff[r], self.arriving[r] = self.staff[r] + self.arriving[r] - n, 0
+        return Decisions(close=True, channels_on={"broker": False, "direct": False}, marketing_budget=0.0, fire=fire)
 
     def _staffing(self, report: Report, oa, dt: float) -> dict:
         """Staffing rule (growth.md §8): hire to the forecast volume + 10%, let go of surplus beyond one
@@ -161,7 +280,10 @@ class Bot:
             div = min(BOT_PAYOUT * ye.profit_after_tax, room)
             if div > 0:
                 out["dividend"] = div
-        if not borrowing and report.scr > 0 and report.cover_ratio < BOT_ISSUE_BELOW:
+        sh = report.shares  # owners rescue at most twice, and only while the company still has some value to them
+        worth_it = sh is None or sh.market_cap >= RESCUE_PRICE * (sh.capital_raised + self.start_capital)
+        if not borrowing and report.scr > 0 and report.cover_ratio < BOT_ISSUE_BELOW and self.rescues < MAX_RESCUES and worth_it:
+            self.rescues += 1
             need = BOT_ISSUE_TO * report.scr - (report.assets - report.reserves_end)
             out["issue_shares"] = need / (1.0 - ISSUE_COSTS)
         return out
@@ -184,36 +306,45 @@ class Bot:
                 staffing["hire"] = {**staffing.get("hire", {}), **need}
 
     def decide(self, report: Report | None, pricer: Pricer, oa=None, dt: float = 0.25, index: float = 1.0, own: dict | None = None) -> Decisions:
-        """The bot's decisions for the coming step, from its own last Report (None at the start)."""
+        """The bot's decisions for the coming step, from its own last Report (None at the start). `own` is what the company
+        knows about itself beyond that report: its products, programmes and launches."""
+        sp = self.spec
         if report is not None:
             self.history.append(report)
-            if report.status == "ruined":
+            if report.status == "ruined" or self.closed:
                 return Decisions()
-        sp = self.spec
+            if self.m is not None and self._failing(report, dt):
+                return self._close(report)
         if self.m is None:  # open for business
-            self.m = sp.multiplier
+            self._open()
             return Decisions(
-                products={"level_term": ProductDecision(price_list=self._prices(pricer))},
+                products={"level_term": self._product(pricer)},
                 pricing_basis=BasisChoice(sp.table, self.m), reserving_basis=BasisChoice(sp.table, self.m),
-                channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget, marketing_age=sp.marketing_age or None,
+                channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget * index, marketing_age=sp.marketing_age or None,
                 sign_broker=sp.broker, reviewable={"level_term": True} if sp.reviewable else {}, reinsure=self._treaty(None, index),
                 retention_programme=True if sp.entry == "incumbent" and sp.reinsure else None)
         staffing = self._staffing(report, oa, dt) if report is not None and oa is not None else {}
         if report is not None and (t := self._treaty(report, index)):
             staffing["reinsure"] = t
-        if report is not None and own is not None and sp.entry == "startup" and sp.launch and report.status == "active":
+        year = len(self.history) // round(1 / dt)
+        if (report is not None and own is not None and sp.entry == "startup" and sp.launch and report.status == "active"
+                and (own["ready"] or (year >= LAUNCH_YEARS and report.cover_ratio >= LAUNCH_COVER))):
             self._launching(own, staffing)
         if report is not None:
             staffing.update(self._capital(report, "borrow_sub_loan" in staffing))
             if sp.reviewable and report.year_end is not None and report.year_end.profit_after_tax < 0 and report.status == "active":
                 staffing["review"] = {"level_term": REVIEW_RISE}
-        if sp.kind == "credibility" and report is not None and report.year_end is not None:
-            new_m = report.year_end.suggested_m
-            if abs(new_m / self.m - 1) > sp.reprice_band:
-                self.m = new_m
-                return Decisions(products={"level_term": ProductDecision(price_list=self._prices(pricer))},
-                                 pricing_basis=BasisChoice(sp.table, self.m), **staffing)
-        return Decisions(**staffing)
+        if report is None or report.year_end is None:
+            return Decisions(**staffing)
+        # the year-end review: react to the year, refresh prices for inflation, maybe start a programme
+        self._review(report, dt)
+        if sp.kind == "credibility" and abs(report.year_end.suggested_m / self.m - 1) > sp.reprice_band:
+            self.m = report.year_end.suggested_m
+        live = ("level_term",) if own is None else tuple(c for c in own["live"] if c != "endowment")
+        if own is not None and (want := self._programme(report, own, dt)):
+            staffing["projects"] = (want,)
+        return Decisions(products={c: self._product(pricer, c) for c in live}, pricing_basis=BasisChoice(sp.table, self.m),
+                         marketing_budget=self.marketing * index, **staffing)
 
 
 from deathstrain.game_state import PRICE_AGES  # noqa: E402  (kept next to its only use)
@@ -223,20 +354,20 @@ def default_rivals(n_incumbents: int = 4, n_startups: int = 8) -> list[BotSpec]:
     """Default market: 4 incumbents + 8 start-ups, all different (growth.md §2, spec §10). Counts are
     configurable; more than the 12 named here get numbered names with cycled parameters."""
     inc = [
-        BotSpec("Karoo Life", "naive", "incumbent", launch=("endowment",), marketing_budget=2e6, capital=250e6, margin=0.10, reviewable=True),
-        BotSpec("Highveld Mutual", "credibility", "incumbent", marketing_budget=2.5e6, capital=350e6, margin=0.12, launch=("decreasing_term", "endowment")),
-        BotSpec("Jacaranda Assurance", "naive", "incumbent", capital=100e6, margin=0.08, direct=False),
+        BotSpec("Karoo Life", "naive", "incumbent", style="brand", launch=("endowment",), marketing_budget=2e6, capital=250e6, margin=0.10, reviewable=True),
+        BotSpec("Highveld Mutual", "credibility", "incumbent", style="hawk", marketing_budget=2.5e6, capital=350e6, margin=0.12, launch=("decreasing_term", "endowment")),
+        BotSpec("Jacaranda Assurance", "naive", "incumbent", style="broker", commission=0.60, capital=100e6, margin=0.08, direct=False),
         BotSpec("Protea Life", "credibility", "incumbent", marketing_budget=2e6, capital=450e6, margin=0.15, launch=("endowment",), age_tilt=((18, 35, 0.9), (50, 66, 1.1)), marketing_age=(0.1, 0.2, 0.3, 0.4), reviewable=True),
     ]
     start = [
-        BotSpec("Aloe Cover", "naive", margin=0.05, broker=False, age_tilt=((18, 40, 0.85),), marketing_age=(0.5, 0.3, 0.1, 0.1)),
-        BotSpec("Baobab Life", "credibility", margin=0.10),
-        BotSpec("Fynbos Assure", "naive", margin=0.20, multiplier=1.1),
-        BotSpec("Marula Cover", "credibility", margin=0.07, broker=False, launch=("funeral",)),
-        BotSpec("Sabie Life", "naive", margin=0.12, direct=False, age_tilt=((40, 66, 0.9),), marketing_age=(0.1, 0.2, 0.35, 0.35)),
-        BotSpec("Tsitsikamma Life", "credibility", margin=0.15, multiplier=0.9),
-        BotSpec("Umgeni Assurance", "naive", margin=0.03, multiplier=0.95),
-        BotSpec("Vaal Cover", "credibility", margin=0.10, age_tilt=((18, 30, 1.1), (30, 50, 0.92)), marketing_age=(0.15, 0.4, 0.3, 0.15)),
+        BotSpec("Aloe Cover", "naive", style="hawk", margin=0.03, multiplier=0.75, broker=False, marketing_budget=1.2e6, first_plan=900, age_tilt=((18, 40, 0.85),), marketing_age=(0.5, 0.3, 0.1, 0.1)),
+        BotSpec("Baobab Life", "credibility", margin=0.10, marketing_budget=1e6),
+        BotSpec("Fynbos Assure", "naive", style="brand", margin=0.18, multiplier=1.1, commission=0.40, marketing_budget=2.2e6, first_plan=900),
+        BotSpec("Marula Cover", "credibility", style="brand", margin=0.10, broker=False, marketing_budget=1.5e6, first_plan=700, launch=("funeral",)),
+        BotSpec("Sabie Life", "naive", style="broker", margin=0.12, commission=0.60, direct=False, marketing_budget=2e5, first_plan=800, age_tilt=((40, 66, 0.9),), marketing_age=(0.1, 0.2, 0.35, 0.35)),
+        BotSpec("Tsitsikamma Life", "credibility", style="broker", margin=0.15, multiplier=0.9, commission=0.55, marketing_budget=6e5, launch=("endowment",)),
+        BotSpec("Umgeni Assurance", "naive", style="hawk", margin=0.03, multiplier=0.85, marketing_budget=8e5, first_plan=1400),
+        BotSpec("Vaal Cover", "credibility", margin=0.10, marketing_budget=8e5, age_tilt=((18, 30, 1.1), (30, 50, 0.92)), marketing_age=(0.15, 0.4, 0.3, 0.15)),
     ]
     def pick(base: list[BotSpec], n: int, entry: str) -> list[BotSpec]:
         out = []
@@ -245,6 +376,19 @@ def default_rivals(n_incumbents: int = 4, n_startups: int = 8) -> list[BotSpec]:
             out.append(b if i < len(base) else _renamed(b, f"{b.name} {i // len(base) + 1}"))
         return out
     return pick(inc, n_incumbents, "incumbent") + pick(start, n_startups, "startup")
+
+
+def vary_startups(rivals: list[BotSpec], seed: int) -> list[BotSpec]:
+    """Each game's start-ups differ a little (margin, multiplier, marketing), so no player can learn who always fails.
+    A random stream of its own, so nothing else in the game moves."""
+    rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(0, 101)))
+    out = []
+    for r in rivals:
+        u = rng.uniform(-1.0, 1.0, 3)
+        out.append(r if r.entry != "startup" else dataclasses.replace(
+            r, margin=r.margin + VARY_MARGIN * u[0], multiplier=r.multiplier + VARY_MULTIPLIER * u[1],
+            marketing_budget=r.marketing_budget * (1.0 + VARY_MARKETING * u[2])))
+    return out
 
 
 def _renamed(b: BotSpec, name: str) -> BotSpec:
@@ -258,25 +402,29 @@ def make_pricer(state: State) -> Pricer:
     from deathstrain.game_state import PricingAssumptions
     w, dt = state.world, state.config.dt
 
-    def pricer(basis: BasisChoice, margin: float) -> np.ndarray:
+    def assumptions(margin: float, commission: float = 0.5) -> PricingAssumptions:
         from deathstrain import rates
         s = w.sim
         ix = rates.price_index(state)  # costs have risen with inflation, so a fresh price list does too
-        pa = PricingAssumptions(initial_expense=s.initial_expense * ix, renewal_expense=s.renewal_expense * ix,
-                                claim_expense=s.claim_expense * ix, commission_initial=0.5, commission_renewal=0.05,
-                                margin=margin)
-        return starter_price_list(w, basis, pa, dt)
+        return PricingAssumptions(initial_expense=s.initial_expense * ix, renewal_expense=s.renewal_expense * ix,
+                                  claim_expense=s.claim_expense * ix, commission_initial=commission, commission_renewal=0.05,
+                                  margin=margin)
+
+    def pricer(basis: BasisChoice, margin: float, commission: float = 0.5, product: str = "level_term") -> np.ndarray:
+        return starter_price_list(w, basis, assumptions(margin, commission), dt, product)
+    pricer.assumptions = assumptions
     return pricer
 
 
-def _own_launches(state: State, ins, spec: BotSpec) -> dict | None:
-    """What a start-up knows about its own launches (None for bots that launch nothing themselves)."""
-    if spec.entry != "startup" or not spec.launch:
-        return None
-    ready = tuple(c for c, ln in ins.products.items() if ln.status == "ready")
-    return {"ready": ready, "have": set(ins.products) | set(ins.launches), "under_way": launches.under_way(ins) is not None,
+def _own(state: State, ins, spec: BotSpec) -> dict:
+    """What a company knows about itself beyond its quarterly report."""
+    launches_ = spec.entry == "startup" and spec.launch
+    return {"live": tuple(c for c, ln in ins.products.items() if ln.status == "live"),
+            "programmes": set(ins.operations.programmes) | set(ins.operations.project_queue),
+            "ready": tuple(c for c, ln in ins.products.items() if ln.status == "ready") if launches_ else (),
+            "have": set(ins.products) | set(ins.launches), "under_way": launches.under_way(ins) is not None,
             "arriving": ins.operations.hires_arriving,
-            "requirements": {c: launches.requirements(state, ins, c, state.step) for c in spec.launch}}
+            "requirements": {c: launches.requirements(state, ins, c, state.step) for c in spec.launch} if launches_ else {}}
 
 
 @dataclass
@@ -292,7 +440,7 @@ class Market:
         from deathstrain import rates
         pricer = make_pricer(self.state)
         decisions = {n: b.decide(self.last_reports.get(n), pricer, self.state.world.ops, self.state.config.dt, rates.price_index(self.state),
-                                 _own_launches(self.state, self.state.insurers[n], b.spec)) for n, b in self.bots.items()
+                                 _own(self.state, self.state.insurers[n], b.spec)) for n, b in self.bots.items()
                      if n in self.state.insurers}
         for n, b in self.bots.items():  # credibility bots price by factor once their own book has the deaths for it (the same data gate as the player)
             if b.spec.kind == "credibility" and n in decisions and n in self.state.insurers and (ld := bot_loadings(self.state, self.state.insurers[n])):
@@ -303,12 +451,14 @@ class Market:
 
 
 def new_market_game(config: GameConfig, seed: int, inputs, players: tuple[str, ...] = ("You",),
-                    rivals: list[BotSpec] | None = None, warmup_years: int = 3) -> Market:
+                    rivals: list[BotSpec] | None = None, warmup_years: int = 3, vary: bool = True) -> Market:
     """Incumbents run for `warmup_years` alone so they have books; then the start-ups and the players open.
 
     The game clock includes the warm-up (config.horizon_years is extended by it); State.start_step says where
     the players' game begins. With no incumbents there is no warm-up. Players have no bot."""
     rivals = default_rivals() if rivals is None else list(rivals)
+    if vary:
+        rivals = vary_startups(rivals, seed)
     names = [r.name for r in rivals]
     if len(set(names)) != len(names) or set(names) & set(players):
         raise ValueError("insurer names must be unique")
@@ -332,7 +482,8 @@ def new_market_game(config: GameConfig, seed: int, inputs, players: tuple[str, .
             i_.shareholding.price = i_.assets / i_.shareholding.shares
             i_.shareholding.ev_history, i_.shareholding.spare_history = [i_.assets], [i_.assets]
     # an insurer that is not open yet must not sell: only incumbents exist during the warm-up
-    market = Market(state, {r.name: Bot(r) for r in rivals if r.name in state.insurers})
+    opening = lambda r: Bot(r, start_capital=state.world.sim.start_capital + r.capital)  # noqa: E731
+    market = Market(state, {r.name: opening(r) for r in rivals if r.name in state.insurers})
     for _ in range(warm * cfg.steps_per_year):
         market.play()
     state.start_step = state.step
@@ -340,7 +491,7 @@ def new_market_game(config: GameConfig, seed: int, inputs, players: tuple[str, .
         if r.name not in state.insurers:
             add_insurer(state, r.name, "naive_bot")
             state.insurers[r.name].operations.uw_menu = dict(BOT_MENUS[r.entry])
-            market.bots[r.name] = Bot(r)
+            market.bots[r.name] = opening(r)
     for p in players:
         if p not in state.insurers:
             add_insurer(state, p, "human")
