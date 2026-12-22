@@ -333,15 +333,15 @@ def report(games: list[dict], quarters: int) -> str:
                 got = mean([value(by[launch][s], quarters) for s in both])
                 check(f"Gain from launching {launch} early", f"{got / base:.1f}x" if base else "steady is worth nothing",
                       "under 2x" if launch == "endow" else "under 1.5x")
-    out.append("")
-    for g in games:
-        out.append(f"    {g['strategy']:13} seed {g['seed']:>2} {rm(value(g, quarters)):>8} {g['status']:11} "
-                   f"start-up rank {g['startup_rank']}  closed: {', '.join(f'{n} (y{y})' for n, y in g['closed'].items()) or 'none'}")
     for name, seeds in by.items():
         gs = list(seeds.values())
         check(f"Board confidence in {name} stays 50 or above", f"{sum(g['confidence'] >= 50 for g in gs)} of {len(gs)}; "
               f"lowest {min(g['confidence'] for g in gs):.0f}, replaced {sum(g['replaced'] for g in gs)}",
               "at least 9 in 10" if name == "steady" else "-")
+    out.append("")
+    for g in games:
+        out.append(f"    {g['strategy']:13} seed {g['seed']:>2} {rm(value(g, quarters)):>8} {g['status']:11} "
+                   f"start-up rank {g['startup_rank']}  closed: {', '.join(f'{n} (y{y})' for n, y in g['closed'].items()) or 'none'}")
     refused = [(g["strategy"], g["seed"], q, why) for g in games for q, why in g["refused"]]
     check("Refused quarters", str(len(refused)), "0")
     for r in refused[:10]:
