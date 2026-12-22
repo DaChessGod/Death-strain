@@ -189,13 +189,15 @@ export function createMoneyBar({ host, game, draft, summary }) {
     const why = d.refused ? `<span class="mb-bad">The engine would refuse these changes: ${String(d.refused).replace(/</g, "&lt;")}</span>`
       : note || (showDraft ? d.why?.[0]?.text ?? "No noticeable effect on these figures." : `Expected ${q === 4 ? "over the next year" : "next quarter"} if you change nothing.`);
     const also = showDraft && !note ? d.why?.slice(1).find((w) => w.key === "lost_applications" || w.key === "lost_sales") : null;
+    // the year's budget: worked out with the year's forecast (quarters 4), shown with whichever period is on screen
+    const over = showDraft && shownFor[4] === key ? data[4]?.over_budget ?? [] : [];
     const scroll = root.querySelector(".mb-panel")?.scrollTop;
     root.classList.toggle("mb-wait", stale());
     root.classList.toggle("mb-all", phoneOpen);
     const html = `<div class="mb-bar">
       <div class="mb-figs">${cells}</div>
       <div class="mb-when" role="group" aria-label="Period">${[[1, "Next quarter"], [4, "Next year"]].map(([n, t]) => `<button type="button" data-mbq="${n}" aria-pressed="${quarters === n}">${t}</button>`).join("")}${quarters !== q ? `<span class="note">working…</span>` : ""}</div>
-      <div class="mb-why"><span>${why}${also ? " " + also.text : ""}${sample ? ` <span class="mb-sample">Sample figures, not your company.</span>` : ""}${failed ? ` <span class="mb-bad">${failed}</span>` : ""}</span>${range}
+      <div class="mb-why"><span>${why}${also ? " " + also.text : ""}${over.map((t) => ` <span class="mb-bad">${t}</span>`).join("")}${sample ? ` <span class="mb-sample">Sample figures, not your company.</span>` : ""}${failed ? ` <span class="mb-bad">${failed}</span>` : ""}</span>${range}
         ${showDraft ? `<button type="button" class="ghost" data-mb="split" aria-expanded="${open === "split"}">What each change does</button>` : ""}</div>
     </div>${panel(before, after, showDraft)}`;
     if (html !== drawn) root.innerHTML = drawn = html;

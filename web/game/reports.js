@@ -1,6 +1,7 @@
 // Claude-written (22 Dec 2026). The Reports page: quarter reports (what got worse, why, where to look), research findings with a
 // way to the decision each supports, and finished projects with what they changed. All figures come from the engine
 // (quarter_notes.py, findings.py); this file only draws them.
+import { verdict } from "./budget.js";
 import { findingCard } from "./findings.js";
 import { reportTables } from "./report.js";
 import { $, P, R, Rm } from "./ui.js";
@@ -78,6 +79,7 @@ function quarterTab(q, count) {
   return `<div class="qnav"><button type="button" class="ghost" data-q="${q.n - 1}" ${q.n <= 1 ? "disabled" : ""}>← Earlier</button>
       <select id="rep-q" aria-label="Quarter">${opts}</select>
       <button type="button" class="ghost" data-q="${q.n + 1}" ${q.n >= count ? "disabled" : ""}>Later →</button></div>
+    ${q.report.year_end?.board ? verdict(q.report.year_end.board) : ""}
     <div class="card report-block"><div class="hd"><h3>What got worse</h3><span class="note">${q.n === 1 ? "first quarter: nothing to compare with yet" : "compared with the quarter before"}</span></div>${worseList(q.worse)}</div>
     <div class="card report-block" id="rep-news"><div class="hd"><h3>What rivals did</h3><span class="note">only what the whole market can see</span></div>${q.news?.length ? `<ul>${q.news.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="note">Nothing worth reporting this quarter.</p>`}</div>
     <div class="card report-block"><h3>The full report</h3>${reportTables(q.report)}</div>`;

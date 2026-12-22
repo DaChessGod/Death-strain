@@ -248,7 +248,11 @@ def play_game(job: tuple) -> dict:
         except ValueError:
             reload_ok = False
     status = rows[-1]["status"]
-    return {"strategy": name, "seed": seed, "rows": rows, "status": status, "refused": refused, "reload_ok": reload_ok,
+    ins = api.G["market"].state.insurers[PLAYER]
+    board = [ins.shareholding.confidence, *(h["confidence"] for h in ins.budget.get("history", []))]
+    return {"confidence": min(board), "replaced": any(h["replaced"] for h in ins.budget.get("history", [])),
+            "points": [[h["year"], h["points"], round(h["gap"], 2), [r["text"] for r in h["reasons"]]] for h in ins.budget.get("history", [])],
+            "strategy": name, "seed": seed, "rows": rows, "status": status, "refused": refused, "reload_ok": reload_ok,
             "closed": closed, "startup_rank": startup_rank, "seconds": time.time() - started}
 
 
@@ -333,6 +337,11 @@ def report(games: list[dict], quarters: int) -> str:
     for g in games:
         out.append(f"    {g['strategy']:13} seed {g['seed']:>2} {rm(value(g, quarters)):>8} {g['status']:11} "
                    f"start-up rank {g['startup_rank']}  closed: {', '.join(f'{n} (y{y})' for n, y in g['closed'].items()) or 'none'}")
+    for name, seeds in by.items():
+        gs = list(seeds.values())
+        check(f"Board confidence in {name} stays 50 or above", f"{sum(g['confidence'] >= 50 for g in gs)} of {len(gs)}; "
+              f"lowest {min(g['confidence'] for g in gs):.0f}, replaced {sum(g['replaced'] for g in gs)}",
+              "at least 9 in 10" if name == "steady" else "-")
     refused = [(g["strategy"], g["seed"], q, why) for g in games for q, why in g["refused"]]
     check("Refused quarters", str(len(refused)), "0")
     for r in refused[:10]:

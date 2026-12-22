@@ -69,6 +69,7 @@ import math
 
 import numpy as np
 
+from deathstrain import budget
 from deathstrain.capital import TAX_RATE
 from deathstrain.game_state import Insurer, ShareReport
 
@@ -195,6 +196,7 @@ def update_price(ins: Insurer, r: ShareReport, spy: int, start_capital: float, a
     target, r.growth = justified_p_ev(r.business_roev, r.payout)
     if len(sh.price_history) < spy:  # the first year: one price is recorded each step
         target = 1.0  # no track record yet
+    target *= budget.price_multiple_factor(sh.confidence)  # through the same smoothing, so a change of mood never jumps
     sh.p_ev += PEV_SPEED * (target - sh.p_ev)
     r.p_ev = sh.p_ev
     r.solvency_factor = solvency_factor(ins.status, ins.cover_ratio)
@@ -224,7 +226,7 @@ def max_dividend(ins: Insurer) -> float:
 
 
 def issue_price(ins: Insurer) -> float:
-    return (1.0 - ISSUE_DISCOUNT) * ins.shareholding.price
+    return (1.0 - ISSUE_DISCOUNT - budget.issue_discount_change(ins.shareholding.confidence)) * ins.shareholding.price
 
 
 def apply_shareholder_levers(ins: Insurer, dividend: float, issue: float, k: int, spy: int) -> tuple[float, float, float]:

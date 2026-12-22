@@ -359,6 +359,7 @@ class Shareholding:
     dividends_paid: float = 0.0  # total since the insurer opened
     capital_raised: float = 0.0  # total gross since the insurer opened
     fired: bool = False  # the board fired the player (game over for a human)
+    confidence: float = 60.0  # the board's confidence in the player, 0..100 (budget.py)
 
     def check(self) -> None:
         _need(self.shares > 0 and self.price >= 0, "shares must be > 0 and the price >= 0")
@@ -405,6 +406,7 @@ class Insurer:
     # results of bought research, filled in by sim.py (e.g. {"lapse_survey": {...}})
     research_findings: dict[str, object] = field(default_factory=dict)
     shareholding: Shareholding = field(default_factory=Shareholding)
+    budget: dict = field(default_factory=dict)  # the player's yearly plan and how the board judged the past ones (budget.py)
 
     @property
     def free_assets(self) -> float:
@@ -512,6 +514,7 @@ class Decisions:
     cancel_treaties: tuple[int, ...] = ()  # indexes into Insurer.treaties to end now
     dividend: float = 0.0  # rand, paid now; only in the first step of a year (after the year-end results)
     issue_shares: float = 0.0  # rand to raise (gross), at the market price less the issue discount
+    budget: dict | None = None  # {"plan", "forecast", "reforecast"}: the year's budget (budget.make)
     note: str = ""  # the player's own reasons; kept in history, never read by the engine
     close: bool = False  # close to new business for good (status run_off); rivals only, the web game does not offer it
 
@@ -577,6 +580,7 @@ class YearEnd:
     tax_paid: float = 0.0
     return_on_capital: float = float("nan")
     profit_after_tax: float = 0.0  # the year's profit after interest and tax (what a dividend is paid from)
+    board: dict | None = None  # the board's verdict on the year's budget (budget.judge)
 
 
 @dataclass
@@ -679,6 +683,8 @@ class Report:
     scr: float = 0.0
     cover_ratio: float = float("inf")
     status: str = "active"
+    net_death_claims: float = 0.0  # death claims after reinsurance and claims recoveries
+    expected_net_claims: float = 0.0  # what they were expected to be on the public best estimate (the forecast's)
     notable_claims: list[NotableClaim] = field(default_factory=list)
     market_share: float = 0.0
     rival_premiums: dict[str, dict[str, np.ndarray]] = field(default_factory=dict)  # rival -> product code -> published price list

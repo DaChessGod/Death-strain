@@ -27,6 +27,8 @@ from deathstrain.operations import TEAMS_FOR, UW_UNITS
 from deathstrain.policies import EXIT_REASONS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
+from deathstrain import budget as _budget
+from deathstrain.budget import profit_of
 from deathstrain import alm, launches, programmes, factors, findings, lapse_studies, quarter_notes, reinsurers, studies
 from deathstrain.operations import crowding, trust
 from deathstrain.reinsurers import retention_limit
@@ -40,7 +42,7 @@ from loaders.world import load_world_inputs
 
 PLAYER = "You"
 SAVE_VERSION = 6  # raise it whenever a change makes old decisions replay differently; older saves are not converted
-# 2: new valuation and share price rules (22 Dec 2026); 4: growth costs, product launches and the commission rules
+# 2: new valuation and share price rules (22 Dec 2026); 4: growth costs, product launches and the commission rules; 6: yearly budgets
 _inputs = None
 G = {"market": None, "cfg": None, "history": [], "log": [], "done": []}
 
@@ -152,6 +154,9 @@ def decisions_from(d: dict) -> Decisions:
     """
     d = dict(d)
     kw = {}
+    entry = d.pop("budget", None)
+    if entry and "forecast" in entry:  # a draft from the screen carries only the player's edits: _with_budget completes it
+        kw["budget"] = entry
     simple = ("marketing_budget", "marketing_age", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "raise_rate", "study", "uw_menu", "rating", "reviewable", "escalate", "review",
               "first_product", "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
               "standby_limit", "retention_programme", "asset_strategy", "brand_campaign", "sign_broker", "note", "dividend", "issue_shares")
@@ -547,12 +552,6 @@ def work_view(st, ins) -> dict:
     }
 
 
-def profit_of(r) -> float:
-    """Operating profit of one quarter before tax: cash result less the change in reserves (as at year end)."""
-    return (r.premiums + r.investment_income - r.claims_paid - r.commission + r.commission_refund - r.expenses - r.overhead
-            - r.reinsurance_premium + r.reinsurance_recoveries + r.reinsurance_commission - (r.reserves_end - r.reserves_start))
-
-
 # Ranking (stage 1): for the first years the player is ranked against the companies that opened when they did, then against
 # everyone. RANK_MODE = "full" ranks against the whole market from the first quarter instead.
 RANK_TABLE_YEARS = 3
@@ -686,9 +685,115 @@ def _with_starter_plan(raw: dict) -> dict:
     return raw
 
 
+# ---------------------------------------------------------------------------
+# The yearly budget (budget.py)
+# ---------------------------------------------------------------------------
+
+
+def _year_quarter() -> tuple[int, int, int]:
+    """(game year from 1, quarter of it from 0, quarters in a year) for the quarter about to be played."""
+    st = G["market"].state
+    spy = st.config.steps_per_year
+    year, quarter = divmod(st.step - st.start_step, spy)
+    return year + 1, quarter, spy
+
+
+def _reports(year: int) -> list:
+    """The player's reports of the quarters of game year `year` already played."""
+    st = G["market"].state
+    spy = st.config.steps_per_year
+    first = st.start_step + (year - 1) * spy
+    return [st.history[j].reports[PLAYER] for j in range(max(first, st.start_step), min(first + spy, st.step))]
+
+
+def _with_budget(raw: dict) -> dict:
+    """The quarter's decisions with its budget entry worked out: at the start of a year (or at the third quarter's
+    reforecast) the forecast of these very decisions, with the player's own figures where they typed any. The figures
+    go into the decision log, so a reload judges the year against the same ones."""
+    raw = dict(raw)
+    asked = raw.pop("budget", None) or {}
+    st = G["market"].state
+    ins = st.insurers[PLAYER]
+    year, quarter, spy = _year_quarter()
+    reforecast = bool(asked.get("reforecast"))
+    if ins.status == "ruined" or not (quarter == 0 or reforecast):
+        return _with_starter_plan(raw)
+    raw = _with_starter_plan(raw)
+    if reforecast and quarter != 0 and (quarter != spy // 2 or ins.budget.get("reforecast_used")):
+        raise ValueError("one reforecast is allowed, in the third quarter of the year")
+    ahead = _budget.figures(_forecast.total(_forecast.forecast(st, PLAYER, decisions_from(raw), spy - quarter)))
+    if quarter:
+        ahead = _budget.add(_budget.actuals(_reports(year)), ahead)
+    return {**raw, "budget": _budget.make(ahead, asked.get("plan"), reforecast=quarter != 0)}
+
+
+_LEVEL_TEXT = {
+    "high": "While it is 75 or more, new shares are 2 points cheaper to issue and investors pay 5% more for your business.",
+    "normal": "At 75 or more, new shares get cheaper to issue and your price multiple rises 5%. Under 40, both go the other "
+              "way and the board refuses more than R3m of one-off spending that was not in your budget.",
+    "low": "New shares cost 5 points more to issue, your price multiple is 5% lower and more than R3m of unplanned one-off "
+           "spending is refused. Under 20 at a year end brings a final warning.",
+    "final": "Under 20 at a year end is a final warning. Under 20 again a year later and the board replaces you.",
+}
+
+
+def budget_view(decisions_json: str = "{}") -> str:
+    """The Budget page and the board card: this year's plan (or the one proposed for it), the year so far, what the
+    draft decisions make of the full year, last year, and the board's confidence. Changes nothing."""
+    st = G["market"].state
+    ins = st.insurers[PLAYER]
+    year, quarter, spy = _year_quarter()
+    b = ins.budget
+    done_reports = _reports(year)
+    done = _budget.actuals(done_reports) if done_reports else None
+    raw = _raw_draft(decisions_json)
+    refused = None
+    try:
+        rows = _forecast.forecast(st, PLAYER, decisions_from(_with_starter_plan(raw)), spy - quarter)
+    except (ValueError, TypeError, KeyError) as e:
+        refused, rows = str(e), _baseline_rows(spy - quarter)
+    ahead = _budget.figures(_forecast.total(rows))
+    expected = {x: ahead[x] + (done[x] if done else 0.0) for x in _budget.FIGURES}
+    has_plan = b.get("year") == year
+    conf = ins.shareholding.confidence
+    last = _reports(year - 1) if year > 1 else []
+    return _dumps({
+        "year": year, "quarter": quarter + 1, "lines": [[x, _budget.NAMES[x]] for x in _budget.PLAN_LINES],
+        "plan": b["plan"] if has_plan else {x: expected[x] for x in _budget.PLAN_LINES},
+        "proposed": not has_plan, "forecast": b["forecast"] if has_plan else expected,
+        "actual_to_date": done, "expected": expected, "refused": refused,
+        "reforecast_figures": _budget.add(done, ahead) if done else expected,  # claims luck so far taken out
+        "last_year": _budget.actuals(last) if last else None,
+        "confidence": conf, "level": _budget.level(conf), "level_text": _LEVEL_TEXT[_budget.level(conf)],
+        "why": b.get("last_reason"), "history": b.get("history", []),
+        "warned": b.get("warned_year") == year - 1, "fired": ins.shareholding.fired,
+        "can_set": quarter == 0 and not st.game_over,
+        "can_reforecast": quarter == spy // 2 and has_plan and not b.get("reforecast_used") and not st.game_over,
+        "reforecast_cost": _budget.REFORECAST_POINTS,
+    })
+
+
+def _over_budget(before: list, after: list) -> list[str]:
+    """What the draft would put the year over budget on, in words (the money bar)."""
+    ins = G["market"].state.insurers[PLAYER]
+    year, quarter, spy = _year_quarter()
+    if ins.budget.get("year") != year:
+        return []
+    done = _budget.actuals(_reports(year)) if quarter else {}
+    was, now = (_budget.figures(_forecast.total(r[:spy - quarter])) for r in (before, after))
+    out = []
+    for x, what in (("marketing", "marketing"), ("running", "running cost"), ("one_off", "one-off spending")):
+        over = done.get(x, 0.0) + now[x] - ins.budget["plan"][x]
+        if over > _budget.COST_IGNORE and now[x] - was[x] > 50_000:
+            out.append(f"This puts you {_forecast._rand(over)} over your {what} budget.")
+    return out
+
+
 def impact_preview(decisions_json: str = "{}", code: str | None = None) -> str:
     """Expected effect of the draft decisions, from engine calculations on a copy (preview.py). Changes nothing."""
-    raw = _with_starter_plan(json.loads(decisions_json or "{}"))
+    raw = json.loads(decisions_json or "{}")
+    raw.pop("budget", None)
+    raw = _with_starter_plan(raw)
     try:
         dec = decisions_from(raw)
     except (ValueError, TypeError, KeyError) as e:
@@ -714,6 +819,7 @@ def _baseline_rows(quarters: int) -> list:
 def _raw_draft(decisions_json: str) -> dict:
     raw = json.loads(decisions_json or "{}")
     raw.pop("note", None)
+    raw.pop("budget", None)  # a plan changes no money
     return raw
 
 
@@ -732,6 +838,8 @@ def forecast(decisions_json: str = "{}", quarters: int = 1) -> str:
         out["refused"] = str(e)
         return _dumps(out)
     out["after"] = _forecast.public(after)
+    if raw and quarters == 4:
+        out["over_budget"] = _over_budget(before, after)
     if raw:
         out["why"] = _forecast.why(_forecast.total(before), _forecast.total(after), dec)
     return _dumps(out)
@@ -822,7 +930,7 @@ def step(decisions_json: str = "{}") -> str:
     m = G["market"]
     if m is None:
         raise RuntimeError("no game running")
-    raw = _with_starter_plan(json.loads(decisions_json or "{}"))
+    raw = _with_budget(json.loads(decisions_json or "{}"))
     dec = decisions_from(raw)
     before = copy.deepcopy(m)  # about 30 ms: a refused quarter must leave no trace, or the save would replay differently
     try:

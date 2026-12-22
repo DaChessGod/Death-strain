@@ -18,6 +18,7 @@ import { debrief, guideCard, guideOff, setGuide } from "./guide.js";
 import { collectDecisions, loadDecisions, openFeature, openSection, resetDraft, showSegment } from "./decisions.js";
 import { offerUnlocks, pendingUnlocks } from "./unlock-tours.js";
 import { createMoneyBar } from "./money-bar.js";
+import { boardCard, budgetDraft, resetBudget, showBudget } from "./budget.js";
 import { $, F2, HEART, ICON, N, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
 const AUTOSAVE = "deathstrain.autosave.v6";  // bumped with SAVE_VERSION: older saves would replay into a different game
@@ -28,6 +29,7 @@ const SCREENS = {
   play: ["Your insurer at a glance", "How the company stands after the last quarter", "Play"],
   reports: ["Reports", "Quarter reports, research findings and finished projects", "Reports"],
   decisions: ["Decisions", "Set your strategy for the coming quarter", "Decisions"],
+  budget: ["Budget", "Your plan for the year, and what the board makes of it", "Budget"],
   profit: ["Profit test", "See how a policy performs, and what it is worth", "Profit test"],
   market: ["Market", "Find your niche and grow your share", "Market"],
   history: ["History", "How the company got here", "History"],
@@ -102,6 +104,7 @@ function show(screen, opts = {}) {
   if (screen === "market") refreshMarket().catch((e) => { console.error(e.stack); showError(e.message); });
   if (screen === "model") showModel(py).catch((e) => showError(e.message));
   if (screen === "history") showHistory(py, summary).catch((e) => showError(e.message));
+  if (screen === "budget") showBudget(py, summary, collectDecisions()).catch((e) => showError(e.message));
   // The draft is kept: the form is only rebuilt when a quarter has run (or "Reset to current").
   if (screen === "decisions") loadDecisions(py).catch((e) => showError(e.message, "Could not load the Decisions screen"));
 }
@@ -169,6 +172,7 @@ async function refreshPlay() {
   if (!summary) return;
   const rows = await py.game("log");
   $("play-body").innerHTML = renderPlay(summary, rows, await py.game("quarter_report", 0));
+  if (rows.length) $("pl-report").insertAdjacentHTML("beforebegin", boardCard(await py.game("budget_view")));
   if (rows.length) {
     const report = await py.game("last_report");
     if (yearTourPending) { yearTourPending = false; await refreshGuide(); quarterTour(summary, rows, report, true); }
@@ -220,7 +224,7 @@ async function newGame() {
   busy("Building the world and running the incumbents' warm-up years. A few seconds at 500,000 lives, longer on a slow computer…");
   try {
     summary = await py.game("new_game", JSON.stringify(cfg));
-    resetDraft(); bar.reset(); staleProfit(); stripFor = null; forgetTour("profit");
+    resetDraft(); resetBudget(); bar.reset(); staleProfit(); stripFor = null; forgetTour("profit");
     await autosave();
     busy(null); render(); show("market"); return;
   } catch (e) { busy(null); render(); showError(e.message, "Could not start the game"); return; }
@@ -228,22 +232,25 @@ async function newGame() {
 
 async function loadSave(text) {
   busy("Replaying the saved game…");
-  try { summary = await py.game("load_save", text); resetDraft(); bar.reset(); staleProfit(); stripFor = null; await autosave(); busy(null); render(); show("play"); return; }
+  try { summary = await py.game("load_save", text); resetBudget(); resetDraft(); bar.reset(); staleProfit(); stripFor = null; await autosave(); busy(null); render(); show("play"); return; }
   catch (e) { busy(null); render(); showError(e.message, "Could not load that save"); return; }
 }
 
 async function runQuarter() {
   let dec;
   try { dec = collectDecisions(); } catch (e) { showError(e.message, "Check your decisions"); return; }
+  const budget = budgetDraft(summary);
+  if (budget) dec.budget = budget;
   busy("Running the quarter…");
   bar.beforeRun(dec); // the quarter goes ahead of any waiting forecast
   try {
     const before = summary;
     const out = await py.game("step", JSON.stringify(dec));
-    summary = out.summary; resetDraft(); staleProfit(); stripFor = null; finishedPending = true; openReports("quarter");
+    summary = out.summary; resetDraft(); resetBudget(); staleProfit(); stripFor = null; finishedPending = true; openReports("quarter");
     await autosave();
     busy(null); render(); bar.afterRun(out.report);
     toast(`<b>Year ${before.year}, Q${before.quarter} done.</b><br>Premiums ${Rm(out.report.premiums)}, cover ${F2(out.report.cover_ratio)}, free assets ${Rm(out.report.free_assets_end)}.`);
+    if (summary.fired && out.report.year_end?.board?.replaced) toast("<b>The board has replaced you.</b> Its confidence was under 20 two year ends running.");
     yearTourPending = !(summary.status === "ruined" || summary.game_over); // the quarter tour starts when the Play page has drawn
     show(summary.status === "ruined" || summary.game_over ? "history" : "play"); return;
   } catch (e) { bar.runFailed(); busy(null); render(); showError(e.message, "The engine refused those decisions"); }

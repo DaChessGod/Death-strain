@@ -58,7 +58,8 @@ from deathstrain.population import draw_population, new_entrants
 from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
-from deathstrain.reinsurers import Book, net_scr, settle
+from deathstrain import budget
+from deathstrain.reinsurers import Book, net_scr, retained_amount, settle
 from deathstrain import commission as broker_rules, launches, programmes
 from deathstrain.alm import alm_study, interest_scr, reserve_duration, scenario_report, AA as ALM
 from deathstrain.intel import broker_survey, competitor_intel, price_sensitivity
@@ -490,6 +491,13 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
     for r in d.buy_research:  # each purchase is a fresh edition (and a fresh fee); an analyst must digest it before the findings open
         ins.operations.research_bought[r] = k
         queue_project(ins, "report", {"what": "report", "report": r}, k)
+    if ins.kind == "human":
+        year, quarter = divmod(k - state.start_step, spy)
+        if d.budget is not None:
+            budget.set_plan(ins, d.budget, year + 1, quarter, spy)
+        if one_offs > 0:  # a board that has lost patience will not pay for what was not in the plan
+            paid = sum(state.history[j].reports[ins.name].ledger.get("one_offs", 0.0) for j in range(k - quarter, k))
+            budget.check_one_off(ins, year + 1, paid + one_offs)
     ins.decisions = d
     return one_offs
 
@@ -808,6 +816,13 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         if programmes.live(ins, "claims_management"):  # early-duration claims are investigated: a few per cent are recovered (non-disclosure)
             claims -= programmes.PA.claims_recover * float(S[died_m & (elapsed0 < programmes.PA.claims_years * spy)].sum())
             ins.awareness *= math.exp(-programmes.PA.claims_rep * dt)
+        if ins.kind == "human":  # claims luck: what the board does not hold against the player (budget.py)
+            table = basis_tables(w, BasisChoice(ins.pricing_basis.table, ins.suggested_m, ins.pricing_basis.interest), dt)
+            expected = table.q_step[pol.sex[mine].astype(int), ages_i[mine], dur_steps[mine]] * retained_amount(
+                ins.treaties, k, S[mine], pol.product[mine], product_codes[ins.id])
+            if programmes.live(ins, "claims_management"):
+                expected = expected * np.where(elapsed0[mine] < programmes.PA.claims_years * spy, 1.0 - programmes.PA.claims_recover, 1.0)
+            money[ins.id]["death_claims"] = (claims - res_ins.recoveries, float(expected.sum()))
         matured = mine & expired & endow  # the endowment pays its sum insured to the survivors; a lapse pays the surrender value (1 - penalty) x reserve
         surrendered = mine & lapsed & endow
         maturity = float(S0[matured].sum())
@@ -847,6 +862,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         rep.premiums, rep.claims_paid, rep.commission = mn["premiums"], claims + maturity + surrender, mn["commission"]
         rep.expenses, rep.overhead, rep.investment_income = expenses, mn["overhead"], invest
         rep.commission_refund = refund
+        rep.net_death_claims, rep.expected_net_claims = mn.get("death_claims", (0.0, 0.0))
         rep.reinsurance_premium, rep.reinsurance_recoveries, rep.reinsurance_commission = mn["re_prem"], res_ins.recoveries, mn["re_comm"]
         rep.eds, rep.ads = eds, ads
         led, ops, oa = dict(mn["ledger"]), ins.operations, w.ops
@@ -906,6 +922,11 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         ins.status = status_for(ins.assets - ins.operations.mortgage, ins.reserves, ins.free_assets, ins.status)  # ruin ignores the sub loan, not the mortgage
         rep.assets, rep.scr, rep.reserves_end = ins.assets, ins.scr, ins.reserves
         rep.free_assets_end, rep.cover_ratio, rep.status = ins.free_assets, ins.cover_ratio, ins.status
+        if year_end and ins.kind == "human":  # the board judges the year's budget before the market prices the shares
+            verdict = budget.judge(ins, (k - state.start_step) // spy + 1, rs, ins.status == "supervision")
+            if verdict:
+                rep.year_end.board = verdict
+                ins.shareholding.fired = ins.shareholding.fired or verdict["replaced"]
 
         # embedded value and share price (shareholders.py)
         v_best, book_w = _v_best(w, ins, pol, still, elapsed_end, S0, dt)
