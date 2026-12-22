@@ -175,3 +175,15 @@ def test_opening_with_funeral_cover():
     assert out["after"]["year"]["money_in"]["premiums"] != out["before"]["year"]["money_in"]["premiums"]
     items = json.loads(game_api.forecast_split(json.dumps({"first_product": "funeral"})))["items"]
     assert [i["text"] for i in items] == ["Open with funeral"]
+
+
+def test_a_rival_closed_to_new_business_no_longer_competes():
+    state = new(played=2)
+    with_rival = ask()["before"]["year"]["sales"]
+    for name, ins in state.insurers.items():
+        if name != game_api.PLAYER:
+            ins.status = "run_off"
+    game_api._baseline.clear()
+    out = ask()
+    assert out["before"]["year"]["sales"] > with_rival
+    assert json.loads(game_api.impact_preview("{}"))["share"]["after"] == pytest.approx(1.0)
