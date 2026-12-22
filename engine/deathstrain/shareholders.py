@@ -13,7 +13,7 @@ Embedded value (EV), per insurer at the end of each step
       w = level yearly lapse rate (each policy's industry rate over its next 8 policy years; 0 for endowments)
       i* = (1 + RDR) / (1 - w) - 1 for premiums, claims and broker renewal commission
       j  = (1 + i*) / (1 + f) - 1 for expenses, which grow with inflation f = a + b theta
-      V_BE = V(i*, no expenses) + e_BE V(j, sum insured 0, premium 0, expense 1 a year); i*, j to the nearest 0.5%
+      V_BE = V(i*, no expenses) + e_BE V(j, sum insured 0, premium 0, expense 1 a year); i*, j to the nearest 0.5%, the multiplier to the nearest 0.02
       e_BE = (renewal + claim + half of (overhead - research - interest)) / max(policy-years, 8,000 a year),
              over the last year of the ledger. The expenses a player types do not enter.
   PVFP before costs = (1 - t)(V_held - V_BE)

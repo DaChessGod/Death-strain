@@ -148,7 +148,8 @@ def _v_best(w: World, ins: Insurer, pol: Policies, still: np.ndarray, elapsed_en
     spy, ra = round(1 / dt), w.sim.rates
     cost = maintenance_cost(ins.operations.ledger_history, dt)
     f = ra.infl_a + ra.infl_b * ra.theta
-    grid = lambda x: round(x * 200) / 200  # nearest 0.5%, so the basis-table cache is hit  # noqa: E731
+    grid = lambda x: round(x * 200) / 200  # rates to the nearest 0.5%  # noqa: E731
+    m = round(ins.suggested_m * 50) / 50  # multiplier to the nearest 0.02: each new (m, rate) pair costs a cached table
     total, wsum = 0.0, 0.0
     for pi, line in enumerate(ins.products.values()):
         sel = still & (pol.product == pi)
@@ -160,7 +161,7 @@ def _v_best(w: World, ins: Insurer, pol: Policies, still: np.ndarray, elapsed_en
         wsum += wl * n
         i_star = w.sim.end_interest if line.code == "endowment" else lapse_loaded_rate(COST_OF_EQUITY, wl)  # endowments: valued at their pricing rate
         j = (1.0 + i_star) / (1.0 + f) - 1.0
-        tabs = lambda i: basis_tables(w, BasisChoice(ins.pricing_basis.table, ins.suggested_m, grid(i)), dt)  # noqa: E731, B023
+        tabs = lambda i: basis_tables(w, BasisChoice(ins.pricing_basis.table, m, grid(i)), dt)  # noqa: E731, B023
         kw = dict(sex=pol.sex[sel], entry_age=pol.entry_age[sel], term_steps=pol.term_q[sel], elapsed=elapsed_end[sel])
         is_ = lambda code: np.ones(n, bool) if line.code == code else None  # noqa: E731, B023
         broker = pol.channel[sel] == CHANNELS["broker"]
