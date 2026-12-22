@@ -41,8 +41,8 @@ from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
 
 PLAYER = "You"
-SAVE_VERSION = 5  # raise it whenever a change makes old decisions replay differently; older saves are not converted
-# 2: new valuation and share price rules (22 Dec 2026); 4: growth costs, product launches and the commission rules
+SAVE_VERSION = 6  # raise it whenever a change makes old decisions replay differently; older saves are not converted
+# 2: new valuation and share price rules (22 Dec 2026); 4: growth costs, product launches and the commission rules; 6: yearly budgets
 _inputs = None
 G = {"market": None, "cfg": None, "history": [], "log": [], "done": []}
 

@@ -20,9 +20,9 @@ import { offerUnlocks, pendingUnlocks } from "./unlock-tours.js";
 import { createMoneyBar } from "./money-bar.js";
 import { $, F2, HEART, ICON, N, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
-const AUTOSAVE = "deathstrain.autosave.v5";  // bumped with SAVE_VERSION: older saves would replay into a different game
-const BACKUP = "deathstrain.backup.v5"; // the game that was replaced, so a restart by mistake can be undone
-const OLD_KEYS = ["deathstrain.autosave.v1", "deathstrain.autosave.v2", "deathstrain.autosave.v3", "deathstrain.backup.v2", "deathstrain.backup.v3", "deathstrain.autosave.v4", "deathstrain.backup.v4"]; // saves from earlier versions are dropped, not converted
+const AUTOSAVE = "deathstrain.autosave.v6";  // bumped with SAVE_VERSION: older saves would replay into a different game
+const BACKUP = "deathstrain.backup.v6"; // the game that was replaced, so a restart by mistake can be undone
+const OLD_KEYS = ["deathstrain.autosave.v1", "deathstrain.autosave.v2", "deathstrain.autosave.v3", "deathstrain.backup.v2", "deathstrain.backup.v3", "deathstrain.autosave.v4", "deathstrain.backup.v4", "deathstrain.autosave.v5", "deathstrain.backup.v5"]; // saves from earlier versions are dropped, not converted
 const SCREENS = {
   start: ["New game", "Set up the world and your rivals", "Start"],
   play: ["Your insurer at a glance", "How the company stands after the last quarter", "Play"],
