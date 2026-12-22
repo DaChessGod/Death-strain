@@ -26,7 +26,7 @@ from deathstrain.operations import UW_UNITS
 from deathstrain.policies import EXIT_REASONS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
-from deathstrain import alm, programmes, factors, findings, lapse_studies, reinsurers, studies
+from deathstrain import alm, programmes, factors, findings, lapse_studies, quarter_notes, reinsurers, studies
 from deathstrain.reinsurers import retention_limit
 from deathstrain.sim import quote_book, starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
@@ -37,7 +37,7 @@ from loaders.world import load_world_inputs
 
 PLAYER = "You"
 _inputs = None
-G = {"market": None, "cfg": None, "history": [], "log": []}
+G = {"market": None, "cfg": None, "history": [], "log": [], "done": []}
 
 
 def jsonable(o):
@@ -129,7 +129,7 @@ def new_game(cfg_json: str) -> str:
     else:
         market = _build(cfg)
     _pre.clear()  # a prebuilt world is used once: it moves on as the game
-    G["market"], G["cfg"], G["history"], G["log"] = market, cfg, [], []
+    G["market"], G["cfg"], G["history"], G["log"], G["done"] = market, cfg, [], [], []
     return summary()
 
 
@@ -495,6 +495,44 @@ def _log(reports, state) -> None:
     })
 
 
+def _play(dec) -> dict:
+    """Run one quarter and record it: the log row, and what finished (projects, research, launches)."""
+    m = G["market"]
+    ins = m.state.insurers[PLAYER]
+    before = quarter_notes.snapshot(ins)
+    reports = m.play({PLAYER: dec})
+    ins = m.state.insurers[PLAYER]
+    after = quarter_notes.snapshot(ins)
+    _log(reports, m.state)
+    row = G["log"][-1]
+    row["rate40"] = float(ins.products["level_term"].price_list[0, 40 - 18, quarter_notes.TERM20]) if "level_term" in ins.products else None
+    items = quarter_notes.changes(before, after, reports[PLAYER].projects_completed) + quarter_notes.arrived(ins, reports[PLAYER].step)
+    if items:
+        G["done"].append({"n": row["n"], "year": row["year"], "q": row["q"], "items": items})
+    return reports
+
+
+def completions() -> str:
+    """Every quarter in which something finished, with what it changed (before and after)."""
+    return _dumps(G["done"])
+
+
+def quarter_report(n: int = 0) -> str:
+    """The report of played quarter n (1 = the first; 0 = the last), with what got worse and where to look."""
+    st = G["market"].state
+    rows = G["log"]
+    if not rows:
+        return "null"
+    n = int(n) or len(rows)
+    if not 1 <= n <= len(rows):
+        raise ValueError("no such quarter")
+    at = lambda i: st.history[st.start_step + i - 1].reports[PLAYER]  # noqa: E731
+    r, p = at(n), at(n - 1) if n > 1 else None
+    report = {f.name: getattr(r, f.name) for f in dataclasses.fields(r) if f.name != "rival_premiums"}
+    return _dumps({"n": n, "year": rows[n - 1]["year"], "q": rows[n - 1]["q"], "report": report,
+                   "worse": quarter_notes.quarter_check(r, p, rows[n - 1], rows[n - 2] if n > 1 else None)})
+
+
 def last_report() -> str:
     r = G["market"].last_reports.get(PLAYER)
     return _dumps(r)
@@ -538,8 +576,7 @@ def step(decisions_json: str = "{}") -> str:
         raise RuntimeError("no game running")
     raw = _with_starter_plan(json.loads(decisions_json or "{}"))
     dec = decisions_from(raw)
-    reports = m.play({PLAYER: dec})
-    _log(reports, m.state)
+    reports = _play(dec)
     G["history"].append(raw)
     return _dumps({"summary": json.loads(summary()), "report": reports[PLAYER]})
 
@@ -637,8 +674,8 @@ def load_save(save_json: str) -> str:
     sv = json.loads(save_json)
     if sv.get("version") != 1:
         raise ValueError("unknown save version")
-    G["market"], G["cfg"], G["history"], G["log"] = _build(sv["config"]), sv["config"], [], []
+    G["market"], G["cfg"], G["history"], G["log"], G["done"] = _build(sv["config"]), sv["config"], [], [], []
     for raw in sv["history"]:
-        _log(G["market"].play({PLAYER: decisions_from(raw)}), G["market"].state)
+        _play(decisions_from(raw))
         G["history"].append(raw)
     return summary()
