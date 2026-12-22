@@ -27,6 +27,7 @@ const I = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const ICON = {
   start: I('<path d="M5 3l14 9-14 9z"/>'),
   play: I('<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>'),
+  reports: I('<path d="M6 3h9l4 4v14H6z"/><path d="M9 17v-4M12.5 17v-7M16 17v-2"/>'),
   decisions: I('<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="18" r="2" fill="currentColor"/>'),
   profit: I('<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/>'),
   market: I('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),

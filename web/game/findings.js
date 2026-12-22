@@ -10,7 +10,10 @@ const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 export const pinFinding = (slot, f) => { const o = load(); o[slot] = f; save(o); };
 export const unpinFinding = (slot) => { const o = load(); delete o[slot]; save(o); };
 export const pinnedFinding = (slot) => load()[slot] ?? null;
-const quarter = (step) => `Y${Math.floor(step / 4) + 1} Q${(step % 4) + 1}`;
+let start = 0, spy = 4;
+/** The engine step the player's first quarter starts at (rivals are warmed up before it), so dates read as the game's own years. */
+export const setCalendar = (startStep, stepsPerYear) => { start = startStep; spy = stepsPerYear; };
+const quarter = (step) => `Y${Math.floor((step - start) / spy) + 1} Q${((step - start) % spy) + 1}`;
 
 /** The card. `now` is the current step: a finding older than its stale_after steps is shown faded. */
 export function findingCard(f, { now = f.as_at, pinned = false } = {}) {
