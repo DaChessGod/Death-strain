@@ -192,7 +192,7 @@ Everything is deterministic, so a price can be checked by hand. Full derivation:
 **Embedded value.** Net worth NW = assets − reserves − mortgage − sub loan. The best-estimate reserve V<sub>BE</sub> is the gross premium value of the in-force book, not zeroised, on the insurer's pricing table with the multiplier the market can see (the credibility-weighted suggested multiplier), on industry lapse rates and on the costs in the expense ledger. The expenses a player types do not enter.
 
 - *Lapses.* One level yearly rate *w* per product: each policy's industry rate over its next 8 policy years (A-LAP-WB, A-LAP-WD), averaged. Endowments use 0, because a lapse pays out most of the reserve.
-- *Rates.* With nothing paid on a lapse, *w* is the same as a higher discount rate: *i*\* = (1 + RDR) ÷ (1 − *w*) − 1 for premiums, claims and broker renewal commission, and *j* = (1 + *i*\*) ÷ (1 + *f*) − 1 for expenses, which grow with long-run inflation *f*. Both are rounded to 0.5%.
+- *Rates.* With nothing paid on a lapse, *w* is the same as a higher discount rate: *i*\* = (1 + RDR) ÷ (1 − *w*) − 1 for premiums, claims and broker renewal commission, and *j* = (1 + *i*\*) ÷ (1 + *f*) − 1 for expenses, which grow with long-run inflation *f*. Both are rounded to 0.5%, and the multiplier to 0.02.
 - *Cost per policy.* *e* = (renewal + claim costs + 50% of overhead, without research and interest) ÷ the policy-years of the last year, counted as at least 8,000 a year (A-SH-OHSHARE, A-SH-EXPBOOK).
 - V<sub>BE</sub> = V(*i*\*, no expenses) + *e* × V(*j*, sum insured 0, premium 0, expense 1 a year).
 
