@@ -17,6 +17,7 @@ import { renderPlay, solvency } from "./play.js";
 import { debrief, guideCard, guideOff, setGuide } from "./guide.js";
 import { collectDecisions, loadDecisions, openFeature, openSection, resetDraft, showSegment } from "./decisions.js";
 import { offerUnlocks, pendingUnlocks } from "./unlock-tours.js";
+import { createMoneyBar } from "./money-bar.js";
 import { $, F2, HEART, ICON, N, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
 const AUTOSAVE = "deathstrain.autosave.v2";
@@ -33,7 +34,7 @@ const SCREENS = {
   model: ["Model", "Where every number comes from: assumptions, sources and formulas", "Model"],
 };
 
-let py, summary = null, savedAt = null, current = "start", yearTourPending = false, finishedPending = false;
+let py, bar, summary = null, savedAt = null, current = "start", yearTourPending = false, finishedPending = false;
 
 /** An "are you sure?" box. Enter takes the focused button, Esc cancels. */
 function ask({ title, body, yes, no = "Cancel", focusNo = false }, run) {
@@ -86,6 +87,7 @@ const where = (screen, section) => `${SCREENS[screen]?.[2] ?? screen}${section ?
 
 function show(screen, opts = {}) {
   current = screen; stopTour();
+  bar?.screen(screen);
   showError(null);
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== screen;
   for (const t of document.querySelectorAll(".nav[data-screen]")) t.setAttribute("aria-current", String(t.dataset.screen === screen));
@@ -218,7 +220,7 @@ async function newGame() {
   busy("Building the world and running the incumbents' warm-up years. A few seconds at 500,000 lives, longer on a slow computer…");
   try {
     summary = await py.game("new_game", JSON.stringify(cfg));
-    resetDraft(); staleProfit(); stripFor = null; forgetTour("profit");
+    resetDraft(); bar.reset(); staleProfit(); stripFor = null; forgetTour("profit");
     await autosave();
     busy(null); render(); show("market"); return;
   } catch (e) { busy(null); render(); showError(e.message, "Could not start the game"); return; }
@@ -226,7 +228,7 @@ async function newGame() {
 
 async function loadSave(text) {
   busy("Replaying the saved game…");
-  try { summary = await py.game("load_save", text); resetDraft(); staleProfit(); stripFor = null; await autosave(); busy(null); render(); show("play"); return; }
+  try { summary = await py.game("load_save", text); resetDraft(); bar.reset(); staleProfit(); stripFor = null; await autosave(); busy(null); render(); show("play"); return; }
   catch (e) { busy(null); render(); showError(e.message, "Could not load that save"); return; }
 }
 
@@ -234,16 +236,17 @@ async function runQuarter() {
   let dec;
   try { dec = collectDecisions(); } catch (e) { showError(e.message, "Check your decisions"); return; }
   busy("Running the quarter…");
+  bar.beforeRun(dec); // the quarter goes ahead of any waiting forecast
   try {
     const before = summary;
     const out = await py.game("step", JSON.stringify(dec));
     summary = out.summary; resetDraft(); staleProfit(); stripFor = null; finishedPending = true; openReports("quarter");
     await autosave();
-    busy(null); render();
+    busy(null); render(); bar.afterRun(out.report);
     toast(`<b>Year ${before.year}, Q${before.quarter} done.</b><br>Premiums ${Rm(out.report.premiums)}, cover ${F2(out.report.cover_ratio)}, free assets ${Rm(out.report.free_assets_end)}.`);
     yearTourPending = !(summary.status === "ruined" || summary.game_over); // the quarter tour starts when the Play page has drawn
     show(summary.status === "ruined" || summary.game_over ? "history" : "play"); return;
-  } catch (e) { busy(null); render(); showError(e.message, "The engine refused those decisions"); }
+  } catch (e) { bar.runFailed(); busy(null); render(); showError(e.message, "The engine refused those decisions"); }
 }
 
 /** Take the player to where a new feature lives (no confirm: they asked to be shown), with its section and panel open. */
@@ -369,6 +372,7 @@ async function main() {
   try { OLD_KEYS.forEach((k) => localStorage.removeItem(k)); } catch {}
 
   py = new PyWorker({ onProgress: (m) => busy(m.message) });
+  bar = createMoneyBar({ host: $("top"), game: (...a) => py.game(...a), draft: collectDecisions, summary: () => summary });
   await py.init();
   const o = await py.game("options");
   const KIND = {

@@ -72,10 +72,11 @@ export function startTour({ id, steps, onEnd }) {
     Object.assign(spot.style, { left: x0 + "px", top: y0 + "px", width: x1 - x0 + "px", height: y1 - y0 + "px" }); spot.hidden = false;
     // four panels around the hole: they stop clicks and hover on everything except the spotlit element
     rect(blocks[0], 0, 0, innerWidth, y0); rect(blocks[1], 0, y1, innerWidth, innerHeight - y1); rect(blocks[2], 0, y0, x0, y1 - y0); rect(blocks[3], x1, y0, innerWidth - x1, y1 - y0);
+    const bar = parseFloat(document.documentElement.style.getPropertyValue("--moneybar-h")) || 0; // the money bar covers the top of the page
     const pw = pop.offsetWidth, ph = pop.offsetHeight, gap = 14, clampX = (x) => Math.max(12, Math.min(x, width - pw - 12));
     // neither above nor below has room for the whole card: scroll the target up so the card fits under it, rather than letting the card scroll
     if (!s.place && !shifted && y1 + gap + ph > innerHeight - 8 && y0 - gap - ph < 8 && (y1 - y0) + gap + ph + 24 <= innerHeight && x1 - x0 > pw * 0.6) {
-      shifted = true; const before = scrollY; scrollBy(0, y0 - 12); lockY = scrollY; if (scrollY !== before) return layout();
+      shifted = true; const before = scrollY; scrollBy(0, y0 - bar - 12); lockY = scrollY; if (scrollY !== before) return layout();
     }
     let left, top;
     if (s.place === "right") { left = clampX(x1 + gap); top = Math.max(12, Math.min(y0, innerHeight - ph - 12)); } // beside a tall target, clear of its read-out
@@ -126,6 +127,9 @@ export function startTour({ id, steps, onEnd }) {
     }
     const el = s.target ? document.querySelector(s.target) : null;
     el?.scrollIntoView({ block: "center", behavior: "instant" });
+    // a tall target would start underneath the money bar: bring its top just below it
+    const under = el && !el.closest("#money-bar") ? (document.querySelector("#money-bar:not([hidden])")?.offsetHeight ?? 0) + 12 - el.getBoundingClientRect().top : 0;
+    if (under > 0) scrollBy(0, -under);
     lockY = scrollY;
     layout(); primary?.focus({ preventScroll: true });
   }
