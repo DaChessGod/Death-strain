@@ -61,7 +61,10 @@ function surprise(expected, report) {
   return text + `: ${main.n} ${main.many ? "were" : "was"} <b>${Rm(Math.abs(main.d))} ${main.d > 0 ? "higher" : "lower"}</b> than expected.`;
 }
 
-export function createMoneyBar({ host, game, draft, summary }) {
+// The help beside the controls (decisions-effects.js) reads the same answers, so nothing is forecast twice: every time they
+// change, a "forecast" event carries {step, q1, q4, extras, stale} (null when there is no forecast). It can ask for more drafts
+// with extras(draftJson) -> [{id, draft}], worked out over a year after the bar's own, one request at a time.
+export function createMoneyBar({ host, game, draft, summary, extras }) {
   const root = Object.assign(document.createElement("div"), { id: "money-bar", hidden: true });
   root.setAttribute("aria-label", "Money: expected figures");
   host.after(root);
@@ -71,6 +74,17 @@ export function createMoneyBar({ host, game, draft, summary }) {
   let data = { 1: null, 4: null }, shownFor = { 1: null, 4: null }; // the last answer for one and four quarters, and its draft
   let actual = null, actualStep = null, note = "", expected = null, split = null, failed = "";
   let seq = 0, timer = null, running = false, paused = false, wanted = null, drawn = "";
+  let more = {}, told = ""; // the extra answers, {id: {key, answer}}
+
+  function tell() {
+    const key = shownFor[4] ?? shownFor[1], step = key == null ? null : +key.slice(0, key.indexOf("|"));
+    const got = Object.fromEntries(Object.entries(more).filter(([, x]) => x.key === key).map(([id, x]) => [id, x.answer]));
+    const detail = missing || key == null ? null : { step, q1: data[1], q4: data[4], extras: got, stale: wanted !== shownFor[4] };
+    const sig = JSON.stringify([key, shownFor[1], Object.keys(got), detail?.stale, missing]);
+    if (sig === told) return;
+    told = sig;
+    document.dispatchEvent(new CustomEvent("forecast", { detail }));
+  }
 
   // the bar's height, so that sticky panels, scrolling and tours stay clear of it
   const measure = () => document.documentElement.style.setProperty("--moneybar-h", (root.hidden ? 0 : root.querySelector(".mb-bar")?.offsetHeight ?? 0) + "px");
@@ -91,11 +105,13 @@ export function createMoneyBar({ host, game, draft, summary }) {
     const d = json();
     if (d == null) return; // a half-typed box: keep what is shown
     const key = `${s.step}|${d}`;
-    if (wanted === key && (running || shownFor[4] === key)) return; // nothing new: a repaint now could swallow a click on the bar
+    if (wanted === key && (running || (shownFor[4] === key && !due(key).length))) return; // nothing new: a repaint now could swallow a click on the bar
     wanted = key; seq++; clearTimeout(timer);
     paint(); // the old figures stay, dimmed
     if (!paused) timer = setTimeout(work, WAIT);
   }
+
+  const due = (key) => (extras?.(key.slice(key.indexOf("|") + 1)) ?? []).filter((x) => more[x.id]?.key !== key);
 
   // one request at a time, so that running the quarter waits for at most the one already started
   async function work() {
@@ -117,13 +133,19 @@ export function createMoneyBar({ host, game, draft, summary }) {
         paint();
         if (open === "split" && !split) loadSplit(key);
       }
+      for (const x of due(key)) {
+        const answer = await ask("forecast", x.draft, 4);
+        if (my !== seq || paused) return;
+        more[x.id] = { key, answer }; tell();
+      }
     } catch (e) {
       if (/no attribute ['"]forecast['"]/.test(e.message)) missing = true;
       else if (my === seq) { failed = "The forecast could not be worked out."; console.error(e); }
       paint();
     } finally {
       running = false;
-      if (my !== seq && !paused) { clearTimeout(timer); timer = setTimeout(work, WAIT); }
+      // a newer edit, or a tab opened meanwhile that wants its own forecast
+      if (!paused && !missing && (my !== seq || (!failed && wanted && due(wanted).length))) { clearTimeout(timer); timer = setTimeout(work, WAIT); }
     }
   }
 
@@ -167,6 +189,7 @@ export function createMoneyBar({ host, game, draft, summary }) {
   }
 
   function paint() {
+    tell();
     const s = summary();
     const d = data[quarters] ?? data[1], q = data[quarters] ? quarters : 1;
     const show = !!s && !missing && screen !== "start" && !(s.game_over || s.status === "ruined") && (!!d || !!failed); // nothing until there is a first answer (none ever while the engine has no forecast)
@@ -222,7 +245,7 @@ export function createMoneyBar({ host, game, draft, summary }) {
     live: () => !missing && !!data[1],
     screen(name) { if (name !== screen) { if (screen === "play") note = ""; open = null; phoneOpen = false; } screen = name; changed(); },
     changed,
-    reset() { seq++; clearTimeout(timer); data = { 1: null, 4: null }; shownFor = { 1: null, 4: null }; actual = actualStep = wanted = split = expected = open = null; note = failed = ""; paused = false; paint(); },
+    reset() { seq++; clearTimeout(timer); data = { 1: null, 4: null }; shownFor = { 1: null, 4: null }; actual = actualStep = wanted = split = expected = open = null; more = {}; note = failed = ""; paused = false; paint(); },
     beforeRun(dec) {
       paused = true; seq++; clearTimeout(timer);
       const d = { ...dec }; delete d.note;

@@ -7,6 +7,7 @@ import { projectsPanel, showResearch, syncCox, syncResearch, wireResearch } from
 import { aidButton, fillAids, livePricePanel, rescaleLive, resetLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
 import { bandLabel, marketingAimBlock, marketingAim, nichePriceBlock, priceAgeScale, syncAim, syncNichePrice } from "./decisions-niche.js";
 import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncRaise, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
+import { syncEffects } from "./decisions-effects.js";
 import { capitalCard, coverRisesBlock, endowmentInterestField, leverReach } from "./decisions-growth.js";
 import { INTEREST_HELP, LAPSE_HELP, REVIEWABLE_HELP, REVIEW_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
 
@@ -62,7 +63,7 @@ function pricingBody() {
           <label data-tip="${tip(costTip("e"))}"><span>Renewal expense per policy ${q(costTip("e"))}</span> ${U(`<input id="p-e" type="number" value="${a.renewal_expense}">`, "R a year")}</label>
           <label data-tip="${tip(costTip("f"))}"><span>Claim expense ${q(costTip("f"))}</span> ${U(`<input id="p-f" type="number" value="${a.claim_expense}">`, "R per claim")}</label>
           <label data-tip="${tip(costTip("c0"))}"><span>Initial commission ${q(costTip("c0"))}</span> ${U(`<input id="p-c0" type="number" step="0.01" max="${curProduct === "funeral" ? 1 : 0.85}" value="${a.commission_initial}">`, "× premium")}<em class="note">${curProduct === "funeral" ? "No legal cap on funeral cover." : "Legal cap: 32.5% on 10-year, 48.8% on 15-year, 65% on 20-year policies. Anything above is not paid."}</em></label>
-          <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label>${endowmentInterestField(v, a, curProduct)}</div>${aidButton("costs", "📊 What do costs and commission really look like?")}</details>
+          <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label>${endowmentInterestField(v, a, curProduct)}</div><p class="note fx" id="fx-commission" hidden></p>${aidButton("costs", "📊 What do costs and commission really look like?")}</details>
         <details class="grp" id="grp-basis"><summary>Pricing basis <span class="note">mortality table, multiplier, interest</span></summary><div id="tr-pins-pricing"></div><div class="grid">
           <label><span>Pricing table ${q(tableHelp(pb.table))}</span> <select id="b-table">${opt(v.bases, pb.table)}</select></label>
           <label data-tip="${tip(MULT_HELP)}"><span><button type="button" class="ghost linkbtn" data-aid="mult" aria-expanded="false">Multiplier m (scales mortality rates) ▾</button></span> ${U(`<input id="b-m" type="number" step="0.01" value="${pb.multiplier}">`, "× table")}</label>
@@ -86,6 +87,9 @@ export async function loadDecisions(pyWorker, force = false) {
   py = pyWorker;
   if (view && !force) return;
   view = await py.game("setup_view", firstProduct);
+  // At set-up the form starts from the starter plan, and only what differs from it is sent: the engine keeps the rest.
+  const plan = view.starter_plan;
+  if (plan) { view.marketing_budget = plan.marketing_budget; view.channels_on = { ...plan.channels_on }; }
   let rep = null, rv = null; try { rep = await py.game("last_report"); } catch {}
   let rs = null; try { rv = await py.game("rate_view"); } catch {}
   let mk = null, tbl = null; try { rs = await py.game("research_view"); } catch {}
@@ -99,7 +103,7 @@ export async function loadDecisions(pyWorker, force = false) {
   const panel = (id, body) => `<div class="panel" data-sec="${id}" hidden><div class="hd"><h3>${SEC_TITLE[id]}</h3></div>${body}</div>`;
   const nav = (list) => list.map(([id, t]) => `<button class="subnav" data-sec="${id}">${t}</button>`).join("");
   $("decisions-form").innerHTML = `
-  ${v.first_set_up ? `<p class="info" style="margin-bottom:1rem"><b>Set-up quarter.</b> Price and basis changes are free and immediate now. After this they are actuarial projects that wait for a free actuary. Running with no changes applies a starter plan.</p>` : ""}
+  ${v.first_set_up ? `<p class="info" style="margin-bottom:1rem"><b>Set-up quarter.</b> Price and basis changes are free and immediate now. After this they are actuarial projects that wait for a free actuary. The starter plan is already filled in (a broker agreement, both channels, marketing and a larger office): change any part of it and the rest stays.</p>` : ""}
   ${firstProductPicker(v, firstProduct)}
   <div class="card levers" id="levers-card"><div class="hd"><h3>Key levers</h3><span class="note">the three that move results most</span>
     <button class="ghost" data-act="tour" style="margin-left:auto">Tour this page</button>
@@ -123,7 +127,7 @@ export async function loadDecisions(pyWorker, force = false) {
       ${panel("marketing", marketingPanel(v, rep) + marketingAimBlock(v))}
       ${panel("distribution", distributionPanel(v))}
       ${panel("underwriting", underwritingPanel(v, rep))}
-      ${panel("staffing", staffingPanel(v))}
+      ${panel("staffing", `<div id="fx-staff" class="card inner fx" hidden></div>${staffingPanel(v)}`)}
       ${panel("reserving", `${reservingIntro(v)}<div class="grid">
         <label data-tip="${tip(RES_HELP.table)}"><span>Table ${q(RES_HELP.table)}</span> <select id="r-table">${opt(v.bases, rb.table)}</select></label>
         <label data-tip="${tip(RES_HELP.m)}"><span>Multiplier m (scales mortality rates) ${q(RES_HELP.m)}</span> ${U(`<input id="r-m" type="number" step="0.01" value="${rb.multiplier}">`, "× table")}</label>
@@ -171,6 +175,7 @@ export async function loadDecisions(pyWorker, force = false) {
   };
   openSection(section);
   wireLive();
+  if (v.starter_plan) { $("sign-broker").checked = v.starter_plan.sign_broker; $("o-move").value = v.starter_plan.move_office_to; }
   syncStudy(v);
   syncScale();
   syncHelp();
@@ -204,7 +209,7 @@ function switchProduct(code) {
 /** Table descriptions and the profit-rule hint follow what is selected. */
 function syncHelp() {
   for (const [sel, box] of [["b-table", "b-table-info"], ["r-table", "r-table-info"]]) if ($(sel)) $(box).innerHTML = tableHelp($(sel).value);
-  leverReach(view); syncMarketing(view); syncAim(view); syncNichePrice(view, ctx?.mk, curProduct); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty(); syncCox();
+  leverReach(view); syncMarketing(view); syncEffects(view, ctx?.rep, collectDecisions); syncAim(view); syncNichePrice(view, ctx?.mk, curProduct); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty(); syncCox();
   if ($("c-kind")) { $("c-info").innerHTML = ruleHint($("c-kind").value); $("c-target-q").innerHTML = q(ruleHint($("c-kind").value)); const u = { margin: "of premium", npv: "rand", irr: "a year", payback: "years" }[$("c-kind").value]; $("c-target").nextElementSibling.textContent = u; $("c-target").step = $("c-kind").value === "npv" ? "1000" : $("c-kind").value === "payback" ? "1" : "0.01"; }
 }
 
@@ -234,7 +239,8 @@ function applyPreset(name) {
   const p = PRESETS[name]; if (!p) return;
   $("p-margin").value = p.margin; $("m-budget").value = p.budget; $("ch-broker").checked = p.broker; $("ch-direct").checked = p.direct;
   if (view.broker_agreement_step < 0) $("sign-broker").checked = p.sign && p.broker;
-  if (p.office && view.office.size !== p.office) $("o-move").value = p.office;
+  if (view.starter_plan) $("o-move").value = p.office;
+  else if (p.office && view.office.size !== p.office) $("o-move").value = p.office;
   $("d-note").value = p.note.split(":")[0];
   syncScale({ target: $("p-margin") });
 }
@@ -260,6 +266,7 @@ export function openSection(id) {
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.dataset.sec !== id));
   document.querySelectorAll(".subnav").forEach((b) => b.setAttribute("aria-current", String(b.dataset.sec === id)));
   $("considerations").innerHTML = `<div class="hd"><h3>💡 Key considerations</h3></div>${HINTS[id].map((t) => `<p class="note">${t}</p>`).join("")}`;
+  document.dispatchEvent(new Event("draft")); // a tab can want its own forecast (decisions-effects.js)
 }
 
 const assumptionsNow = () => ({ initial_expense: num("p-I"), renewal_expense: num("p-e"), claim_expense: num("p-f"),
@@ -290,13 +297,13 @@ function describe(d) {
   if (d.channels_on) out.push(`channels broker ${d.channels_on.broker ? "on" : "off"}, direct ${d.channels_on.direct ? "on" : "off"}`);
   if (d.uw_menu) out.push(`underwriting menu: ${Object.entries(d.uw_menu).map(([k, x]) => `${k} ${x >= 0 ? "+" : ""}${Math.round(x * 100)}%`).join(", ")}`);
   if (d.rating) out.push(`rating broker ${d.rating.broker ? "on" : "off"}, direct ${d.rating.direct ? "on" : "off"}`);
-  if (d.sign_broker) out.push("sign broker agreement");
+  if (d.sign_broker !== undefined) out.push(d.sign_broker ? "sign broker agreement" : "no broker agreement");
   for (const [r, n] of Object.entries(d.hire ?? {})) out.push(`hire ${n} ${r.replaceAll("_", " ")}`);
   for (const [r, n] of Object.entries(d.fire ?? {})) out.push(`let go ${n} ${r.replaceAll("_", " ")}`);
   for (const [r, x] of Object.entries(d.pay ?? {})) out.push(`pay ${r.replaceAll("_", " ")} at ${Math.round(x * 100)}% of market`);
   for (const [t, l] of Object.entries(d.study ?? {})) out.push(`${t} team exam support: ${l}`);
   if (d.raise_rate !== undefined) out.push(`yearly pay rise ${(d.raise_rate * 100).toFixed(1)}%`);
-  if (d.move_office_to) out.push(`move to a ${d.move_office_to} office`);
+  if (d.move_office_to !== undefined) out.push(d.move_office_to ? `move to a ${d.move_office_to} office` : `stay in the ${view.office.size} office`);
   if (d.buy_office) out.push("buy the office"); if (d.sell_office) out.push("sell the office");
   if (d.borrow_mortgage) out.push(`mortgage ${R(d.borrow_mortgage)}`); if (d.borrow_sub_loan) out.push(`sub loan ${R(d.borrow_sub_loan)}`);
   if (d.standby_limit !== undefined) out.push(`standby limit ${R(d.standby_limit)}`);
@@ -320,7 +327,7 @@ function touched() {
   document.dispatchEvent(new Event("draft")); // the money bar (money-bar.js) follows the draft
   const lines = describe(d), n = Object.keys(d).filter((k) => k !== "note").length;
   syncResearch(view, d);
-  $("change-sum").textContent = n ? `${n} change${n > 1 ? "s" : ""}` : view.first_set_up ? "No changes: the starter plan will be applied" : "No changes: carry on as you are";
+  $("change-sum").textContent = n ? `${n} change${n > 1 ? "s" : ""}` : view.first_set_up ? "No changes: the starter plan is filled in" : "No changes: carry on as you are";
   const list = $("change-list"), hidden = lines.length - 6;
   const key = JSON.stringify([lines, allChanges]);
   if (list.dataset.key !== key) { // rebuilding on every event would swap the button out from under the click that follows typing
@@ -427,7 +434,8 @@ export function collectDecisions() {
   if (Object.keys(menu).length && !sameMenu) d.uw_menu = menu;
   const rt = { broker: $("rate-broker").checked, direct: $("rate-direct").checked };
   if (!same(rt, v.rating ?? { broker: false, direct: false })) d.rating = rt;
-  if ($("sign-broker").checked) d.sign_broker = true;
+  const signs = v.starter_plan?.sign_broker ?? false; // ticked already at set-up
+  if ($("sign-broker").checked !== signs) d.sign_broker = !signs;
   const hire = {}, fire = {};
   for (const r of v.choices.roles) {
     if (num(`hire-${r}`) > 0) hire[r] = num(`hire-${r}`);
@@ -441,7 +449,7 @@ export function collectDecisions() {
   if (Object.keys(study).length) d.study = study;
   if (Object.keys(hire).length) d.hire = hire;
   if (Object.keys(fire).length) d.fire = fire;
-  if ($("o-move").value) d.move_office_to = $("o-move").value;
+  if ($("o-move").value !== (v.starter_plan?.move_office_to ?? "")) d.move_office_to = $("o-move").value || null;
   if ($("pr-ret") && $("pr-ret").checked !== !!v.retention_programme.on) d.retention_programme = $("pr-ret").checked;
   if ($("pr-strategy") && $("pr-strategy").value !== v.alm.strategy) d.asset_strategy = $("pr-strategy").value;
   if (num("pr-campaign") > 0) d.brand_campaign = num("pr-campaign");
