@@ -75,7 +75,7 @@ DEFAULT_LAPSE_W = (0.10, 0.10, 0.10)  # A-LAP-ASSUMED: the lapse rates by policy
 LEDGER_LINES = (
     "salaries_underwriter", "salaries_operations", "salaries_actuary", "medical_evidence",
     "outsourcing", "rent", "building_upkeep", "head_office", "marketing", "commission_initial",
-    "commission_renewal", "research", "interest", "one_offs", "tax", "reinsurance_premium", "retention", "programmes",
+    "commission_renewal", "commission_refund", "research", "interest", "one_offs", "tax", "reinsurance_premium", "retention", "programmes",
 )
 # Allocation buckets and counts kept beside each step's ledger lines (growth.md §6.2)
 ALLOCATION_KEYS = ("initial", "renewal", "claim", "overhead", "one_off")
@@ -651,6 +651,7 @@ class Report:
     reinsurance_premium: float = 0.0
     reinsurance_recoveries: float = 0.0
     reinsurance_commission: float = 0.0
+    commission_refund: float = 0.0  # initial commission brokers paid back on early lapses (income)
     eds: float = 0.0  # expected death strain this step (reserving basis)
     ads: float = 0.0  # actual death strain this step
     ledger: dict[str, float] = field(default_factory=dict)  # LEDGER_LINES

@@ -28,8 +28,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from deathstrain.commission import paid_by_term
 from deathstrain.factors import loading_factor
-from deathstrain.game_state import Insurer, State
+from deathstrain.game_state import PRICE_TERMS, Insurer, State
 from deathstrain.operations import UW_CODE, broker_open, choose_levels, marketing_factor_by_age, crowding, scale_factor, trust, underwrite
 from deathstrain.policies import CHANNELS
 from deathstrain import programmes, rates
@@ -197,7 +198,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.n
     comm_ref = {}  # per product: average first-year commission among the insurers whose broker channel is open
     for code in {c for i in open_ins for c in i.products}:
         cs = [i.products[code].assumptions.commission_initial for i in open_ins if code in i.products and broker_open(i, k)]
-        comm_ref[code] = float(np.mean(cs)) if cs else 0.0
+        comm_ref[code] = np.mean([paid_by_term(c, code) for c in cs], axis=0) if cs else np.zeros(len(PRICE_TERMS))  # what brokers can legally be paid, by term
     for j, ins in enumerate(open_ins):
         fp = ins.factor_pricing  # pricing by factor: declared traits move the quote; the shopper compares quotes, so loaded groups drift to rivals who do not load them
         decl = {f: t for f, t in fp["loadings"].items() if f != "conditions"} if fp else None
@@ -206,7 +207,9 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.n
             if line.status != "live":
                 continue
             m = prod_code == code
-            ch_b = m & (u["reach_b"][who] < np.minimum(1.0, tr[j] * reach_b * (1 + w.ops.brand_lift_broker * ins.awareness) * commission_factor(ma, line.assumptions.commission_initial, comm_ref[code]))) & broker_open(ins, k)
+            paid = paid_by_term(line.assumptions.commission_initial, code)
+            pull = np.asarray([commission_factor(ma, c, r) for c, r in zip(paid, comm_ref[code])])[ti]  # per shopper: the term they want
+            ch_b = m & (u["reach_b"][who] < np.minimum(1.0, tr[j] * reach_b * (1 + w.ops.brand_lift_broker * ins.awareness) * pull)) & broker_open(ins, k)
             dig = np.where(a < programmes.PA.digital_age, 1.0 + programmes.PA.digital_reach, 1.0) if programmes.live(ins, "digital_platform") else 1.0
             ch_d = m & (u["reach_d"][who] < np.minimum(1.0, tr[j] * reach_d * dig * mkt[j] * (1 + w.ops.brand_lift_direct * ins.awareness))) & ins.channels_on["direct"]
             rate = line.price_list[sex, ai, ti] * (fmul if fmul is not None else 1.0)

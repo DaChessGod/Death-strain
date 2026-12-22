@@ -35,6 +35,7 @@ POLICY_DTYPES = {
     "premium": np.float32,  # annual premium in rand, fixed at entry from the price list
     "reviewable": np.uint8,  # 1 if sold on reviewable terms (the insurer may raise the premium after the guarantee period)
     "escalate": np.uint8,
+    "commission_paid": np.float32,  # rand of initial commission paid to the broker (0 for direct), for the refund on an early lapse
     "uw": np.uint8,  # underwriting level the applicant chose: 0 full, 1 simplified, 2 none (UW_CODE)
     "exit_q": np.int16,  # -1 while in force
     "exit_reason": np.uint8,  # see EXIT_REASONS
@@ -62,6 +63,7 @@ class Policies:
     uw: np.ndarray
     reviewable: np.ndarray
     escalate: np.ndarray
+    commission_paid: np.ndarray
     exit_q: np.ndarray
     exit_reason: np.ndarray
 
@@ -98,6 +100,7 @@ class Policies:
         given.setdefault("uw", np.zeros(1, dtype=np.uint8))
         given.setdefault("reviewable", np.zeros(1, dtype=np.uint8))
         given.setdefault("escalate", np.zeros(1, dtype=np.uint8))
+        given.setdefault("commission_paid", np.zeros(1, dtype=np.float32))
         expected = set(POLICY_DTYPES) - {"exit_q", "exit_reason"}
         if set(given) != expected:
             raise ValueError(f"add needs exactly these columns: {sorted(expected)}")

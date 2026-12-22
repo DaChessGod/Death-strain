@@ -21,7 +21,7 @@ export function reportTables(r) {
     ${row("Lost sales (no underwriter time)", n0(r.lost_sales), "lost_sales")}${row("Declined", n0(r.declined))}
   </tbody></table>
   <table><thead><tr><th>Money</th><th></th></tr></thead><tbody>
-    ${row("Premiums", rand(r.premiums), "profit")}${row("Claims paid", rand(r.claims_paid), "profit")}${row("Commission", rand(r.commission))}
+    ${row("Premiums", rand(r.premiums), "profit")}${row("Claims paid", rand(r.claims_paid), "profit")}${row("Commission", rand(r.commission))}${row("Commission refunded on lapses", rand(r.commission_refund))}
     ${row("Expenses", rand(r.expenses))}${row("Overhead", rand(r.overhead))}${row("Investment income", rand(r.investment_income))}
     ${row("Expected death strain", rand(r.eds), "strain")}${row("Actual death strain", rand(r.ads), "strain")}
     ${row("Reserves, end", rand(r.reserves_end), "reserves")}${row("SCR", rand(r.scr), "scr")}

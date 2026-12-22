@@ -45,7 +45,7 @@ def profit_drivers(r, p) -> list[tuple[str, float]]:
         ("premiums", r.premiums - p.premiums),
         ("investment income", r.investment_income - p.investment_income),
         ("claims", p.claims_paid - r.claims_paid),
-        ("commission", p.commission - r.commission),
+        ("commission", (p.commission - p.commission_refund) - (r.commission - r.commission_refund)),
         ("running costs", (p.expenses + p.overhead) - (r.expenses + r.overhead)),
         ("reinsurance", (r.reinsurance_recoveries + r.reinsurance_commission - r.reinsurance_premium)
          - (p.reinsurance_recoveries + p.reinsurance_commission - p.reinsurance_premium)),
@@ -108,7 +108,7 @@ def quarter_check(r, p, row: dict, prev_row: dict | None) -> list[dict]:
 
     if p is not None:
         profit = sum(d for _, d in profit_drivers(r, p))
-        now = (r.premiums + r.investment_income - r.claims_paid - r.commission - r.expenses - r.overhead
+        now = (r.premiums + r.investment_income - r.claims_paid - r.commission + r.commission_refund - r.expenses - r.overhead
                - r.reinsurance_premium + r.reinsurance_recoveries + r.reinsurance_commission - (r.reserves_end - r.reserves_start))
         if profit < -max(100_000.0, 0.05 * abs(now - profit)):
             worst = sorted((d, k) for k, d in profit_drivers(r, p) if d < 0)[:3]
