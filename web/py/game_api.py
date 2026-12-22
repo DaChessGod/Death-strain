@@ -634,15 +634,18 @@ def market_view(top: int = 5) -> str:
     return _dumps(ov)
 
 
+SAVE_VERSION = 2  # 2: new valuation and share price rules (22 Dec 2026); older saves would replay into a different game
+
+
 def save() -> str:
-    return json.dumps({"version": 1, "config": G["cfg"], "history": G["history"]})
+    return json.dumps({"version": SAVE_VERSION, "config": G["cfg"], "history": G["history"]})
 
 
 def load_save(save_json: str) -> str:
     """Rebuild a game by replaying the saved decisions. Returns the summary."""
     sv = json.loads(save_json)
-    if sv.get("version") != 1:
-        raise ValueError("unknown save version")
+    if sv.get("version") != SAVE_VERSION:
+        raise ValueError("This save is from an older version of the game and cannot be opened. Start a new game.")
     G["market"], G["cfg"], G["history"], G["log"] = _build(sv["config"]), sv["config"], [], []
     for raw in sv["history"]:
         _log(G["market"].play({PLAYER: decisions_from(raw)}), G["market"].state)

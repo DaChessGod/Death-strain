@@ -247,6 +247,12 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-PT-FLOOR": ("Convention", "floor reserves at 0 in the profit test"),
     "A-FAIR-PROFIT": ("Placeholder", "what counts as a reasonable profit when the Market page says rivals charge more than a fair price"),
     "A-PT-STRESS": ("Placeholder", "the Level 2 stress set"),
+    "A-SH-OHSHARE": ("Placeholder", "chosen: half of overhead serves policies in force, half is spending on growth"),
+    "A-SH-EXPBOOK": ("Placeholder", "chosen: a start-up is valued on the unit cost it is heading for"),
+    "A-SH-PEVBAND": ("Placeholder", "chosen for play, inside the range listed SA life insurers have traded in"),
+    "A-SH-PEVDAMP": ("Placeholder", "chosen for play: one year's return says little"),
+    "A-SH-PEVSPEED": ("Placeholder", "chosen for play: the multiple should not jump"),
+    "A-SH-CAPINC": ("Placeholder", "chosen for play: makes the established insurers clearly bigger than a start-up"),
     "A-SIM-FUNSA": ("Assumption", "funeral sums insured R10k to R100k (products.md)"),
     "A-SIM-FUNREF": ("Placeholder", "sum insured the funeral starter price is worked out for"),
     "A-PT-SURR": ("Placeholder", "surrender penalty (products.md section 5)"),
@@ -322,6 +328,12 @@ _CLASSES = (
 
 # Tagged values that are module constants or data files, not dataclass fields: (tag, where, value, description)
 _EXTRAS = (
+    ("A-SH-OHSHARE", "shareholders.OVERHEAD_TO_BOOK", shareholders.OVERHEAD_TO_BOOK, "Share of overhead charged to the policies in force in the embedded value"),
+    ("A-SH-EXPBOOK", "shareholders.EXPENSE_BOOK", shareholders.EXPENSE_BOOK, "Fewest policies the running costs are spread over in the embedded value"),
+    ("A-SH-PEVBAND", "shareholders.PEV_FLOOR, PEV_CAP", "0.7 to 1.4", "Range of the price / embedded value multiple"),
+    ("A-SH-PEVDAMP", "shareholders.PEV_DAMP", shareholders.PEV_DAMP, "Share of the Gordon multiple's distance from 1 that investors believe"),
+    ("A-SH-PEVSPEED", "shareholders.PEV_SPEED", shareholders.PEV_SPEED, "Share of the gap to the target multiple closed each step"),
+    ("A-SH-CAPINC", "bots.default_rivals (BotSpec.capital)", "R100m to R450m", "Extra opening capital of the four established insurers"),
     ("A-CHK-IMPR", "scripts/broker_ae_check.py", 0.01, "Mortality improvement a year applied to SA85-90 in the A/E check (not in the game)"),
     ("A-LAP-ASSUMED", "game_state.DEFAULT_LAPSE_W", "10%, 10%, 10%", "Lapse rates by policy year 1, 2, 3+ a product line's profit test starts with"),
     ("A-EXP-FULL", "experience.N_FULL", experience.N_FULL, "Expected deaths for full credibility"),
@@ -585,12 +597,17 @@ def _shares() -> str:
     c = shareholders
     return f"""Everything is deterministic, so a price can be checked by hand. Full derivation: the docstring of `shareholders.py`.
 
-**Embedded value.** Net worth NW = assets − reserves − mortgage − sub loan. The best-estimate reserve V<sub>BE</sub> is the gross premium value of the in-force book on the insurer's pricing table with the multiplier the market can see (the credibility-weighted suggested multiplier) at the RDR, not zeroised.
+**Embedded value.** Net worth NW = assets − reserves − mortgage − sub loan. The best-estimate reserve V<sub>BE</sub> is the gross premium value of the in-force book, not zeroised, on the insurer's pricing table with the multiplier the market can see (the credibility-weighted suggested multiplier), on industry lapse rates and on the costs in the expense ledger. The expenses a player types do not enter.
+
+- *Lapses.* One level yearly rate *w* per product: each policy's industry rate over its next 8 policy years (A-LAP-WB, A-LAP-WD), averaged. Endowments use 0, because a lapse pays out most of the reserve.
+- *Rates.* With nothing paid on a lapse, *w* is the same as a higher discount rate: *i*\\* = (1 + RDR) ÷ (1 − *w*) − 1 for premiums, claims and broker renewal commission, and *j* = (1 + *i*\\*) ÷ (1 + *f*) − 1 for expenses, which grow with long-run inflation *f*. Both are rounded to 0.5%.
+- *Cost per policy.* *e* = (renewal + claim costs + {_PCT(c.OVERHEAD_TO_BOOK)} of overhead, without research and interest) ÷ the policy-years of the last year, counted as at least {c.EXPENSE_BOOK:,.0f} a year (A-SH-OHSHARE, A-SH-EXPBOOK).
+- V<sub>BE</sub> = V(*i*\\*, no expenses) + *e* × V(*j*, sum insured 0, premium 0, expense 1 a year).
 
 - PVFP before costs = (1 − *t*)(V<sub>held</sub> − V<sub>BE</sub>), with *t* = {_PCT(capital.TAX_RATE)}.
 - Cost of reserves = (1 − *t*)(RDR − *i*<sub>A</sub>) V<sub>held</sub> *a*, because reserves earn *i*<sub>A</sub>, not the RDR.
 - Cost of capital = (RDR − *i*<sub>A</sub>(1 − *t*)) SCR *a*, because the SCR is shareholders' money locked up.
-- *a* = Σ<sub>*s*=1..*n*</sub> (1 − (*s* − 1)/*n*) *v*<sup>*s*</sup> at the RDR: both run off in a straight line over *n* years, the sum-insured-weighted mean outstanding term of the book.
+- *a* = Σ<sub>*s*=1..*n*</sub> (1 − (*s* − 1)/*n*) *v*<sup>*s*</sup> at *i*\\* (the book's average *w*): both run off in a straight line over *n* years, the sum-insured-weighted mean outstanding term of the book.
 - VIF = PVFP − cost of reserves − cost of capital; **EV = NW + VIF**.
 
 The shape is the traditional embedded value that JSE life insurers (Sanlam, Old Mutual, Momentum) publish. Their RDRs sit a few points above the bond yield; here the asset yield {_PCT(_SA.asset_yield, 1)} + 3.5% = {_PCT(_RDR)}.
@@ -600,7 +617,8 @@ The shape is the traditional embedded value that JSE life insurers (Sanlam, Old 
 - Spare capital SC = max(0, NW − {c.TARGET_COVER} SCR), worth 1:1 (it could be paid out). Business EV = EV − SC.
 - RoEV = EV earnings over the last year ÷ EV a year ago, where earnings = EV<sub>now</sub> + dividends − capital raised − EV<sub>year ago</sub>. The *business* RoEV removes what the spare capital earned after tax.
 - Payout = dividends ÷ earnings; growth *g* = clip(business RoEV (1 − payout), 0, {_PCT(c.GROWTH_CAP)}).
-- Justified P/EV = (business RoEV − *g*) / (CoE − *g*) with CoE = {_PCT(c.COST_OF_EQUITY)} (the Gordon model), clipped to {c.PEV_FLOOR}–{c.PEV_CAP}, the range listed South African life insurers have traded in.
+- Justified P/EV = (business RoEV − *g*) / (CoE − *g*) with CoE = {_PCT(c.COST_OF_EQUITY)} (the Gordon model), clipped to {c.RAW_PEV_MIN:g} to {c.RAW_PEV_MAX:g}. Investors believe only part of it: target = clip(1 + {c.PEV_DAMP} (that − 1), {c.PEV_FLOOR}, {c.PEV_CAP}), and 1 in the first year (A-SH-PEVBAND, A-SH-PEVDAMP). P/EV starts at 1 and moves {_PCT(c.PEV_SPEED)} of the way to the target each step (A-SH-PEVSPEED).
+- The four established insurers open with R100m to R450m of extra capital (A-SH-CAPINC).
 - Solvency factor: 1 at cover ≥ {c.TARGET_COVER}, 0.8 + 0.4 (cover − 1) from 1 to {c.TARGET_COVER}, {c.SUPERVISION_FACTOR} under supervision, 0 when ruined.
 - Fair value = (SC + business EV × P/EV) × solvency factor, floored at 0; fair price = fair value ÷ shares. The price moves {_PCT(c.PRICE_SPEED)} of the way to it each step. **Market cap = price × shares.**
 

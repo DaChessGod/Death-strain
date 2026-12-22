@@ -171,3 +171,8 @@ def test_niche_price_and_marketing_aim():
         game_api.decisions_from({"products": {"level_term": {"price_age_scale": [1, 1, 1]}}})
     game_api.step(json.dumps({"marketing_age": [0.1, 0.1, 0.1, 0.7], "marketing_budget": 300000}))
     assert json.loads(game_api.setup_view())["marketing_age"] == [0.1, 0.1, 0.1, 0.7]
+
+
+def test_an_old_save_is_refused_with_a_plain_message():
+    with pytest.raises(ValueError, match="older version of the game"):
+        game_api.load_save(json.dumps({"version": 1, "config": {}, "history": []}))

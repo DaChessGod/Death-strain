@@ -189,12 +189,17 @@ over the policies in force at the start of the step (`capital.scr_proxy`). For *
 
 Everything is deterministic, so a price can be checked by hand. Full derivation: the docstring of `shareholders.py`.
 
-**Embedded value.** Net worth NW = assets − reserves − mortgage − sub loan. The best-estimate reserve V<sub>BE</sub> is the gross premium value of the in-force book on the insurer's pricing table with the multiplier the market can see (the credibility-weighted suggested multiplier) at the RDR, not zeroised.
+**Embedded value.** Net worth NW = assets − reserves − mortgage − sub loan. The best-estimate reserve V<sub>BE</sub> is the gross premium value of the in-force book, not zeroised, on the insurer's pricing table with the multiplier the market can see (the credibility-weighted suggested multiplier), on industry lapse rates and on the costs in the expense ledger. The expenses a player types do not enter.
+
+- *Lapses.* One level yearly rate *w* per product: each policy's industry rate over its next 8 policy years (A-LAP-WB, A-LAP-WD), averaged. Endowments use 0, because a lapse pays out most of the reserve.
+- *Rates.* With nothing paid on a lapse, *w* is the same as a higher discount rate: *i*\* = (1 + RDR) ÷ (1 − *w*) − 1 for premiums, claims and broker renewal commission, and *j* = (1 + *i*\*) ÷ (1 + *f*) − 1 for expenses, which grow with long-run inflation *f*. Both are rounded to 0.5%.
+- *Cost per policy.* *e* = (renewal + claim costs + 50% of overhead, without research and interest) ÷ the policy-years of the last year, counted as at least 8,000 a year (A-SH-OHSHARE, A-SH-EXPBOOK).
+- V<sub>BE</sub> = V(*i*\*, no expenses) + *e* × V(*j*, sum insured 0, premium 0, expense 1 a year).
 
 - PVFP before costs = (1 − *t*)(V<sub>held</sub> − V<sub>BE</sub>), with *t* = 27%.
 - Cost of reserves = (1 − *t*)(RDR − *i*<sub>A</sub>) V<sub>held</sub> *a*, because reserves earn *i*<sub>A</sub>, not the RDR.
 - Cost of capital = (RDR − *i*<sub>A</sub>(1 − *t*)) SCR *a*, because the SCR is shareholders' money locked up.
-- *a* = Σ<sub>*s*=1..*n*</sub> (1 − (*s* − 1)/*n*) *v*<sup>*s*</sup> at the RDR: both run off in a straight line over *n* years, the sum-insured-weighted mean outstanding term of the book.
+- *a* = Σ<sub>*s*=1..*n*</sub> (1 − (*s* − 1)/*n*) *v*<sup>*s*</sup> at *i*\* (the book's average *w*): both run off in a straight line over *n* years, the sum-insured-weighted mean outstanding term of the book.
 - VIF = PVFP − cost of reserves − cost of capital; **EV = NW + VIF**.
 
 The shape is the traditional embedded value that JSE life insurers (Sanlam, Old Mutual, Momentum) publish. Their RDRs sit a few points above the bond yield; here the asset yield 8.1% + 3.5% = 12%.
@@ -204,7 +209,8 @@ The shape is the traditional embedded value that JSE life insurers (Sanlam, Old 
 - Spare capital SC = max(0, NW − 1.5 SCR), worth 1:1 (it could be paid out). Business EV = EV − SC.
 - RoEV = EV earnings over the last year ÷ EV a year ago, where earnings = EV<sub>now</sub> + dividends − capital raised − EV<sub>year ago</sub>. The *business* RoEV removes what the spare capital earned after tax.
 - Payout = dividends ÷ earnings; growth *g* = clip(business RoEV (1 − payout), 0, 6%).
-- Justified P/EV = (business RoEV − *g*) / (CoE − *g*) with CoE = 12% (the Gordon model), clipped to 0.5–2.0, the range listed South African life insurers have traded in.
+- Justified P/EV = (business RoEV − *g*) / (CoE − *g*) with CoE = 12% (the Gordon model), clipped to -1 to 3. Investors believe only part of it: target = clip(1 + 0.25 (that − 1), 0.7, 1.4), and 1 in the first year (A-SH-PEVBAND, A-SH-PEVDAMP). P/EV starts at 1 and moves 25% of the way to the target each step (A-SH-PEVSPEED).
+- The four established insurers open with R100m to R450m of extra capital (A-SH-CAPINC).
 - Solvency factor: 1 at cover ≥ 1.5, 0.8 + 0.4 (cover − 1) from 1 to 1.5, 0.5 under supervision, 0 when ruined.
 - Fair value = (SC + business EV × P/EV) × solvency factor, floored at 0; fair price = fair value ÷ shares. The price moves 50% of the way to it each step. **Market cap = price × shares.**
 
@@ -409,6 +415,12 @@ Every tagged assumption in the engine: where it lives, its value in this build, 
 | `A-SEL-BROKER` | `policies.SelectionAssumptions.broker_discount` | 0.1 | Assumption | Cut to the death rate at entry, broker channel | order of magnitude from SA85-90 light select/ultimate ratios (scripts/selection_evidence.py); the round number is assumed |
 | `A-SEL-DIRECT` | `policies.SelectionAssumptions.direct_discount` | 0.3 | Assumption | Cut to the death rate at entry, direct channel | order of magnitude from SA85-90 heavy select/ultimate ratios; the round number is assumed |
 | `A-SEL-TAU` | `policies.SelectionAssumptions.tau_years` | 2 | Assumption | Time constant of the fade, years from policy entry | fade about 2 years in SA85-90 heavy and AF92; AM92 male fades faster (0.5-0.9) |
+| `A-SH-CAPINC` | `bots.default_rivals (BotSpec.capital)` | R100m to R450m | Placeholder | Extra opening capital of the four established insurers | chosen for play: makes the established insurers clearly bigger than a start-up |
+| `A-SH-EXPBOOK` | `shareholders.EXPENSE_BOOK` | 8000 | Placeholder | Fewest policies the running costs are spread over in the embedded value | chosen: a start-up is valued on the unit cost it is heading for |
+| `A-SH-OHSHARE` | `shareholders.OVERHEAD_TO_BOOK` | 0.5 | Placeholder | Share of overhead charged to the policies in force in the embedded value | chosen: half of overhead serves policies in force, half is spending on growth |
+| `A-SH-PEVBAND` | `shareholders.PEV_FLOOR, PEV_CAP` | 0.7 to 1.4 | Placeholder | Range of the price / embedded value multiple | chosen for play, inside the range listed SA life insurers have traded in |
+| `A-SH-PEVDAMP` | `shareholders.PEV_DAMP` | 0.25 | Placeholder | Share of the Gordon multiple's distance from 1 that investors believe | chosen for play: one year's return says little |
+| `A-SH-PEVSPEED` | `shareholders.PEV_SPEED` | 0.25 | Placeholder | Share of the gap to the target multiple closed each step | chosen for play: the multiple should not jump |
 | `A-SIM-CAPITAL` | `world.SimAssumptions.start_capital` | 5e+07 | Placeholder | Starting capital of a new insurer (rand). Devon, 13 Dec: R100m gave SCR cover of 50 to 300 for years, so capital was never managed | starting capital |
 | `A-SIM-CLAIMEXP` | `world.SimAssumptions.claim_expense` | 500 | Placeholder | Actual cost of handling a claim (rand) | starter plan: claim expense f |
 | `A-SIM-FUNREF` | `world.SimAssumptions.funeral_ref_sum` | 30000 | Placeholder | Sum insured the funeral starter price list is worked out for (fixed expenses weigh on small sums) | sum insured the funeral starter price is worked out for |

@@ -4,18 +4,21 @@ Claude-assisted (13 Dec 2026), "Build share price and market cap" thread. Hand v
 """
 
 import copy
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
-from deathstrain.bots import Bot, BotSpec
+from deathstrain.bots import Bot, BotSpec, default_rivals, new_market_game
 from deathstrain.game_state import Decisions, Report, ShareReport, Shareholding, YearEnd
 from deathstrain.shareholders import (
-    apply_shareholder_levers, board_fires, embedded_value, justified_p_ev, max_dividend, outstanding_years,
+    apply_shareholder_levers, board_fires, embedded_value, justified_p_ev, lapse_loaded_rate, maintenance_cost,
+    max_dividend, outstanding_years,
     runoff_annuity, solvency_factor, update_price, year_returns,
 )
 from deathstrain.sim import new_game, step
 from deathstrain.state import GameConfig
+from deathstrain.valuation import build_basis_tables, reserves
 from loaders.world import load_world_inputs
 
 INPUTS = load_world_inputs()
@@ -40,15 +43,40 @@ def test_embedded_value_by_hand():
 
 
 def test_justified_p_ev_and_the_payout_teaching_point():
-    # RoEV 15%, payout 50%: g = min(7.5%, 6%) = 6%, P/EV = 9% / 6% = 1.5
-    assert justified_p_ev(0.15, 0.5) == pytest.approx((1.5, 0.06))
-    # RoEV 10% < CoE: paying everything out (g = 0) is worth 10/12; keeping it all (g = 6%) only 4/6
-    assert justified_p_ev(0.10, 1.0)[0] == pytest.approx(0.10 / 0.12)
-    assert justified_p_ev(0.10, 0.0)[0] == pytest.approx(0.04 / 0.06)
+    # RoEV 15%, payout 50%: g = min(7.5%, 6%) = 6%, Gordon 9% / 6% = 1.5, a quarter believed: 1 + 0.125
+    assert justified_p_ev(0.15, 0.5) == pytest.approx((1.125, 0.06))
+    # RoEV 10% < CoE: paying everything out (g = 0) is 10/12, keeping it all (g = 6%) 4/6
+    assert justified_p_ev(0.10, 1.0)[0] == pytest.approx(1 + 0.25 * (0.10 / 0.12 - 1))
+    assert justified_p_ev(0.10, 0.0)[0] == pytest.approx(1 + 0.25 * (0.04 / 0.06 - 1))
     # RoEV 20% > CoE: keeping profit is worth more than paying it out
     assert justified_p_ev(0.20, 0.0)[0] > justified_p_ev(0.20, 1.0)[0]
-    assert justified_p_ev(-0.3, 0.0)[0] == 0.5 and justified_p_ev(0.9, 0.0)[0] == 2.0
-    assert justified_p_ev(float("nan"), 0.0)[0] == 0.5
+    # the Gordon multiple is clipped to -1..3 and the target to 0.7..1.4
+    assert justified_p_ev(-0.3, 0.0)[0] == 0.7 and justified_p_ev(0.9, 0.0)[0] == 1.4
+    assert justified_p_ev(float("nan"), 0.0) == (1.0, 0.0)
+
+
+def test_lapse_loaded_rate_matches_an_explicit_lapse_decrement():
+    assert lapse_loaded_rate(0.12, 0.08) == pytest.approx(0.217391, abs=1e-6)
+    # one 10-year policy, quarterly steps, nothing paid on a lapse: value it step by step with the lapse written out
+    w, G, S, dt = 0.08, 900.0, 250_000.0, 0.25
+    basis = load_world_inputs().bases["SA85-90 light"]
+    tabs = build_basis_tables(basis, 1.0, lapse_loaded_rate(0.12, w), dt)
+    v, stay, q = 1.12 ** -dt, (1 - w) ** dt, tabs.q_step[1, 40 - 18]
+    hand = 0.0
+    for k in reversed(range(40)):  # premium at the start, then lapses, then a death benefit at the end of the step
+        hand = -G * dt + v * stay * (q[k] * S + (1 - q[k]) * hand)
+    got = reserves(tabs, "gross", False, sex=[1], entry_age=[40], term_steps=[40], elapsed=[0], sum_insured=[S],
+                   premium=[G], claim_expense=0.0, renewal_expense=0.0, commission_renewal=0.0)
+    assert got[0] == pytest.approx(hand, abs=1e-9)
+
+
+def test_maintenance_cost_by_hand():
+    rows = [dict(renewal=3e5, claim=1e5, overhead=2e6, research=4e5, interest=1e5, policy_years=500.0)] * 4
+    # (1.2m + 0.4m + 0.5 x (8m - 1.6m - 0.4m)) / max(2 000, 8 000 x 1 year)
+    assert maintenance_cost(rows, 0.25) == pytest.approx((1.6e6 + 3e6) / 8000)
+    big = [dict(r, policy_years=5_000.0) for r in rows]
+    assert maintenance_cost(big, 0.25) == pytest.approx((1.6e6 + 3e6) / 20_000)
+    assert maintenance_cost([], 0.25) == 0.0
 
 
 def test_solvency_factor():
@@ -175,13 +203,13 @@ def test_board_fires_a_human_under_supervision_after_a_halving():
 
 def test_fair_value_by_hand():
     from deathstrain.game_state import Insurer
-    # NW 60m, SCR 10m: required 15m, spare 45m; EV 70m so business EV 25m; no history: P/EV floor 0.5
+    # NW 60m, SCR 10m: required 15m, spare 45m; EV 70m so business EV 25m; no history: P/EV 1
     ins = Insurer(0, "X", assets=60e6, scr=10e6)
     ins.shareholding = Shareholding(price=10.0)
     r = update_price(ins, ShareReport(net_worth=60e6, ev=70e6), 4, 100e6, 0.085)
-    assert (r.spare_capital, r.business_ev, r.p_ev) == pytest.approx((45e6, 25e6, 0.5))
-    assert r.fair_value == pytest.approx(45e6 + 12.5e6)
-    assert r.price == pytest.approx(10 + 0.5 * (5.75 - 10))
+    assert (r.spare_capital, r.business_ev, r.p_ev) == pytest.approx((45e6, 25e6, 1.0))
+    assert r.fair_value == pytest.approx(70e6)
+    assert r.price == pytest.approx(10 + 0.5 * (7.0 - 10))
 
 
 def test_ruined_insurer_price_is_zero():
@@ -227,3 +255,37 @@ def test_game_over_when_the_board_has_fired_every_human(game):
     st.insurers["You"].shareholding.fired = True
     step(st)
     assert st.game_over
+
+
+def test_typed_expenses_do_not_change_the_best_estimate(game):
+    selling = copy.deepcopy(game)  # spend on marketing so there is a book to value
+    for _ in range(2):
+        step(selling, {"You": Decisions(marketing_budget=1e6)})
+
+    def v_best(renewal):
+        st = copy.deepcopy(selling)
+        line = st.insurers["You"].products["level_term"]
+        line.assumptions = replace(line.assumptions, renewal_expense=renewal)
+        return step(st)[1]["You"].shares.v_best
+
+    assert v_best(0.0) == v_best(5_000.0) != 0.0
+
+
+def test_p_ev_is_1_for_a_year_and_then_moves_slowly():
+    st = new_game(GameConfig(n_lives=20_000, horizon_years=3), 3, INPUTS, ("You", "Rival"))
+    seen = [step(st)[1]["You"].shares.p_ev for _ in range(10)]
+    assert seen[:4] == [1.0] * 4
+    assert all(abs(b - a) <= 0.1 + 1e-12 and 0.7 <= b <= 1.4 for a, b in zip(seen[3:], seen[4:]))
+
+
+def test_established_insurers_open_with_their_extra_capital():
+    market = new_market_game(GameConfig(n_lives=20_000, horizon_years=3), 3, INPUTS, ("You",))
+    start = market.state.world.sim.start_capital
+    for spec in default_rivals():
+        if spec.entry == "incumbent":
+            assert spec.capital >= 100e6
+            # it is in the company: an incumbent's net worth is still of that size after its warm-up years
+            ins = market.state.insurers[spec.name]
+            assert ins.assets - ins.reserves > start + 0.5 * spec.capital
+        else:
+            assert spec.capital == 0.0

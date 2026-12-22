@@ -71,6 +71,7 @@ class BotSpec:
     reprice_band: float = 0.03  # credibility bots reprice when m moves by more than this
     marketing_budget: float = 250_000.0  # rand per step (a quarter): 63% of full direct reach
     reinsure: bool = True  # buys treaties by rule (BOT_QS_SHARE, BOT_XOL)
+    capital: float = 0.0  # A-SH-CAPINC: extra opening capital of an established insurer (rand)
     launch: tuple = ()  # products launched when the bot opens (research stage 6: not every bot sells the advanced ones)
     reviewable: bool = False  # sells on reviewable terms; raises in-force premiums by REVIEW_RISE after a loss-making year
 
@@ -202,10 +203,10 @@ def default_rivals(n_incumbents: int = 4, n_startups: int = 8) -> list[BotSpec]:
     """Default market: 4 incumbents + 8 start-ups, all different (growth.md §2, spec §10). Counts are
     configurable; more than the 12 named here get numbered names with cycled parameters."""
     inc = [
-        BotSpec("Karoo Life", "naive", "incumbent", margin=0.10, reviewable=True),
-        BotSpec("Highveld Mutual", "credibility", "incumbent", margin=0.12, launch=("decreasing_term",)),
-        BotSpec("Jacaranda Assurance", "naive", "incumbent", margin=0.08, direct=False),
-        BotSpec("Protea Life", "credibility", "incumbent", margin=0.15, launch=("endowment",), age_tilt=((18, 35, 0.9), (50, 66, 1.1)), marketing_age=(0.1, 0.2, 0.3, 0.4), reviewable=True),
+        BotSpec("Karoo Life", "naive", "incumbent", capital=250e6, margin=0.10, reviewable=True),
+        BotSpec("Highveld Mutual", "credibility", "incumbent", capital=350e6, margin=0.12, launch=("decreasing_term",)),
+        BotSpec("Jacaranda Assurance", "naive", "incumbent", capital=100e6, margin=0.08, direct=False),
+        BotSpec("Protea Life", "credibility", "incumbent", capital=450e6, margin=0.15, launch=("endowment",), age_tilt=((18, 35, 0.9), (50, 66, 1.1)), marketing_age=(0.1, 0.2, 0.3, 0.4), reviewable=True),
     ]
     start = [
         BotSpec("Aloe Cover", "naive", margin=0.05, broker=False, age_tilt=((18, 40, 0.85),), marketing_age=(0.5, 0.3, 0.1, 0.1)),
@@ -288,7 +289,11 @@ def new_market_game(config: GameConfig, seed: int, inputs, players: tuple[str, .
         ins.kind = "naive_bot" if ins.name in names else "human"
     for r in rivals:
         if r.name in state.insurers:
-            state.insurers[r.name].operations.uw_menu = dict(BOT_MENUS[r.entry])
+            i_ = state.insurers[r.name]
+            i_.operations.uw_menu = dict(BOT_MENUS[r.entry])
+            i_.assets += r.capital
+            i_.shareholding.price = i_.assets / i_.shareholding.shares
+            i_.shareholding.ev_history, i_.shareholding.spare_history = [i_.assets], [i_.assets]
     # an insurer that is not open yet must not sell: only incumbents exist during the warm-up
     market = Market(state, {r.name: Bot(r) for r in rivals if r.name in state.insurers})
     for _ in range(warm * cfg.steps_per_year):
