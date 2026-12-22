@@ -3,9 +3,12 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from deathstrain import quarter_notes
+from deathstrain.game_state import Report
+from deathstrain.quarter_notes import rival_news
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web" / "py"))
 import game_api  # noqa: E402
@@ -59,3 +62,16 @@ def test_finished_project_shows_before_and_after_and_survives_a_reload():
     save = game_api.save()
     game_api.load_save(save)
     assert json.loads(game_api.completions()) == done
+
+
+def test_rival_news_reports_only_public_moves_closures_first_and_at_most_three():
+    card = np.full((2, 48, 3), 10.0)
+    def quarter(status="active", **cards):
+        you = Report(step=1, insurer=0, rival_premiums=cards)
+        return {"You": you, "A": Report(step=1, insurer=1), "B": Report(step=1, insurer=2, status=status),
+                "C": Report(step=1, insurer=3), "D": Report(step=1, insurer=4)}
+    before = quarter(A={"level_term": card}, B={"level_term": card}, C={"level_term": card}, D={"level_term": card})
+    now = quarter("run_off", A={"level_term": card * 0.94}, C={"level_term": card, "funeral": card}, D={"level_term": card * 1.03})
+    assert rival_news(now, before, "You", {"level_term": "Level term", "funeral": "Funeral cover"}) == [
+        "B closed to new business.", "C started selling funeral cover.", "A cut its level term prices by about 6%."]
+    assert rival_news(before, before, "You", {}) == []
