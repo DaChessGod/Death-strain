@@ -324,6 +324,10 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
         if not setup:
             raise ValueError(f"{ins.name}: the first product is chosen in the set-up quarter; launch any other product")
         open_with(state, ins, d.first_product)
+    # a rival decides on last quarter's report: if its money has moved since and a launch no longer passes the rules,
+    # it is dropped (the rival asks again another quarter) rather than turning the whole quarter down
+    if ins.kind != "human" and d.launches and (setup or any(launches.why_not(state, ins, c, k, starting=False) for c in d.launches)):
+        d = dataclasses.replace(d, launches=())
     if setup and d.launches:
         raise ValueError(f"{ins.name}: nothing can be launched at set-up; you open with one product and earn the others")
     queued_products: dict[str, object] = {}

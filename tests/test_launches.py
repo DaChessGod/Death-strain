@@ -161,3 +161,12 @@ def test_a_start_up_rival_launches_funeral_cover_when_it_qualifies():
         m.play()
     marula = st.insurers["Marula Cover"]
     assert marula.products["funeral"].status == "live", marula.launches
+
+
+def test_a_rival_whose_launch_no_longer_passes_the_rules_does_not_block_the_quarter():
+    m = new_market_game(GameConfig(n_lives=20_000, horizon_years=8), 3, game_api.inputs(game_api.DEFAULT_MARKET_ACTIVITY), (),
+                        default_rivals(1, 4), warmup_years=1)
+    name = "Marula Cover"  # just opened: far too young to launch anything
+    m.bots[name].decide = lambda *a, **k: Decisions(launches=("endowment",))
+    m.play()
+    assert "endowment" not in m.state.insurers[name].launches
