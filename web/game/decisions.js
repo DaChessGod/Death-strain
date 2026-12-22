@@ -300,6 +300,7 @@ function describe(d) {
 function touched() {
   let d = {}, err = null;
   try { d = collectDecisions(); } catch (e) { err = e.message; }
+  document.dispatchEvent(new Event("draft")); // the money bar (money-bar.js) follows the draft
   const lines = describe(d), n = Object.keys(d).filter((k) => k !== "note").length;
   syncResearch(view, d);
   $("change-sum").textContent = n ? `${n} change${n > 1 ? "s" : ""}` : view.first_set_up ? "No changes: the starter plan will be applied" : "No changes: carry on as you are";
@@ -344,7 +345,7 @@ async function refreshImpact(d, err) {
   const lvl = b?.level ?? 0;
   body.className = "";
   body.innerHTML = `<table class="impact"><tbody>
-    ${r.inflow ? row("Expected money in this quarter", chg(r.inflow.before.total, r.inflow.after.total, R), `book ${R(r.inflow.after.book)} + new sales ${R(r.inflow.after.new_business)} + investment ${R(r.inflow.after.investment)}`, "inflow") : ""}
+    ${r.inflow && !document.querySelector("#money-bar:not([hidden])") ? row("Expected money in this quarter", chg(r.inflow.before.total, r.inflow.after.total, R), `book ${R(r.inflow.after.book)} + new sales ${R(r.inflow.after.new_business)} + investment ${R(r.inflow.after.investment)}`, "inflow") : ""}
     ${r.rates ? `<tr><td colspan="2" style="text-align:left">Rate per R1,000, 20-year term, ages ${r.rates.ages.join(" / ")}<br><span class="flat">${rate(r.rates.before)}</span> → <b>${rate(r.rates.after)}</b></td></tr>` : ""}
     ${s?.before != null ? row("Share of new sales", chg(s.before, s.after, (x) => P(x)), "if rivals keep their rates", "share_of_sales") : ""}
     ${a?.available ? row("Profit per policy (NPV)", lvl >= 1 ? chg(b.npv, a.npv, R) : `<span class="note">Needs a model upgrade (level 1)</span>`, `model policy: male 40, 20 years, R500k`) : ""}
