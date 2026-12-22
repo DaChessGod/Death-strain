@@ -24,13 +24,13 @@ const stat = (label, value, note = "") => `<div><div class="note">${label}</div>
 export function marketCard(v, rep) {
   const o = v.ops_info, sold = rep?.new_business?.[1];
   const broker = (v.products.level_term ?? Object.values(v.products)[0]);
-  const c0 = broker.assumptions.commission_initial, rate = broker.rates_term20.male[1];
+  const c0 = Math.min(broker.assumptions.commission_initial, v.products.level_term ? 0.65 : 1), rate = broker.rates_term20.male[1];
   return `<div class="card inner" id="mkt-card" style="margin-top:.8rem"><div class="hd"><h3>What your marketing has built</h3><span class="note">awareness, trust and competition</span></div>
     <div class="mkt-grid">${stat("Advertising people remember", `<span id="mc-ad"></span>`, `<span id="mc-ad-note"></span>`)}
       ${stat("Buyers who will consider you", P(o.trust, 0), `about ${P(o.trust_next_year, 0)} a year from now, more with brand building`)}
       ${stat("Rivals' advertising", `${o.crowding.toFixed(2)}×`, `${crowdWord(o.crowding)}: the same reach takes ${o.crowding.toFixed(2)} times the spend it would in a normal market`)}
       ${stat("Cost per sale, last quarter", sold > 0 ? R(v.marketing_budget / sold) : "–", sold > 0 ? "marketing ÷ direct sales" : "no direct sales yet")}</div>
-    <p class="note">A broker sale costs ${P(c0, 0)} of the first year's premium instead: about ${R(c0 * rate * 500)} for a 35-year-old man with R500,000 over 20 years, paid only when they sell. Trust grows with years of trading (new insurers start low), so early marketing buys less than it will later.</p></div>`;
+    <p class="note">A broker sale costs ${P(c0, 0)} of the first year's premium instead (the legal cap on 20-year cover is 65%): about ${R(c0 * rate * 500)} for a 35-year-old man with R500,000 over 20 years, paid only when they sell. Trust grows with years of trading (new insurers start low), so early marketing buys less than it will later.</p></div>`;
 }
 
 export function syncMarketCard(v, m) {
