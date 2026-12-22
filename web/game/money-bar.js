@@ -24,7 +24,7 @@ const FIGURES = [
 
 const OUT = [["claims", "Claims"], ["commission", "Commission"], ["staff", "Staff"], ["marketing", "Marketing"], ["office", "Office"],
   ["other", "Other running costs"], ["one_off", "One-off costs"], ["reinsurance", "Reinsurance premiums"], ["repayments", "Loan repayments"]];
-const IN = [["premiums", "Premiums"], ["investment", "Investment income"], ["reinsurance", "Reinsurance paid back"]];
+const IN = [["premiums", "Premiums"], ["investment", "Investment income"], ["reinsurance", "Reinsurance paid back"], ["commission_refund", "Commission paid back on lapses"]];
 
 const fmt = (key, x) => (key === "cover" ? F2(x) : key === "count" ? N(x) : Rm(x));
 
@@ -38,7 +38,7 @@ function diff(key, now, was, goodUp) {
 
 /** The last quarter as played, in the same shape as a forecast row (only what the bar compares). */
 function actualRow(r) {
-  const money_in = r.premiums + r.investment_income + r.reinsurance_recoveries + r.reinsurance_commission;
+  const money_in = r.premiums + r.investment_income + r.reinsurance_recoveries + r.reinsurance_commission + (r.commission_refund ?? 0);
   const costs = r.expenses + r.overhead, money_out = r.claims_paid + r.commission + costs + r.reinsurance_premium;
   const reserve_change = r.reserves_end - r.reserves_start;
   return { premiums: r.premiums, claims: r.claims_paid, commission: r.commission, costs, investment: r.investment_income,
@@ -153,7 +153,7 @@ export function createMoneyBar({ host, game, draft, summary }) {
     };
     const head = hasDraft ? ["", "No change", "With your changes", "Difference"] : ["", "Expected"];
     const rows = [];
-    if (open === "in") rows.push(...IN.map(([k, l]) => line(l, (r) => r.money_in[k], true)), line("<b>Money in</b>", (r) => r.money_in.total, true));
+    if (open === "in") rows.push(...IN.map(([k, l]) => line(l, (r) => r.money_in[k] ?? 0, true)), line("<b>Money in</b>", (r) => r.money_in.total, true));
     if (open === "out") rows.push(...OUT.map(([k, l]) => line(l, (r) => r.money_out[k], false)), line("<b>Money out</b>", (r) => r.money_out.total, false));
     if (open === "profit") rows.push(line("Money in", (r) => r.money_in.total, true), line("Less money out", (r) => r.money_out.total, false), line("Add back loan repayments (not a cost)", (r) => r.money_out.repayments ?? 0, true),
       line("Less extra set aside as reserves", (r) => r.reserve_change, false), line("<b>Profit</b>", (r) => r.profit, true),

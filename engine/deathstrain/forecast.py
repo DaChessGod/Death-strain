@@ -24,7 +24,7 @@ import math
 
 import numpy as np
 
-from deathstrain import programmes, rates
+from deathstrain import commission as broker_rules, programmes, rates
 from deathstrain.alm import AA as ALM
 from deathstrain.capital import TRUSTEE_TAX_RATE, status_for, tax_due
 from deathstrain.factors import neutral_norm
@@ -57,8 +57,9 @@ NOTES = ("Assumes rivals keep today's prices.", "Assumes nobody leaves your staf
 # projects whose result changes the money; studies and reports only inform the player
 _LANDS = {"reprice", "pricing_basis", "reserving_basis", "launch", "model_upgrade", "factor_pricing", "brand_campaign",
           *programmes.PROGRAMMES}
-_BOOK = ("channel", "entry_age", "sex", "term_q", "sum_insured", "product", "premium", "entry_q", "escalate")
-_MONEY_IN = ("premiums", "investment", "reinsurance")
+_BOOK = ("channel", "entry_age", "sex", "term_q", "sum_insured", "product", "premium", "entry_q", "escalate",
+         "commission_paid")
+_MONEY_IN = ("premiums", "investment", "reinsurance", "commission_refund")
 _MONEY_OUT = ("claims", "commission", "staff", "marketing", "office", "other", "one_off", "reinsurance", "repayments")
 
 
@@ -174,7 +175,7 @@ def _run(state: State, name: str, d: Decisions, quarters: int, people: People) -
     # this calendar year so far, for the tax at its end
     first = k0 - k0 % spy
     past = [state.history[j].reports[name] for j in range(first, k0) if name in state.history[j].reports]
-    year_income = sum(r.premiums + r.investment_income - r.claims_paid - r.commission - r.expenses - r.overhead
+    year_income = sum(r.premiums + r.investment_income - r.claims_paid - r.commission + r.commission_refund - r.expenses - r.overhead
                       - r.reinsurance_premium + r.reinsurance_recoveries + r.reinsurance_commission for r in past)
     year_reserves = past[0].reserves_start if past else V0
 
@@ -243,7 +244,7 @@ def _run(state: State, name: str, d: Decisions, quarters: int, people: People) -
         sold = shoppers.policies.sold
         if sold is not None:
             n_new = len(sold["person"])
-            add = {c: np.broadcast_to(k if c == "entry_q" else sold[c], n_new) for c in _BOOK}
+            add = {c: np.broadcast_to(k if c == "entry_q" else sold.get(c, 0.0), n_new) for c in _BOOK}
             B = {c: np.concatenate([B[c], add[c].astype(B[c].dtype)]) for c in _BOOK}
             W = np.concatenate([W, np.ones(n_new)])
 
@@ -262,7 +263,12 @@ def _run(state: State, name: str, d: Decisions, quarters: int, people: People) -
 
         # money in and out, as sim.step charges it
         P = float((W * step_prem).sum())
-        ci = float((W * np.array([ln.assumptions.commission_initial for ln in lines])[prod] * premium * (isnew & broker)).sum())
+        paid = B["commission_paid"].astype(float)  # initial commission, held to the legal cap for each policy's term
+        for pi, line in enumerate(lines):
+            new = isnew & broker & (prod == pi)
+            paid[new] = broker_rules.paid_rate(line.assumptions.commission_initial, term[new] / spy, line.code) * premium[new]
+        B["commission_paid"] = paid.astype(np.float32)
+        ci = float((W * paid * isnew).sum())
         cr = float((W * np.array([ln.assumptions.commission_renewal for ln in lines])[prod] * step_prem * (broker & (el >= spy))).sum())
         n_force = float(W.sum())
         research = sum(oa.research_fee(x, w.lapse.survey_fee, float((W * premium).sum()))
@@ -316,11 +322,14 @@ def _run(state: State, name: str, d: Decisions, quarters: int, people: People) -
         claims += float((W * (1 - q) * S0 * (endow & expiring)).sum())  # maturities
         claims += float((W * (1 - q) * lq * (1.0 - w.sim.surrender_penalty) * np.maximum(V, 0.0) * endow).sum())  # surrenders
         W1 = W * (1 - q) * (1 - lq) * ~expiring
+        months = (el + 1) * 12 / spy
+        refund = sum(float((W * (1 - q) * lq * paid * broker_rules.refund_share(months, line.code))[prod == pi].sum())
+                     for pi, line in enumerate(lines))  # brokers pay back unearned commission on lapses
 
         # the balance sheet
         costs = sum(v for x, v in led.items() if not x.startswith("commission"))
         commission = ci + cr
-        pre = ins.assets + P - commission - costs - ins_re.premium + ins_re.commission
+        pre = ins.assets + P - commission + refund - costs - ins_re.premium + ins_re.commission
         earned = h_rate + ra.asset_spread - (ALM.giveup if ins.asset_strategy == "matched" else 0.0)
         invest = pre * ((1 + earned) ** dt - 1)
         ins.assets = pre + invest - claims + recovered
@@ -340,7 +349,7 @@ def _run(state: State, name: str, d: Decisions, quarters: int, people: People) -
         repayments = repaid + fin["mortgage_repaid"] + fin["sub_repaid"]
         repaid = 0.0
 
-        before_tax = P + invest - claims - commission - costs - ins_re.premium + recovered + ins_re.commission
+        before_tax = P + invest - claims - commission + refund - costs - ins_re.premium + recovered + ins_re.commission
         year_income += before_tax
         if (k + 1) % spy == 0:
             tax, ins.assessed_loss = tax_due(year_income - (V1 - year_reserves) - ins.trustee_income, ins.assessed_loss)
@@ -348,7 +357,8 @@ def _run(state: State, name: str, d: Decisions, quarters: int, people: People) -
             ins.trustee_income = 0.0
         ins.status = status_for(ins.assets - ins.operations.mortgage, ins.reserves, ins.free_assets, ins.status)
 
-        money_in = {"premiums": P, "investment": invest, "reinsurance": recovered + ins_re.commission}
+        money_in = {"premiums": P, "investment": invest, "reinsurance": recovered + ins_re.commission,
+                    "commission_refund": refund}
         money_out = {
             "claims": claims, "commission": commission,
             "staff": led["salaries_underwriter"] + led["salaries_operations"] + led["salaries_actuary"],
@@ -436,6 +446,8 @@ def why(before: dict, after: dict, d: Decisions, top: int = 3) -> list[dict]:
     add("claims", -x, f"Expected claims are {_rand(x)} {'higher' if x > 0 else 'lower'}.")
     x = diff("money_in", "investment")
     add("investment", x, f"Investment income is {_rand(x)} {'higher' if x > 0 else 'lower'}.")
+    x = diff("money_in", "commission_refund")
+    add("commission_refund", x, f"Brokers pay back {_rand(x)} {'more' if x > 0 else 'less'} on lapsed policies.")
     for key, label in (("commission", "Broker commission costs"), ("staff", "Staff costs"), ("marketing", "Marketing costs"),
                        ("office", "The office costs"), ("other", "Other running costs are")):
         x = diff("money_out", key)
