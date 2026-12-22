@@ -41,7 +41,7 @@ from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
 
 PLAYER = "You"
-SAVE_VERSION = 4  # raise it whenever a change makes old decisions replay differently; older saves are not converted
+SAVE_VERSION = 5  # raise it whenever a change makes old decisions replay differently; older saves are not converted
 # 2: new valuation and share price rules (22 Dec 2026); 4: growth costs, product launches and the commission rules
 _inputs = None
 G = {"market": None, "cfg": None, "history": [], "log": [], "done": []}
@@ -575,7 +575,8 @@ def _standing(reports, state, n: int) -> dict:
     startups = [k for k in ranked if entry.get(k) == "startup"]
     score = _score(reports[PLAYER].shares)
     sold = PLAYER in G["sold"]
-    place = lambda others: 1 + sum(1 for k in others if _score(reports[k].shares) > score) if sold else None  # noqa: E731
+    closed = {k for k, i in state.insurers.items() if i.status == "run_off"}  # shown below every company still open
+    place = lambda others: 1 + sum(1 for k in others if k not in closed and _score(reports[k].shares) > score) if sold else None  # noqa: E731
     incumbents = [k for k in ranked if entry.get(k) == "incumbent"]
     overtook = sold and any(k in G["ahead"] and _score(reports[k].shares) < score for k in incumbents)
     if sold:
