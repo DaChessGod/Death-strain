@@ -118,6 +118,7 @@ class PricingAssumptions:
     commission_initial: float = 0.0  # c0, share of first premium
     commission_renewal: float = 0.0  # cr, share of later premiums
     margin: float = 0.0  # lambda, loading in the equivalence premium
+    interest: float | None = None  # pricing interest of endowments (None = SimAssumptions.end_interest)
 
     def __post_init__(self) -> None:
         for name in ("initial_expense", "renewal_expense", "claim_expense"):
@@ -166,6 +167,7 @@ class ProductLine:
     lapses_in_pricing: bool = False
     lapse_w: tuple = DEFAULT_LAPSE_W  # assumed lapse rate by policy year 1, 2, 3+ (used when lapses_in_pricing)
     reviewable: bool = False  # policies sold from now on may have their premium raised after the guarantee period
+    escalate: bool = True  # level term sold from now on: cover (and premium) rise with inflation each anniversary
     last_review_step: int = -1000  # step of the last in-force premium increase
 
     def check(self) -> None:
@@ -387,6 +389,8 @@ class Insurer:
     marketing_budget: float = 0.0  # rand per step
     marketing_age: tuple = EVEN_AIM  # share of the direct marketing aimed at each age band (adds to 1; even = no aim)
     brand_budget: float = 0.0  # rand per step spent on brand building (operations.next_awareness)
+    adstock: float = 0.0  # advertising still remembered, rand a quarter in first-day money (operations.next_adstock)
+    opened_step: int = 0  # step the company started trading: trust grows from here
     awareness: float = 0.0  # brand awareness 0..1: builds slowly from brand spend, decays; lifts reach
     operations: Operations = field(default_factory=Operations)
     treaties: list[Treaty] = field(default_factory=list)
@@ -398,6 +402,7 @@ class Insurer:
     factor_pricing: dict | None = None  # {"loadings": {factor: {level: x}}, "norm": mean loading when adopted, "step": k}: premium loadings by declared trait
     treaty_acct: dict[int, float] = field(default_factory=dict)  # financing treaties: unrecouped allowance per treaty index
     scr_cache: dict = field(default_factory=dict)  # the player's book at the last SCR (arrays), for what-if reinsurance quotes
+    scr_parts: dict = field(default_factory=dict)  # what makes up the SCR (sim.step: life, interest, expense, operational, minimum)
     # results of bought research, filled in by sim.py (e.g. {"lapse_survey": {...}})
     research_findings: dict[str, object] = field(default_factory=dict)
     shareholding: Shareholding = field(default_factory=Shareholding)
@@ -485,6 +490,7 @@ class Decisions:
     uw_menu: dict[str, float] = field(default_factory=dict)  # the whole menu (level -> adjustment); empty = no change
     rating: dict[str, bool] = field(default_factory=dict)  # channel -> accept higher-risk applicants at a higher premium instead of declining
     reviewable: dict[str, bool] = field(default_factory=dict)  # product code -> sell new policies on reviewable terms (cheaper start is the player's price choice)
+    escalate: dict[str, bool] = field(default_factory=dict)  # product code -> cover on new sales rises with inflation
     review: dict[str, float] = field(default_factory=dict)  # product code -> raise in-force reviewable premiums past their guarantee by this fraction (0 to 0.5)
     move_office_to: str | None = None
     buy_office: bool = False  # buy the office you are moving to (or the one you are in)

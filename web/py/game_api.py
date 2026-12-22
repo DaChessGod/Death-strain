@@ -28,6 +28,7 @@ from deathstrain.policies import EXIT_REASONS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
 from deathstrain import alm, programmes, factors, findings, lapse_studies, reinsurers, studies
+from deathstrain.operations import crowding, trust
 from deathstrain.reinsurers import retention_limit
 from deathstrain.sim import quote_book, starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
@@ -148,7 +149,7 @@ def decisions_from(d: dict) -> Decisions:
     """
     d = dict(d)
     kw = {}
-    simple = ("marketing_budget", "marketing_age", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "raise_rate", "study", "uw_menu", "rating", "reviewable", "review",
+    simple = ("marketing_budget", "marketing_age", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "raise_rate", "study", "uw_menu", "rating", "reviewable", "escalate", "review",
               "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
               "standby_limit", "retention_programme", "asset_strategy", "brand_campaign", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
@@ -283,7 +284,7 @@ def setup_view() -> str:
         pl[code] = {
             "status": line.status, "launch_countdown": line.launch_countdown, "model_level": line.model_level,
             "assumptions": line.assumptions, "criterion": line.criterion, "lapses_in_pricing": line.lapses_in_pricing, "lapse_w": list(line.lapse_w),
-            "reviewable": line.reviewable, "last_review_step": line.last_review_step,
+            "reviewable": line.reviewable, "escalate": line.escalate, "last_review_step": line.last_review_step,
             "review_ok_now": st.step - line.last_review_step >= st.config.steps_per_year,
             "band_rates": [float(p[0, (lo + hi - 1) // 2 - 18, 2]) for lo, hi in AGE_BANDS],  # male 20-year rate at each band's middle age
             "rates_term20": {"ages": (25, 35, 45, 55),
@@ -311,7 +312,7 @@ def setup_view() -> str:
                 "gate": factors.cox_gate(st, ins), "queued": "cox_model" in ins.operations.project_queue, "pricing_queued": "factor_pricing" in ins.operations.project_queue,
                 "have_model": "cox_model" in ins.research_findings, "refit_growth": factors.CA.refit_growth,
                 "last_deaths": (ins.research_findings.get("cox_model") or {}).get("summary", {}).get("deaths"), "mortality_done": "own_mortality_study" in ins.research_findings, "active": ins.factor_pricing},
-        "alm": {"strategy": ins.asset_strategy, "duration": alm.duration(ins), "measured": ins.res_duration > 0, "interest_scr": alm.interest_scr(ins), "giveup": alm.AA.giveup,
+        "alm": {"strategy": ins.asset_strategy, "duration": alm.duration(ins), "measured": ins.res_duration > 0, "interest_scr": ins.scr_parts.get("interest", 0.0), "giveup": alm.AA.giveup,
                 "hedge": alm.AA.hedge, "have_scenarios": "economic_scenarios" in ins.research_findings, "have_study": "alm_study" in ins.research_findings,
                 "queued": "alm_study" in ins.operations.project_queue},
         "programmes": {"items": [{"key": n, "name": nm, "build": b, "run": r, "live": n in ops.programmes, "queued": n in ops.project_queue} for n, (nm, b, r) in programmes.PROGRAMMES.items()],
@@ -325,7 +326,7 @@ def setup_view() -> str:
         "findings": [v["card"] for v in ins.research_findings.values() if isinstance(v, dict) and "card" in v],
         "finding_steps": {v["card"]["key"]: v["card"]["as_at"] for v in ins.research_findings.values() if isinstance(v, dict) and "card" in v},
         "has_treaty": any(t.reinsurer and t.active_at(st.step) for t in ins.treaties),
-        "reins": {"retention_limit": retention_limit(ins), "scr_floor": w.sim.scr_floor, "scr": ins.scr,
+        "reins": {"retention_limit": retention_limit(ins, index=_rates.price_index(st)), "scr_floor": w.sim.scr_floor, "scr": ins.scr,
                   "panel": [{"name": n, "about": reinsurers.DESCRIPTIONS[n], "pd": pd} for n, _, _, pd in reinsurers.RA.panel],
                   "financing": {"advance": reinsurers.RA.fin_advance, "term": reinsurers.RA.fin_term, "spread": reinsurers.RA.fin_spread},
                   "turned_away": (lambda r: r.over_retention if r else 0)(G["market"].last_reports.get(PLAYER))},
@@ -350,7 +351,8 @@ def setup_view() -> str:
             "sub_spreads": list(oa.sub_spreads), "sub_cap": oa.sub_cap, "sub_years": oa.sub_years, "standby_fee": oa.standby_fee, "standby_min_cover": oa.standby_min_cover,
             "maintenance": oa.maintenance, "property_growth": oa.property_growth, "sell_cost": oa.sell_cost, "launch_cover": oa.launch_cover,
             "scr": ins.scr, "year_start": st.step % st.config.steps_per_year == 0},
-        "ops_info": {"review_guarantee_years": oa.review_guarantee_years, "review_max": oa.review_max, "pool": pool, "marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
+        "ops_info": {"adstock": ins.adstock, "adstock_keep": oa.adstock_keep, "price_index": _rates.price_index(st), "trust": trust(ins, st.step, st.config.dt, oa),
+                     "crowding": crowding(ins, [i for i in st.insurers.values() if i.status == "active"], oa), "review_guarantee_years": oa.review_guarantee_years, "review_max": oa.review_max, "pool": pool, "marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
                      "direct_old_age": w.market.direct_old_age, "direct_old_factor": w.market.direct_old_factor, "broker_pref": w.market.broker_pref,
                      "grad_output": oa.grad_output, "inflation": oa.inflation, "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
                      "medical_full": oa.medical_full, "medical_simplified": oa.medical_simplified, "decline_threshold": oa.decline_threshold, "rate_threshold": oa.rate_threshold, "rate_share": oa.rate_share, "rate_cap": oa.rate_cap, "rate_decline": oa.rate_decline,
@@ -391,7 +393,7 @@ def staffing_view(st, ins) -> dict:
     return {"founders": ops.founders, "tenure_avg": {r: (ops.tenure[r] / ops.staff[r] if ops.staff[r] else 0.0) for r in ROLES},
             "boost": {r: experience_boost(ops, oa, r) for r in ROLES}, "exp_gain": oa.exp_gain, "exp_tau": oa.exp_tau,
             "raise_rate": ops.raise_rate, "last_raise": ops.last_raise,
-            "inflation_now": _rates.inflation(st), "market_growth_last_year": (idx / _rates.price_index(st, max(st.step - st.config.steps_per_year, 0)) - 1.0) if st.step >= st.config.steps_per_year else None,
+            "inflation_now": _rates.inflation_yoy(st), "market_growth_last_year": (idx / _rates.price_index(st, max(st.step - st.config.steps_per_year, 0)) - 1.0) if st.step >= st.config.steps_per_year else None,
             "next_round_in": (-(st.step - st.start_step)) % st.config.steps_per_year or (st.config.steps_per_year if st.step == st.start_step else 0), "steps_per_year": st.config.steps_per_year,
             "quit_base": dict(oa.quit_base), "pay_sens": oa.pay_sensitivity, "pay": ops.pay, "study": ops.study, "events": ops.staff_events,
             "market_pay": {r: oa.salary(r) * idx for r in ROLES},
@@ -458,7 +460,7 @@ def rate_view() -> str:
     return _dumps({
         "step": k, "dt": st.config.dt, "short_rate": _rates.short_rate(st), "asset_yield": _rates.asset_yield(st), "prime": _rates.prime(st),
         "long_run_yield": ra.theta + ra.asset_spread, "asset_spread": ra.asset_spread, "kappa": ra.kappa, "sigma": ra.sigma,
-        "history": _rates.history(st), "inflation": _rates.inflation(st), "inflation_history": _rates.inflation_history(st),
+        "history": _rates.history(st), "inflation": _rates.inflation_yoy(st), "inflation_history": _rates.inflation_history(st),
         "price_index": _rates.price_index(st), "inflation_long_run": ra.infl_a + ra.infl_b * ra.theta, "outlook": fc, "outlook_step": bought, "outlook_fee": st.world.ops.fee_rate_outlook,
     })
 
@@ -634,7 +636,7 @@ def market_view(top: int = 5) -> str:
     return _dumps(ov)
 
 
-SAVE_VERSION = 2  # 2: new valuation and share price rules (22 Dec 2026); older saves would replay into a different game
+SAVE_VERSION = 3  # 3: marketing memory, trust, the fuller SCR, endowments, rising cover (22 Dec 2026); older saves would replay into a different game
 
 
 def save() -> str:

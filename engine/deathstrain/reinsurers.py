@@ -45,6 +45,9 @@ class ReinsAssumptions:
     lgd: float = assumption(0.5, "A-REINS-LGD", "Counterparty default: loss given default on the sum at risk ceded")
     retention_floor: float = assumption(3_000_000.0, "A-REINS-RETFLOOR", "Most cover you may keep on one life without more capital (rand): the lowest the retention limit goes")
     retention_share: float = assumption(0.03, "A-REINS-RETSHARE", "Retention limit as a share of your own funds (assets less reserves); the limit is the larger of this and the floor")
+    scr_level: float = assumption(0.15, "A-SCR-LEVEL", "SCR mortality level stress: a lasting rise in death rates (the standard formula's 15%)")
+    scr_level_years: float = assumption(5.0, "A-SCR-LEVELYEARS", "Years of expected claims the level stress is charged on")
+    scr_cat: float = assumption(0.0015, "A-SCR-CAT", "SCR pandemic stress: extra deaths as a share of the sum at risk (1.5 per 1,000, the European figure; South African standard not checked)")
     fin_advance: float = assumption(0.80, "A-REINS-FINADV", "Financing quota share: first-year allowance as a share of the ceded first-year premium")
     fin_spread: float = assumption(0.04, "A-REINS-FINSPREAD", "Financing quota share: interest charged on the unrecouped allowance, over prime")
     fin_term: int = assumption(20, "A-REINS-FINTERM", "Financing quota share: term in steps (five years); the balance left at the end is repaid in cash")
@@ -198,15 +201,24 @@ def retained_amount(treaties: list[Treaty], step: int, S: np.ndarray, product: n
     return np.maximum(kept - layer, 0.0)
 
 
-def retention_limit(ins, ra: ReinsAssumptions = RA) -> float:
-    """The most cover the insurer may keep on one life (rand)."""
-    return max(ra.retention_floor, ra.retention_share * max(ins.assets - ins.reserves, 0.0))
+def retention_limit(ins, ra: ReinsAssumptions = RA, index: float = 1.0) -> float:
+    """The most cover the insurer may keep on one life (rand). The floor rises with the price level `index`."""
+    return max(ra.retention_floor * index, ra.retention_share * max(ins.assets - ins.reserves, 0.0))
+
+
+def life_scr(q_next: np.ndarray, dsar: np.ndarray, spy: int, ra: ReinsAssumptions = RA) -> float:
+    """The life part of the SCR: one year's bad luck in the number of deaths, a lasting rise in death rates and a
+    pandemic, added in quadrature. q_next and dsar are per policy for one step."""
+    vol = math.sqrt(spy) * scr_proxy(q_next, dsar)
+    level = ra.scr_level * ra.scr_level_years * spy * float((q_next * dsar).sum())
+    cat = ra.scr_cat * float(dsar.sum())
+    return math.sqrt(vol ** 2 + level ** 2 + cat ** 2)
 
 
 def net_scr(treaties: list[Treaty], step: int, q_next: np.ndarray, S: np.ndarray, dsar: np.ndarray, product: np.ndarray,
             codes: tuple[str, ...], spy: int, ra: ReinsAssumptions = RA) -> dict:
     """The SCR net of reinsurance. Returns gross, net (before the counterparty charge), counterparty, scr (net + counterparty)."""
-    gross = scr_proxy(q_next, dsar)
+    gross = life_scr(q_next, dsar, spy, ra)
     act = _active(treaties, step)
     if not act or S.size == 0:
         return {"gross": gross, "net": gross, "counterparty": 0.0, "scr": gross}
@@ -217,7 +229,7 @@ def net_scr(treaties: list[Treaty], step: int, q_next: np.ndarray, S: np.ndarray
         if tr.kind == "xol_per_risk":
             xol += np.where(_cover(tr, product, codes), np.minimum(np.maximum(claim - tr.retention, 0.0), tr.limit), 0.0)
     net_dsar = np.maximum(kept * dsar - xol, 0.0)
-    net = scr_proxy(q_next, net_dsar)
+    net = life_scr(q_next, net_dsar, spy, ra)
     ceded = float((dsar - net_dsar).sum())
     for tr in act:  # a stop-loss takes its layer off the stress claim of the year (spread over the steps by sqrt(spy))
         if tr.kind == "aggregate_xol":
@@ -225,7 +237,7 @@ def net_scr(treaties: list[Treaty], step: int, q_next: np.ndarray, S: np.ndarray
             mu = spy * float((q_next * claim)[cov].sum())
             sd = math.sqrt(spy) * math.sqrt(float((q_next * (1.0 - q_next) * claim * claim)[cov].sum()))
             layer = lambda x: min(max(x - tr.retention, 0.0), tr.limit)  # noqa: E731
-            credit = (layer(mu + SCR_Z * sd) - layer(mu)) / math.sqrt(spy)
+            credit = layer(mu + SCR_Z * sd) - layer(mu)
             credit = min(credit, net)
             net -= credit
             ceded += credit

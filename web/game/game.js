@@ -17,7 +17,8 @@ import { collectDecisions, loadDecisions, openFeature, openSection, resetDraft, 
 import { offerUnlocks, pendingUnlocks } from "./unlock-tours.js";
 import { $, F2, HEART, ICON, N, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
-const AUTOSAVE = "deathstrain.autosave.v1";
+const AUTOSAVE = "deathstrain.autosave.v3";  // bumped with SAVE_VERSION: older saves would replay into a different game
+try { localStorage.removeItem("deathstrain.autosave.v1"); } catch {}
 const SCREENS = {
   start: ["New game", "Set up the world and your rivals", "Start"],
   play: ["Your insurer at a glance", "How the company stands after the last quarter", "Play"],

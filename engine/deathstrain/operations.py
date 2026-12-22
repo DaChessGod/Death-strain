@@ -121,7 +121,14 @@ class OpsAssumptions:
          ("large", 7, 5, 1_500_000.0, 800.0), ("head_office", 12, 6, 4_000_000.0, 700.0)),
         "A-OPS-OFFICES", "Office sizes (Devon, 13 Dec): (name, qualified leaders a team may have, juniors per leader, moving cost, rent per desk per month); a desk for every person the office allows, plus head office")
     broker_fee: float = assumption(500_000.0, "A-OPS-BROKERFEE", "One-off broker agreement signing fee")
-    marketing_m0: float = assumption(250_000.0, "A-OPS-M0", "Marketing scale M0 (rand a quarter): reach is 1 - exp(-M/M0)")
+    marketing_m0: float = assumption(1_250_000.0, "A-OPS-M0", "Marketing scale M0 (rand a quarter): reach is 1 - exp(-adstock/(M0 x crowding))")
+    adstock_keep: float = assumption(0.6, "A-OPS-ADKEEP", "Share of last quarter's advertising people still remember")
+    trust_start: float = assumption(0.5, "A-OPS-TRUST0", "Share of shoppers who will consider a brand-new insurer (both channels)")
+    trust_years: float = assumption(2.5, "A-OPS-TRUSTYEARS", "Years of trading that close 63% of the trust gap")
+    incumbent_years: float = assumption(5.0, "A-OPS-INCYEARS", "Years the established insurers have already traded when the game starts")
+    crowd_norm: float = assumption(1_000_000.0, "A-OPS-CROWD", "Rivals' average adstock (rand a quarter) that counts as normal advertising")
+    crowd_min: float = assumption(0.5, "A-OPS-CROWDMIN", "Floor on rivals' advertising relative to normal (the factor on M0 is its square root)")
+    crowd_max: float = assumption(2.0, "A-OPS-CROWDMAX", "Cap on rivals' advertising relative to normal (the factor on M0 is its square root)")
     brand_b0: float = assumption(1_000_000.0, "A-BRAND-B0", "Brand-building scale (rand a quarter): effort is 1 - exp(-B/B0)")
     brand_build: float = assumption(0.5, "A-BRAND-BUILD", "Awareness gained a year at full effort, as a share of the gap to 1")
     brand_decay: float = assumption(0.3, "A-BRAND-DECAY", "Share of awareness that fades each year without spending")
@@ -266,19 +273,40 @@ def next_awareness(ins: Insurer, dt: float, oa: OpsAssumptions) -> float:
     return float(a + (1.0 - a) * (1.0 - np.exp(-oa.brand_build * effort * dt)))
 
 
-def marketing_factor(ins: Insurer, dt: float, oa: OpsAssumptions) -> float:
-    """1 - exp(-M/M0) with M and M0 both per quarter (so dt does not change the reach)."""
-    return float(1.0 - np.exp(-ins.marketing_budget / (oa.marketing_m0 * dt * 4.0)))
+def next_adstock(ins: Insurer, k: int, dt: float, oa: OpsAssumptions, index: float) -> float:
+    """Advertising people still remember (rand a quarter, in the game's first-day money): last quarter's memory
+    fades and this quarter's budget adds to it. A constant budget gives adstock = budget / price index."""
+    keep = oa.adstock_keep ** (dt * 4.0)
+    return keep * ins.adstock + (1.0 - keep) * ins.marketing_budget / (index * dt * 4.0)
 
 
-def marketing_factor_by_age(ins: Insurer, ages: np.ndarray, dt: float, oa: OpsAssumptions) -> np.ndarray:
-    """Direct reach factor of each person: the budget is spread over the age bands by the aim shares, so band b gets
-    M x 5 x share_b (an even aim gives every band exactly marketing_factor). Aiming at one band lifts its reach and
-    starves the others: the factor is concave in spend, so the gain is smaller than the loss only when reach is not
-    yet saturated."""
+def trust(ins: Insurer, k: int, dt: float, oa: OpsAssumptions) -> float:
+    """Share of shoppers willing to consider a company this young, on both channels. It grows with years of
+    trading, and brand awareness shortens the wait."""
+    years = max(0, k - ins.opened_step) * dt
+    return 1.0 - (1.0 - oa.trust_start) * float(np.exp(-years / oa.trust_years)) * (1.0 - ins.awareness)
+
+
+def crowding(ins: Insurer, open_ins: list, oa: OpsAssumptions) -> float:
+    """How much harder it is to be noticed when rivals advertise a lot: the factor on the marketing scale."""
+    others = [i.adstock for i in open_ins if i.id != ins.id and i.channels_on["direct"]]
+    level = (np.mean(others) if others else 0.0) / oa.crowd_norm
+    return float(np.sqrt(np.clip(level, oa.crowd_min, oa.crowd_max)))
+
+
+def marketing_factor(ins: Insurer, dt: float, oa: OpsAssumptions, crowd: float = 1.0) -> float:
+    """Direct reach factor 1 - exp(-adstock / (M0 x crowding)) of an even aim."""
+    return float(1.0 - np.exp(-ins.adstock / (oa.marketing_m0 * crowd)))
+
+
+def marketing_factor_by_age(ins: Insurer, ages: np.ndarray, dt: float, oa: OpsAssumptions, crowd: float = 1.0) -> np.ndarray:
+    """Direct reach factor of each person: the adstock is spread over the age bands by the aim shares, so band b
+    gets A x 5 x share_b (an even aim gives every band exactly marketing_factor). Aiming at one band lifts its
+    reach and starves the others: the factor is concave in spend, so the gain is smaller than the loss only when
+    reach is not yet saturated."""
     band = np.searchsorted([hi for _, hi in AGE_BANDS], ages, side="right").clip(0, len(AGE_BANDS) - 1)
-    spend = ins.marketing_budget * len(AGE_BANDS) * np.asarray(ins.marketing_age)[band]
-    return 1.0 - np.exp(-spend / (oa.marketing_m0 * dt * 4.0))
+    spend = ins.adstock * len(AGE_BANDS) * np.asarray(ins.marketing_age)[band]
+    return 1.0 - np.exp(-spend / (oa.marketing_m0 * crowd))
 
 
 # ---------------------------------------------------------------------------

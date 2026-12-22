@@ -98,12 +98,12 @@ def runoff_annuity(n_years: int, rate: float) -> float:
 
 
 def embedded_value(net_worth: float, v_held: float, v_best: float, scr: float, runoff_years: int,
-                   asset_yield: float, rdr: float = COST_OF_EQUITY, tax: float = TAX_RATE, lapse: float = 0.0) -> ShareReport:
+                   asset_yield: float, rdr: float = COST_OF_EQUITY, tax: float = TAX_RATE, lapse: float = 0.0, savings: float = 0.0) -> ShareReport:
     """EV and its parts (module docstring). Returns a ShareReport with the EV fields filled in."""
     a = runoff_annuity(runoff_years, lapse_loaded_rate(rdr, lapse))
     r = ShareReport(net_worth=net_worth, v_held=v_held, v_best=v_best, runoff_years=runoff_years, runoff_annuity=a)
     r.vif_before_costs = (1 - tax) * (v_held - v_best)
-    r.cost_of_reserves = (1 - tax) * (rdr - asset_yield) * v_held * a
+    r.cost_of_reserves = (1 - tax) * (rdr - asset_yield) * (v_held - savings) * a
     r.cost_of_capital = (rdr - asset_yield * (1 - tax)) * scr * a
     r.vif = r.vif_before_costs - r.cost_of_reserves - r.cost_of_capital
     r.ev = net_worth + r.vif

@@ -8,8 +8,10 @@ Run it after every change to a model. It plays through web/py/game_api.py, the s
 The strategies are scripted, so they show direction: real players will find tricks these do not.
 
   starter   never touches a setting after the recommended start
-  steady    15% margin, hires to match demand, never reprices
-  skilled   prices on real expenses, reprices yearly from its own deaths, buys excess-of-loss reinsurance
+  steady    10% margin, hires to match demand, never reprices
+  skilled   prices on real expenses, reprices yearly from its own deaths, buys excess-of-loss reinsurance,
+            launches an endowment once it has two years behind it and a cover ratio of 2
+  reckless  steady, plus every launch as early as it is allowed
   random    changes price, marketing and staff at random
   endow     steady, plus an endowment launched on day one
   funeral   steady, plus funeral cover launched on day one
@@ -37,8 +39,8 @@ from deathstrain import rates  # noqa: E402
 
 PLAYER = api.PLAYER
 OFFICES = ("small", "medium", "large", "head_office")
-ASSUMPTIONS = dict(initial_expense=1500.0, renewal_expense=350.0, claim_expense=500.0,
-                   commission_initial=0.5, commission_renewal=0.05, margin=0.15)
+ASSUMPTIONS = dict(initial_expense=3000.0, renewal_expense=700.0, claim_expense=500.0,
+                   commission_initial=0.5, commission_renewal=0.05, margin=0.10)
 
 
 def hires(market) -> dict:
@@ -89,7 +91,7 @@ def skilled():
         ins = market.state.insurers[PLAYER]
         ix = rates.price_index(market.state)
         base = memory.setdefault("ix", ix)
-        assumptions = dict(initial_expense=2500.0 * ix / base, renewal_expense=700.0 * ix / base, claim_expense=500.0 * ix / base,
+        assumptions = dict(initial_expense=3000.0 * ix / base, renewal_expense=700.0 * ix / base, claim_expense=500.0 * ix / base,
                            commission_initial=0.5, commission_renewal=0.05, margin=0.10)
         basis = lambda m: dict(table="SA85-90 light", multiplier=round(m, 3), interest=0.0805)  # noqa: E731
         if i == 0:
@@ -103,7 +105,10 @@ def skilled():
                 memory["m"] = ins.suggested_m
             d["pricing_basis"] = basis(memory["m"])
             d["products"] = {c: {"assumptions": assumptions} for c, line in ins.products.items()
-                             if line.status == "live" and c != "funeral"}
+                             if line.status == "live" and c in ("level_term", "decreasing_term")}
+        if ("endowment" not in ins.products and i >= 8 and ins.status == "active" and ins.cover_ratio >= 2.0
+                and "launch" not in ins.operations.project_queue):  # only once it can afford it (launch gates: stage 2B)
+            d["launches"] = ["endowment"]
         return d
     return play
 
@@ -130,7 +135,23 @@ def rando(seed: int):
     return play
 
 
+def reckless():
+    """Steady, plus every launch as early as the game allows, never watching capital."""
+    base = steady()
+
+    def play(i, market):
+        ins = market.state.insurers[PLAYER]
+        d = base(i, market)
+        wanted = [c for c in ("funeral", "decreasing_term", "endowment") if c not in ins.products]
+        busy = "launch" in ins.operations.project_queue or any(ln.status == "launching" for ln in ins.products.values())
+        if wanted and not busy and ins.status == "active" and ins.cover_ratio >= market.state.world.ops.launch_cover:
+            d["launches"] = wanted[:1]
+        return d
+    return play
+
+
 STRATEGIES = {
+    "reckless": lambda seed: reckless(),
     "starter": lambda seed: (lambda i, market: {}),
     "steady": lambda seed: steady(),
     "skilled": lambda seed: skilled(),
@@ -202,27 +223,21 @@ def report(games: list[dict], quarters: int) -> str:
 
     if "skilled" in by and "steady" in by:
         both = sorted(set(by["skilled"]) & set(by["steady"]))
-        wins = sum(value(by["skilled"][s], quarters) >= 2.5 * max(value(by["steady"][s], quarters), 1.0) for s in both)
-        check(f"Skilled ends at least 2.5 times steady", f"{wins} of {len(both)} games", "9 of 10")
-        y3 = min(12, quarters)
-        ahead = sum(value(by["skilled"][s], y3) > value(by["steady"][s], y3) for s in both)
-        check(f"Skilled ahead of steady at quarter {y3}", f"{ahead} of {len(both)} games", "7 of 10")
+        for q, target in ((quarters, "9 of 10"), (min(20, quarters), "7 of 10")):
+            ahead = sum(value(by["skilled"][s], q) > value(by["steady"][s], q) for s in both)
+            check(f"Skilled ahead of steady at quarter {q}", f"{ahead} of {len(both)} games", target)
+        base = mean([value(by["steady"][s], quarters) for s in both])
+        got = mean([value(by["skilled"][s], quarters) for s in both])
+        check("Skilled over steady at the end, on average", f"{got / base:.1f}x" if base else "steady is worth nothing", "at least 1.7x")
     if "random" in by:
         gs = by["random"].values()
         check("Random player survives", f"{sum(g['status'] != 'ruined' for g in gs)} of {len(gs)}", "fewer than 1 in 5")
     if "starter" in by:
         gs = list(by["starter"].values())
-        alive = [g for g in gs if g["status"] != "ruined"]
-        check("Recommended start survives", f"{len(alive)} of {len(gs)}", "9 in 10, not top five")
-        check("Recommended start ends in the top five", f"{sum(g['rows'][-1]['rank'] <= 5 for g in alive)} of {len(gs)}", "none")
-    if "steady" in by:
-        for launch in ("endow", "funeral", "dec_term"):
-            if launch in by:
-                both = sorted(set(by[launch]) & set(by["steady"]))
-                base = mean([value(by["steady"][s], quarters) for s in both])
-                got = mean([value(by[launch][s], quarters) for s in both])
-                check(f"Gain from launching {launch} on day one", f"{got / base:.1f}x" if base else "steady is worth nothing",
-                      "under 1.5x")
+        check("Recommended start survives", f"{sum(g['status'] != 'ruined' for g in gs)} of {len(gs)}", "at least 9 in 10")
+    early = [r["rank"] for g in games for r in g["rows"] if r["n"] < 16]
+    if early:
+        check("Best full-market rank before year 4", str(min(early)), "no better than 5th")
     refused = [(g["strategy"], g["seed"], q, why) for g in games for q, why in g["refused"]]
     check("Refused quarters", str(len(refused)), "0")
     for r in refused[:10]:

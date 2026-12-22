@@ -6,7 +6,7 @@ import { q, tip } from "./decisions-help.js";
 
 export const bandLabel = ([lo, hi]) => `${lo}-${hi === 66 ? 65 : hi - 1}`;
 const num = (id, d = 0) => { const x = parseFloat($(id)?.value); return isFinite(x) ? x : d; };
-const reach = (v, m, share) => 1 - Math.exp(-(m * v.age_bands.length * share) / v.ops_info.marketing_m0);
+const reach = (v, m, share) => { const o = v.ops_info, a = o.adstock_keep * o.adstock + (1 - o.adstock_keep) * m / o.price_index; return 1 - Math.exp(-(a * v.age_bands.length * share) / (o.marketing_m0 * o.crowding)); };
 
 const PRICE_HELP = `<b>Price by age band</b><p>Multiplies your rate card for one band of entry ages, on top of the premium level above. Under 1 is cheaper and wins more of that band; over 1 earns more per policy but sells less. Rivals can do the same, and some already price older or younger ages differently.</p><p class='note'>Only new policies are affected: in-force premiums stay as sold.</p>`;
 const AIM_HELP = `<b>Aim your marketing</b><p>Your budget is spread evenly over the age bands unless you aim it. Aiming at one band raises its reach and cuts the others. Marketing only changes direct reach: brokers reach everyone alike.</p>`;

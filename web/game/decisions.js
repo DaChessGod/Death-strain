@@ -179,9 +179,9 @@ function syncScale(e) {
 }
 
 const PRESETS = {
-  starter: { margin: 0.15, budget: 1_000_000, broker: true, direct: true, sign: true, office: "large", note: "Recommended starter: a 15% margin, R1m marketing, both channels with a broker agreement, a larger office." },
-  cautious: { margin: 0.2, budget: 500_000, broker: false, direct: true, sign: false, office: "", note: "Cautious: a higher margin, modest marketing, direct only. Grows slowly and keeps capital." },
-  growth: { margin: 0.08, budget: 3_000_000, broker: true, direct: true, sign: true, office: "large", note: "Aggressive growth: thin margin, heavy marketing, both channels. Sells fast; watch capital and A/E." },
+  starter: { margin: 0.1, budget: 1_000_000, broker: true, direct: true, sign: true, office: "large", note: "Recommended starter: a 10% margin, R1m marketing, both channels with a broker agreement, a larger office." },
+  cautious: { margin: 0.15, budget: 500_000, broker: false, direct: true, sign: false, office: "", note: "Cautious: a higher margin, modest marketing, direct only. Grows slowly and keeps capital." },
+  growth: { margin: 0.03, budget: 3_000_000, broker: true, direct: true, sign: true, office: "large", note: "Aggressive growth: thin margin, heavy marketing, both channels. Sells fast; watch capital and A/E." },
 };
 function applyPreset(name) {
   const p = PRESETS[name]; if (!p) return;

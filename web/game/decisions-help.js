@@ -34,13 +34,13 @@ export const tableHelp = (name) => {
 // ---------- starter presets ----------
 export const PRESET_INFO = {
   starter: { name: "Recommended starter", idea: "Get a normal, balanced business going.",
-    why: "A 15% margin is the game's own starting price list, R1m of marketing is enough reach for a start-up, and both channels with a broker agreement open the whole market. It is meant to be a safe first quarter, not the best play.",
+    why: "A 10% margin is the game's own starting price list, R1m of marketing is enough reach for a start-up, and both channels with a broker agreement open the whole market. It is meant to be a safe first quarter, not the best play.",
     risk: "Nothing sets it apart from rivals; you win by price and reach alone." },
   cautious: { name: "Cautious", idea: "Protect capital first, grow later.",
-    why: "A fatter 20% margin and half the marketing, direct only, so fewer applications, little commission to pay and no broker fee. Each policy earns more, losses stay small, and cover stays well above the 1.5 target while you learn how your own deaths and costs behave.",
+    why: "A fatter 15% margin and half the marketing, direct only, so fewer applications, little commission to pay and no broker fee. Each policy earns more, losses stay small, and cover stays well above the 1.5 target while you learn how your own deaths and costs behave.",
     risk: "You will sell little at 20% if rivals are cheaper, and a small book gives little experience to learn from." },
   growth: { name: "Aggressive growth", idea: "Buy market share now, earn it back later.",
-    why: "An 8% margin and R3m of marketing across both channels. Cheaper than rivals fills your book quickly; policies that stay in force pay back over many years, and a big book spreads your fixed costs.",
+    why: "A 3% margin and R3m of marketing across both channels. Cheaper than rivals fills your book quickly; policies that stay in force pay back over many years, and a big book spreads your fixed costs.",
     risk: "Every new policy needs a reserve and commission up front, so cover can fall fast. Check NPV and cover in the impact preview before you run it." },
 };
 export const presetHelp = `<b>Starter presets</b> set the three key levers (and the office) in one click. Nothing is final: change any number afterwards. Choosing one shows its idea and its risk under the levers.
@@ -52,7 +52,7 @@ export function presetCard(name) {
 
 // ---------- the key levers and channels ----------
 export const TIP = {
-  margin: `<b>Margin (loading)</b><p>The profit you build into each premium, as a share of the premium. The rate card is the premium at which expected claims, expenses and commission are covered, plus this loading.</p><p class="note">Higher: more profit per policy, fewer sales. Lower: more sales, thinner profit. Rough guide: about 10 to 20%; the Market page's "fair price" is what a 10% after-tax margin looks like.</p>`,
+  margin: `<b>Margin (loading)</b><p>The profit you build into each premium, as a share of the premium. The rate card is the premium at which expected claims, expenses and commission are covered, plus this loading.</p><p class="note">Higher: more profit per policy, fewer sales. Lower: more sales, thinner profit. Rough guide: about 5 to 15%; the Market page's "fair price" is what a 10% after-tax margin looks like.</p>`,
   marketing: `<b>Marketing budget</b><p>Rand a quarter spent on reaching shoppers on the <b>direct</b> channel. Reach rises with spend, with diminishing returns, and does not help the broker channel.</p><p class="note">Spend roughly what your underwriters can process: extra applications you cannot underwrite are turned away, and you have paid for them.</p>`,
   channels: `<b>Distribution channels</b><p>How buyers find you. You can use one or both.</p>
     <p><b>Broker:</b> independent advisers who sell you to their clients. They reach many more people, especially in the higher income bands (about 60% of the top band and 2% of the lowest), and clients lapse less (about 15% a year at first, against 25% direct). They take <b>commission</b> and you need a one-off <b>agreement</b>.</p>
@@ -133,7 +133,7 @@ export function startDecisionsTour(api) {
         done: "The impact preview moves as you type. Only your draft changes until you run the quarter." } },
     { target: "#preset-label", title: "Starter presets", body: tourText({
       look: `A preset fills the key levers in one click:
-        <ul><li><b>Recommended starter</b>: 15% margin, R1m marketing, both channels.</li><li><b>Cautious</b>: 20% margin, half the marketing, direct only. Slow, safe.</li><li><b>Aggressive growth</b>: 8% margin, R3m marketing. Buys share, waits for profit.</li></ul>`,
+        <ul><li><b>Recommended starter</b>: 10% margin, R1m marketing, both channels.</li><li><b>Cautious</b>: 15% margin, half the marketing, direct only. Slow, safe.</li><li><b>Aggressive growth</b>: 3% margin, R3m marketing. Buys share, waits for profit.</li></ul>`,
       note: "Three philosophies, not the only choices. Anything in between, or a niche from the Market page, may suit your plan better." }) },
     { target: ".dec-nav", place: "right", title: "The decision tabs", body: tourText({
       look: "<b>Core</b>: Pricing, Marketing, Distribution, Underwriting, Staffing, Research and projects. <b>Advanced</b> (click to open): Reserving, Reinsurance, Loans, Office." }),

@@ -10,7 +10,8 @@ import { q, tip } from "./decisions-help.js";
 export const locked = (items, title = "Unlocks later") => `<div class="locked"><div class="lk-hd">🔒 <b>${title}</b> <span class="note">not available yet: shown so you know what to aim for</span></div>
   ${items.map((i) => `<div class="lk-item" tabindex="0" data-tip="${tip(`<b>${i.name}</b><p>${i.what}</p><p class='note'>How you might get there: ${i.how}</p>`)}"><b>${i.name}</b><span>${i.how}</span></div>`).join("")}</div>`;
 
-const reachFactor = (v, budget) => 1 - Math.exp(-budget / v.ops_info.marketing_m0);
+// reach this quarter: advertising still remembered plus this budget, against rivals' noise (operations.next_adstock)
+const reachFactor = (v, budget) => { const o = v.ops_info, a = o.adstock_keep * o.adstock + (1 - o.adstock_keep) * budget / o.price_index; return 1 - Math.exp(-a / (o.marketing_m0 * o.crowding)); };
 // People who could consider you: uninsured adults of buying age (ops_info.pool) times the chance each is reached. Reached is not bought.
 const reachRows = (v, f) => {
   const o = v.ops_info, pl = o.pool;
@@ -40,7 +41,7 @@ export function marketingPanel(v, rep) {
     <div class="mkt-grid"><div class="card inner"><div class="note">Share of shoppers your direct channel puts your cover in front of</div><div class="big" id="mkt-reach"></div><div class="note" id="mkt-abs"></div>
       <div class="note" id="mkt-marginal"></div></div>
       <div class="card inner"><div class="note">Reach at some budgets (diminishing returns)</div>${[250000, 500000, 1000000, 2000000].map((m) => `<div class="mini"><span>${R(m)}</span><b>${P(reachFactor(v, m), 0)}</b></div>`).join("")}</div></div>
-    <p class="note">Reach = 1 − e<sup>−budget ÷ ${R(o.marketing_m0)}</sup>, so the first rand works hardest. Spend beyond what your underwriters can process turns buyers away: your <b>${uw}</b> underwriter${uw === 1 ? "" : "s"} can assess about <b>${N(cap)}</b> full applications a quarter.</p>
+    <p class="note">Reach builds up: people remember ${P(o.adstock_keep, 0)} of last quarter's advertising, so steady spending counts for more than one big quarter. The first rand works hardest, rivals' advertising drowns out some of yours, and a young company is only considered by some buyers (yours: ${P(o.trust, 0)}). Spend beyond what your underwriters can process turns buyers away: your <b>${uw}</b> underwriter${uw === 1 ? "" : "s"} can assess about <b>${N(cap)}</b> full applications a quarter.</p>
     <div id="mkt-by-income"></div>
     ${lastQuarter(rep, perPolicy ? ` Marketing cost per direct policy sold: <b>${R(perPolicy)}</b> (your current budget ÷ direct sales).` : "")}
     <p class="note"><b>What to do here:</b> raise the budget until the extra reach stops being worth it, hire underwriters before you do (Staffing), and compare the cost per direct policy with what a policy is worth in the profit test.</p>

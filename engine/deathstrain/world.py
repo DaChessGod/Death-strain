@@ -30,11 +30,11 @@ class SimAssumptions:
     """Placeholders for the parts that are not built yet (market.py, operations.py)."""
 
     start_capital: float = assumption(50_000_000.0, "A-SIM-CAPITAL", "Starting capital of a new insurer (rand). Devon, 13 Dec: R100m gave SCR cover of 50 to 300 for years, so capital was never managed")
-    scr_floor: float = assumption(15_000_000.0, "A-SIM-SCRFLOOR", "Minimum SCR (rand): a licensed insurer needs a minimum amount of capital however small its book (stands in for the minimum capital requirement and the risks the mortality-only SCR leaves out: lapse, expense, operational). Placeholder: check the Prudential Standard figure")
+    scr_floor: float = assumption(15_000_000.0, "A-SIM-SCRFLOOR", "Minimum SCR (rand): a licensed insurer needs a minimum amount of capital however small its book (the rand part of the minimum capital requirement)")
     asset_yield: float = assumption(0.0805, "A-SIM-YIELD", "Long-run asset yield (long-run short rate 6.8% + 1.25%): used for valuation and as the default earned rate in the profit test. Assets actually earn the CIR path in rates.py, which reverts to it")
     rates: RateAssumptions = field(default_factory=RateAssumptions)
-    initial_expense: float = assumption(1_500.0, "A-SIM-INIT", "Actual cost of writing a policy (rand)")
-    renewal_expense: float = assumption(350.0, "A-SIM-RENEW", "Actual cost of servicing a policy (rand a year)")
+    initial_expense: float = assumption(3_000.0, "A-SIM-INIT", "Actual cost of writing a policy (rand)")
+    renewal_expense: float = assumption(700.0, "A-SIM-RENEW", "Actual cost of servicing a policy (rand a year)")
     claim_expense: float = assumption(500.0, "A-SIM-CLAIMEXP", "Actual cost of handling a claim (rand)")
     overhead: float = assumption(6_000_000.0, "A-SIM-OVERHEAD", "Unused since operations.py (head office is A-OPS-HEADOFF)")
     sum_insured_choices: tuple = assumption((250_000.0, 500_000.0, 1_000_000.0, 2_000_000.0, 5_000_000.0), "A-SIM-SA", "Sums insured of new policies (the R5m cases are above the retention limit, so they need reinsurance)")
@@ -49,8 +49,19 @@ class SimAssumptions:
     reserve_method: str = assumption("gross", "A-SIM-RESMETH", "Reserve method: gross or net")
     zeroise: bool = assumption(True, "A-SIM-ZERO", "Floor each policy's reserve at 0")
     surrender_penalty: float = assumption(0.10, "A-PT-SURR", "Surrender value of an endowment = (1 - penalty) x reserve (the same as the profit test)")
+    end_interest: float = assumption(0.05, "A-END-INTEREST", "Interest rate endowments are priced and honestly valued at: assets earn about 8%, the fund pays 30% tax")
+    end_commission_initial: float = assumption(0.25, "A-END-COMMI", "Initial commission a new endowment line starts with (share of a year's premium)")
+    end_commission_renewal: float = assumption(0.02, "A-END-COMMR", "Renewal commission a new endowment line starts with")
+    end_margin: float = assumption(0.03, "A-END-MARGIN", "Margin a new endowment line starts with")
+    savings_fee: float = assumption(0.01, "A-END-SAVFEE", "Charges on ordinary savings, taken off the asset yield (what an endowment buyer compares with)")
+    savings_tax: float = assumption(0.31, "A-END-SAVTAX", "Tax on the return of ordinary savings (what an endowment buyer compares with)")
+    escalation_cap: float = assumption(0.10, "A-SIM-ESCCAP", "Most the cover of an inflation-linked policy rises in one year")
+    scr_expense: float = assumption(0.6, "A-SCR-EXPENSE", "Expense risk SCR as a share of a year's maintenance cost (operations salaries and half the overhead)")
+    scr_op_premium: float = assumption(0.04, "A-SCR-OPPREM", "Operational risk SCR as a share of yearly premiums (not endowments)")
+    scr_op_endow: float = assumption(0.0045, "A-SCR-OPEND", "Operational risk SCR as a share of endowment reserves")
+    scr_expense_floor: float = assumption(0.25, "A-SCR-EXPFLOOR", "The SCR is never below this share of a year's expenses (the South African minimum capital requirement)")
     launch_steps: int = assumption(2, "A-SIM-LAUNCH", "Steps from launching a product to selling it, until operations.py")
-    starter_margin: float = assumption(0.15, "A-SIM-MARGIN", "Loading in the starter price list")
+    starter_margin: float = assumption(0.10, "A-SIM-MARGIN", "Loading in the starter price list")
 
     def __post_init__(self) -> None:
         if abs(sum(self.sum_insured_probs) - 1) > 1e-9 or len(self.sum_insured_probs) != len(self.sum_insured_choices):

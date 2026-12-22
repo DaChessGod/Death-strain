@@ -69,7 +69,7 @@ class BotSpec:
     marketing_age: tuple = ()  # share of direct marketing per age band (game_state.AGE_BANDS); () = spread evenly
     age_tilt: tuple = ()  # ((lo, hi, factor), ...) on rates at entry ages lo <= age < hi
     reprice_band: float = 0.03  # credibility bots reprice when m moves by more than this
-    marketing_budget: float = 250_000.0  # rand per step (a quarter): 63% of full direct reach
+    marketing_budget: float = 1_000_000.0  # rand per step (a quarter): 63% of full direct reach
     reinsure: bool = True  # buys treaties by rule (BOT_QS_SHARE, BOT_XOL)
     capital: float = 0.0  # A-SH-CAPINC: extra opening capital of an established insurer (rand)
     launch: tuple = ()  # products launched when the bot opens (research stage 6: not every bot sells the advanced ones)
@@ -137,7 +137,7 @@ class Bot:
             out["move_office_to"] = move
         return out
 
-    def _treaty(self, report: Report | None) -> tuple:
+    def _treaty(self, report: Report | None, index: float = 1.0) -> tuple:
         """The treaty to take out now (a 1-tuple), or () while one is running. The engine quotes it."""
         if not self.spec.reinsure:
             return ()
@@ -146,7 +146,7 @@ class Bot:
             return ()
         self.treaty_until = nxt + RA.term
         if self.spec.entry == "incumbent":
-            return (Treaty("xol_per_risk", retention=BOT_XOL[0], limit=BOT_XOL[1], reinsurer="best", term_steps=RA.term),)
+            return (Treaty("xol_per_risk", retention=BOT_XOL[0] * index, limit=BOT_XOL[1] * index, reinsurer="best", term_steps=RA.term),)
         return (Treaty("quota_share", share=BOT_QS_SHARE, reinsurer="best", term_steps=RA.term),)
 
     def _capital(self, report: Report, borrowing: bool) -> dict:
@@ -165,7 +165,7 @@ class Bot:
             out["issue_shares"] = need / (1.0 - ISSUE_COSTS)
         return out
 
-    def decide(self, report: Report | None, pricer: Pricer, oa=None, dt: float = 0.25) -> Decisions:
+    def decide(self, report: Report | None, pricer: Pricer, oa=None, dt: float = 0.25, index: float = 1.0) -> Decisions:
         """The bot's decisions for the coming step, from its own last Report (None at the start)."""
         if report is not None:
             self.history.append(report)
@@ -178,10 +178,10 @@ class Bot:
                 products={"level_term": ProductDecision(price_list=self._prices(pricer))},
                 pricing_basis=BasisChoice(sp.table, self.m), reserving_basis=BasisChoice(sp.table, self.m),
                 channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget, marketing_age=sp.marketing_age or None,
-                sign_broker=sp.broker, reviewable={"level_term": True} if sp.reviewable else {}, reinsure=self._treaty(None),
-                retention_programme=True if sp.entry == "incumbent" and sp.reinsure else None, launches=sp.launch)
+                sign_broker=sp.broker, reviewable={"level_term": True} if sp.reviewable else {}, reinsure=self._treaty(None, index),
+                retention_programme=True if sp.entry == "incumbent" and sp.reinsure else None, launches=sp.launch if sp.entry == "incumbent" else ())
         staffing = self._staffing(report, oa, dt) if report is not None and oa is not None else {}
-        if report is not None and (t := self._treaty(report)):
+        if report is not None and (t := self._treaty(report, index)):
             staffing["reinsure"] = t
         if report is not None:
             staffing.update(self._capital(report, "borrow_sub_loan" in staffing))
@@ -203,10 +203,10 @@ def default_rivals(n_incumbents: int = 4, n_startups: int = 8) -> list[BotSpec]:
     """Default market: 4 incumbents + 8 start-ups, all different (growth.md §2, spec §10). Counts are
     configurable; more than the 12 named here get numbered names with cycled parameters."""
     inc = [
-        BotSpec("Karoo Life", "naive", "incumbent", capital=250e6, margin=0.10, reviewable=True),
-        BotSpec("Highveld Mutual", "credibility", "incumbent", capital=350e6, margin=0.12, launch=("decreasing_term",)),
+        BotSpec("Karoo Life", "naive", "incumbent", launch=("endowment",), marketing_budget=2e6, capital=250e6, margin=0.10, reviewable=True),
+        BotSpec("Highveld Mutual", "credibility", "incumbent", marketing_budget=2.5e6, capital=350e6, margin=0.12, launch=("decreasing_term", "endowment")),
         BotSpec("Jacaranda Assurance", "naive", "incumbent", capital=100e6, margin=0.08, direct=False),
-        BotSpec("Protea Life", "credibility", "incumbent", capital=450e6, margin=0.15, launch=("endowment",), age_tilt=((18, 35, 0.9), (50, 66, 1.1)), marketing_age=(0.1, 0.2, 0.3, 0.4), reviewable=True),
+        BotSpec("Protea Life", "credibility", "incumbent", marketing_budget=2e6, capital=450e6, margin=0.15, launch=("endowment",), age_tilt=((18, 35, 0.9), (50, 66, 1.1)), marketing_age=(0.1, 0.2, 0.3, 0.4), reviewable=True),
     ]
     start = [
         BotSpec("Aloe Cover", "naive", margin=0.05, broker=False, age_tilt=((18, 40, 0.85),), marketing_age=(0.5, 0.3, 0.1, 0.1)),
@@ -259,8 +259,9 @@ class Market:
     last_reports: dict[str, Report] = field(default_factory=dict)
 
     def play(self, human: dict[str, Decisions] | None = None) -> dict[str, Report]:
+        from deathstrain import rates
         pricer = make_pricer(self.state)
-        decisions = {n: b.decide(self.last_reports.get(n), pricer, self.state.world.ops, self.state.config.dt) for n, b in self.bots.items()
+        decisions = {n: b.decide(self.last_reports.get(n), pricer, self.state.world.ops, self.state.config.dt, rates.price_index(self.state)) for n, b in self.bots.items()
                      if n in self.state.insurers}
         for n, b in self.bots.items():  # credibility bots price by factor once their own book has the deaths for it (the same data gate as the player)
             if b.spec.kind == "credibility" and n in decisions and n in self.state.insurers and (ld := bot_loadings(self.state, self.state.insurers[n])):
@@ -292,6 +293,8 @@ def new_market_game(config: GameConfig, seed: int, inputs, players: tuple[str, .
             i_ = state.insurers[r.name]
             i_.operations.uw_menu = dict(BOT_MENUS[r.entry])
             i_.assets += r.capital
+            if r.entry == "incumbent":
+                i_.opened_step = -round(state.world.ops.incumbent_years / cfg.dt)
             i_.shareholding.price = i_.assets / i_.shareholding.shares
             i_.shareholding.ev_history, i_.shareholding.spare_history = [i_.assets], [i_.assets]
     # an insurer that is not open yet must not sell: only incumbents exist during the warm-up

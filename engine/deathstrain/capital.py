@@ -6,6 +6,8 @@ Claude-assisted (13 Dec 2026): written in the "Merge batch and build the game lo
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 SCR_Z = 2.576  # one-sided 99.5% normal quantile
@@ -20,6 +22,13 @@ def scr_proxy(q_step: np.ndarray, dsar: np.ndarray) -> float:
 
 SETOFF_FLOOR = 1_000_000.0  # A-TAX-CAP: assessed loss set-off is capped at max(R1m, 80% of taxable income)
 SETOFF_SHARE = 0.80
+
+
+def scr_total(life: float, parts: dict) -> float:
+    """The SCR from a life amount (net of reinsurance) and the other pieces in Insurer.scr_parts: life, interest and
+    expense risk in quadrature, plus operational risk, and never below the minimum."""
+    basic = math.sqrt(life ** 2 + parts.get("interest", 0.0) ** 2 + parts.get("expense", 0.0) ** 2)
+    return max(basic + parts.get("operational", 0.0), parts.get("minimum", 0.0))
 
 
 def tax_due(taxable_profit: float, assessed_loss: float, floor: float = SETOFF_FLOOR) -> tuple[float, float]:
