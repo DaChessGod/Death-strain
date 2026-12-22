@@ -238,7 +238,7 @@ async function main() {
   $("decisions").addEventListener("click", (e) => { if (e.target.closest("[data-act=run]")) runQuarter(); });
   // Metric explainers link here: document.dispatchEvent(new CustomEvent("model", { detail: { section: "tax", tag: "A-TAX-CAP" } }))
   document.addEventListener("model", (e) => confirmGo("Model · the assumptions and formulas behind this number", async () => { closeMaths(); show("model"); await showModel(py, e.detail ?? {}); }));
-  document.addEventListener("goto", (e) => confirmGo(where(e.detail.screen, e.detail.section) + (e.detail.segment ? ` · pricing for ages ${e.detail.segment.age_band}` : ""), async () => { show(e.detail.screen); if (e.detail.screen !== "decisions") return; await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); if (e.detail.segment) showSegment(e.detail.segment); }));
+  document.addEventListener("goto", (e) => confirmGo(where(e.detail.screen, e.detail.section) + (e.detail.segment ? ` · pricing for ages ${e.detail.segment.age_band}` : ""), async () => { show(e.detail.screen); if (e.detail.screen !== "decisions") return; await loadDecisions(py); if (e.detail.section === "projects") openFeature("projects", e.detail.tab); else if (e.detail.section) openSection(e.detail.section); if (e.detail.segment) showSegment(e.detail.segment); }));
   // sidebar: full or icon-only, remembered
   const side = (on) => { document.body.classList.toggle("collapsed", on); $("collapse").innerHTML = ICON.collapse + `<span>${on ? "Expand" : "Collapse"}</span>`; try { localStorage.setItem("deathstrain.side", on ? "1" : "0"); } catch {} };
   $("collapse").onclick = () => side(!document.body.classList.contains("collapsed"));

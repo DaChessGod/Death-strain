@@ -13,7 +13,7 @@ const UNLOCK = [
 ];
 
 const lock = (lvl, what) => `<div class="card"><h3>🔒 Locked: needs model level ${lvl}</h3><p class="note">${what}</p>
-  <p><button class="ghost" data-goto="projects">Plan a model upgrade →</button></p></div>`;
+  <p><button class="ghost" data-goto="projects" data-tab="projects">Plan a model upgrade →</button></p></div>`;
 
 export async function runProfit(pyWorker) {
   py = pyWorker;
@@ -36,7 +36,7 @@ function draw() {
   out.innerHTML = `<div class="tabs">${TABS.map(([id, t]) => `<button class="subnav tab" data-tab="${id}" aria-current="${id === tab}">${t}</button>`).join("")}</div><div id="pt-tab"></div>`;
   out.onclick = (e) => {
     const t = e.target.closest("[data-tab]"); if (t) { tab = t.dataset.tab; draw(); }
-    const g = e.target.closest("[data-goto]"); if (g) document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions", section: g.dataset.goto } }));
+    const g = e.target.closest("[data-goto]"); if (g) document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "decisions", section: g.dataset.goto, tab: g.dataset.tab } }));
   };
   $("pt-tab").innerHTML = { overview, cashflow, stress, newbiz, upgrades }[tab]();
 }
@@ -115,5 +115,5 @@ function upgrades() {
   return `<div class="card"><div class="hd"><h3>Model upgrades</h3><span class="note">your level: ${lvl}</span></div>
     <table><tbody>${UNLOCK.map(([n, t], i) => `<tr><td style="white-space:nowrap"><b class="${i <= lvl ? "up" : "flat"}">${i <= lvl ? "✓" : "🔒"} ${n}</b></td><td style="text-align:left">${t}</td></tr>`).join("")}</tbody></table>
     <p class="note">Each upgrade is an actuarial project: it needs a free product actuary and takes about a quarter each. Queue now: ${queue.join(", ") || "empty"}.</p>
-    ${lvl < 2 ? `<p><button data-goto="projects">Plan a model upgrade →</button></p>` : `<p class="up">You have every level.</p>`}</div>`;
+    ${lvl < 2 ? `<p><button data-goto="projects" data-tab="projects">Plan a model upgrade →</button></p>` : `<p class="up">You have every level.</p>`}</div>`;
 }
