@@ -489,11 +489,17 @@ def quote_book(state: State, ins: Insurer, k: int) -> Book:
     return Book(pol.sum_insured[mine].astype(float), pol.premium[mine].astype(float), np.minimum(q, 1.0), pol.product[mine].astype(int), codes)
 
 
+def savings_return(state, k) -> float:
+    """What ordinary savings pay a year after charges and tax, from the asset yield over the last year (nearest 0.5%)."""
+    s = state.world.sim
+    y = np.mean([rates.asset_yield(state, max(k - j, 0)) for j in range(state.config.steps_per_year)])
+    return round((y - s.savings_fee) * (1 - s.savings_tax) * 200) / 200
+
+
 def savings_reference(state, k):
     """Premium per R1,000 that would buy the same benefits if the money earned the after-tax return on ordinary savings."""
     w, dt = state.world, state.config.dt
-    y = np.mean([rates.asset_yield(state, max(k - j, 0)) for j in range(state.config.steps_per_year)])
-    alt = round((y - w.sim.savings_fee) * (1 - w.sim.savings_tax) * 200) / 200  # nearest 0.5%
+    alt = savings_return(state, k)
     key = ("sav", alt)
     if key not in w.table_cache:
         t = "SA85-90 light" if "SA85-90 light" in w.bases else next(iter(w.bases))

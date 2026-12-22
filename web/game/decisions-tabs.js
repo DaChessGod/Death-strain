@@ -5,6 +5,7 @@ import { teamBar, teamNext, workLists } from "./staff-work.js";
 import { INCOME } from "./market.js";
 import { COLORS, lineChart } from "./charts.js";
 import { $, N, P, R, Rm } from "./ui.js";
+import { marketCard, syncMarketCard, wageTarget } from "./decisions-growth.js";
 import { q, tip } from "./decisions-help.js";
 
 /** A block of "locked" teasers. items: [{ name, what, how }]. These are planned or documented ideas, not built. */
@@ -43,6 +44,7 @@ export function marketingPanel(v, rep) {
       <div class="note" id="mkt-marginal"></div></div>
       <div class="card inner"><div class="note">Reach at some budgets (diminishing returns)</div>${[250000, 500000, 1000000, 2000000].map((m) => `<div class="mini"><span>${R(m)}</span><b>${P(reachFactor(v, m), 0)}</b></div>`).join("")}</div></div>
     <p class="note">Reach builds up: people remember ${P(o.adstock_keep, 0)} of last quarter's advertising, so steady spending counts for more than one big quarter. The first rand works hardest, rivals' advertising drowns out some of yours, and a young company is only considered by some buyers (yours: ${P(o.trust, 0)}). Spend beyond what your underwriters can process turns buyers away: your <b>${uw}</b> underwriter${uw === 1 ? "" : "s"} can assess about <b>${N(cap)}</b> full applications a quarter.</p>
+    ${marketCard(v, rep)}
     <div id="mkt-by-income"></div>
     ${lastQuarter(rep, perPolicy ? ` Marketing cost per direct policy sold: <b>${R(perPolicy)}</b> (your current budget ÷ direct sales).` : "")}
     <p class="note"><b>What to do here:</b> raise the budget until the extra reach stops being worth it, hire underwriters before you do (Staffing), and compare the cost per direct policy with what a policy is worth in the profit test.</p>
@@ -51,13 +53,14 @@ export function marketingPanel(v, rep) {
       <div style="display:flex;gap:.8rem;align-items:center"><input id="brand-r" type="range" min="0" max="3000000" step="50000" value="${v.brand_budget ?? 0}" style="flex:1;padding:0">
         <span class="inp"><input id="m-brand" type="number" step="50000" min="0" value="${v.brand_budget ?? 0}" style="width:8rem"><em>R a quarter</em></span></div>
       <div class="mkt-grid"><div><div class="note">Awareness now</div><div class="big">${P(v.awareness ?? 0, 0)}</div></div><div><div class="note">At this spend it settles near</div><div class="big" id="brand-steady"></div><div class="note" id="brand-lift"></div></div></div></div>
-    ${locked([{ name: "Spread marketing across products", what: "Today you sell one product, so all the budget goes to it. With several products you will split the budget between them.", how: "launch a second product (product actuary, Staffing; launch needs cover of at least 1.5)" },
+    ${locked([{ name: "Spread marketing across products", what: "Today you sell one product, so all the budget goes to it. With several products you will split the budget between them.", how: "launch a second product: launching needs a product actuary, a year of trading and SCR cover of 1.5 after the fee" },
       { name: "Consumer research", what: "Find out how buyers react to price for each product, so you can price with less guessing.", how: "a research purchase tied to model upgrades (planned)" }])}`;
 }
 export function syncMarketing(v) {
   if (!$("mkt-amt")) return;
   const m = parseFloat($("m-budget").value) || 0, f = reachFactor(v, m), o = v.ops_info;
   $("mkt-amt").textContent = R(m);
+  syncMarketCard(v, m);
   $("mkt-reach").textContent = P(f, 0);
   $("mkt-marginal").textContent = `The next R100,000 adds about ${(100 * (reachFactor(v, m + 100000) - f)).toFixed(1)} points of reach.`;
   const rows = reachRows(v, f);
@@ -170,7 +173,7 @@ export const ROLE = {
   grad_valuation: { what: (o) => `A junior actuarial analyst in the valuation team. Adds ${o.grad_output ?? 0.4} of a project a quarter, less time spent studying, and qualifies over the years if you support their exams.`, unlocks: "Capacity for the year-end work and reserving changes, and your next head of valuation." },
   grad_pricing: { what: (o) => `A junior actuarial analyst in the pricing team. Adds ${o.grad_output ?? 0.4} of a project a quarter, less study time, and can qualify.`, unlocks: "Faster repricing and model upgrades at a lower cost than another qualified actuary." },
   grad_product: { what: (o) => `A junior actuarial analyst in the product team. Adds ${o.grad_output ?? 0.4} of a project a quarter, less study time, and can qualify.`, unlocks: "Faster launches for the same budget, once the team has a qualified actuary." },
-  actuary_product: { what: () => `Builds and launches new products, with a valuation actuary helping. A launch also needs your cover ratio at 1.5 or above.`,
+  actuary_product: { what: () => `Builds and launches new products, with a valuation actuary helping. Launching needs a product actuary, a year of trading and SCR cover of 1.5 after the fee.`,
     unlocks: "New products beyond level term (decreasing term, endowment), each with its own heatmap on the Market page." },
 };
 const roleTip = (r, o) => { const x = ROLE[r]; return `<b>${r.replaceAll("_", " ")}</b><p>${x.what(o)}</p><p><b>What it opens up:</b> ${x.unlocks}</p>`; };
@@ -215,7 +218,7 @@ function payRoundCard(v) {
   return `<div class="card inner" id="pay-round" data-tip="${tip(hint)}"><div class="hd"><b>Yearly pay rise</b> ${q(hint)}<span class="note">next round ${when}</span></div>
     <label style="display:flex;gap:.6rem;align-items:center;margin:.4rem 0"><span>Rise at each year start</span> <span class="inp"><input id="raise-rate" type="number" step="0.5" min="-10" max="30" value="${(sf.raise_rate * 100).toFixed(1)}" style="width:5rem"><em>% a year</em></span></label>
     <div class="note" id="raise-info" style="margin-bottom:.4rem"></div>
-    <div class="mkt-grid" style="margin:.4rem 0"><div><div class="note">Inflation now</div><div class="big">${P(sf.inflation_now, 1)}</div></div>
+    <div class="mkt-grid" style="margin:.4rem 0"><div><div class="note">Inflation, last 12 months</div><div class="big">${P(sf.inflation_now, 1)}</div>${wageTarget(sf.inflation_now)}</div>
       <div><div class="note">Market wage growth, last year</div><div class="big">${mg == null ? "not yet" : P(mg, 1)}</div></div>
       <div><div class="note">Rivals' last rise</div><div class="big">${mg == null ? "not yet" : P(mg, 1)}</div></div></div>
     <p class="note"><b>How to decide.</b> Matching inflation (about ${P(sf.inflation_now, 1)} now) keeps pay level with the market. Go lower to save cost, but each year below inflation cuts pay against the market and raises leave chances (see the table below). Go higher to build loyalty, or to repair pay that has already slipped. ${lr.step >= 0 ? `Last round (quarter ${lr.step + 1}): you gave ${P(lr.raise, 1)} against market wage growth of ${P(lr.market, 1)}.` : "No round has happened yet."} You can also set any role's pay directly in its team.</p></div>`;
