@@ -39,7 +39,7 @@ from loaders.world import load_world_inputs
 
 PLAYER = "You"
 SAVE_VERSION = 4  # raise it whenever a change makes old decisions replay differently; older saves are not converted
-# 2: new valuation and share price rules (22 Dec 2026); 4: growth costs and the product launch pipeline
+# 2: new valuation and share price rules (22 Dec 2026); 4: growth costs, product launches and the commission rules
 _inputs = None
 G = {"market": None, "cfg": None, "history": [], "log": [], "done": []}
 
@@ -530,7 +530,7 @@ def work_view(st, ins) -> dict:
 
 def profit_of(r) -> float:
     """Operating profit of one quarter before tax: cash result less the change in reserves (as at year end)."""
-    return (r.premiums + r.investment_income - r.claims_paid - r.commission - r.expenses - r.overhead
+    return (r.premiums + r.investment_income - r.claims_paid - r.commission + r.commission_refund - r.expenses - r.overhead
             - r.reinsurance_premium + r.reinsurance_recoveries + r.reinsurance_commission - (r.reserves_end - r.reserves_start))
 
 

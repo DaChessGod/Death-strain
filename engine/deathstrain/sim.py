@@ -59,7 +59,7 @@ from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
 from deathstrain.reinsurers import Book, net_scr, settle
-from deathstrain import launches, programmes
+from deathstrain import commission as broker_rules, launches, programmes
 from deathstrain.alm import alm_study, interest_scr, reserve_duration, scenario_report, AA as ALM
 from deathstrain.intel import broker_survey, competitor_intel, price_sensitivity
 from deathstrain.factors import cox_gate, cox_study, neutral_norm
@@ -95,7 +95,7 @@ def starter_price_list(world: World, basis: BasisChoice, pa: PricingAssumptions,
         basis = dataclasses.replace(basis, interest=pa.interest if pa.interest is not None else world.sim.end_interest)
     return equivalence_price_list(
         basis_tables(world, basis, dt), world.sim.funeral_ref_sum if product == "funeral" else world.sim.price_ref_sum, pa.initial_expense, pa.renewal_expense,
-        pa.claim_expense, pa.commission_initial, pa.commission_renewal, pa.margin, decreasing=(product == "decreasing_term"), endowment=(product == "endowment"), funeral=(product == "funeral"))
+        pa.claim_expense, broker_rules.paid_by_term(pa.commission_initial, product), pa.commission_renewal, pa.margin, decreasing=(product == "decreasing_term"), endowment=(product == "endowment"), funeral=(product == "funeral"))
 
 
 def new_product_line(state: State, ins: Insurer, code: str) -> ProductLine:
@@ -616,17 +616,18 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         mine = live & (pol.insurer == ins.id)
         newp = mine & (pol.entry_q == k)
         premiums = float(step_premium[mine].sum())
-        commission = 0.0
+        comm_init = comm_ren = 0.0
         for pi, line in enumerate(ins.products.values()):
             a = line.assumptions
             pm = (pol.product == pi) & broker
-            commission += a.commission_initial * float(pol.premium[newp & pm].astype(float).sum())
-            commission += a.commission_renewal * float(step_premium[renewal_mask & mine & pm].sum())
+            sold = newp & pm  # initial commission: paid up front, held to the legal cap for each policy's term
+            paid = broker_rules.paid_rate(a.commission_initial, pol.term_q[sold] / spy, line.code) * pol.premium[sold].astype(float)
+            pol.commission_paid[sold] = paid.astype(pol.commission_paid.dtype)
+            comm_init += float(paid.sum())
+            comm_ren += a.commission_renewal * float(step_premium[renewal_mask & mine & pm].sum())
+        commission = comm_init + comm_ren
         n_new, n_mine = int(newp.sum()), int(mine.sum())
         ops, oa, nb = ins.operations, w.ops, new[ins.id]
-        comm_init = sum(ins.products[c].assumptions.commission_initial * float(pol.premium[newp & (pol.product == pi) & broker].astype(float).sum())
-                        for pi, c in enumerate(ins.products))
-        comm_ren = commission - comm_init
         ann_prem = float(pol.premium[mine].astype(float).sum())  # the book's annual premium: research fees scale with it
         research = sum(oa.research_fee(r, w.lapse.survey_fee, ann_prem) for r, bought in ops.research_bought.items() if bought == k)
         scale = scale_factor(n_mine, oa)
@@ -792,7 +793,12 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         maturity = float(S0[matured].sum())
         surrender = float(((1.0 - w.sim.surrender_penalty) * np.maximum(V[surrendered], 0.0)).sum())
         expenses = mn["expenses"]  # claims handling is inside the operations salaries
-        pre_invest = ins.assets + mn["premiums"] - mn["commission"] - expenses - mn["overhead"] - mn["re_prem"] + mn["re_comm"]
+        refund = 0.0  # brokers pay back unearned commission on the policies that lapsed
+        for pi, line in enumerate(ins.products.values()):
+            gone = mine & lapsed & (pol.product == pi)
+            months = (k + 1 - pol.entry_q[gone].astype(int)) * 12 / spy
+            refund += float((pol.commission_paid[gone] * broker_rules.refund_share(months, line.code)).sum())
+        pre_invest = ins.assets + mn["premiums"] - mn["commission"] + refund - expenses - mn["overhead"] - mn["re_prem"] + mn["re_comm"]
         earned = rates.asset_yield(state, k) - (ALM.giveup if ins.asset_strategy == "matched" else 0.0)  # matched assets earn a little less (A-ALM-GIVEUP)
         invest = pre_invest * ((1 + earned) ** dt - 1)  # the CIR path, not a fixed rate
         ins.assets = pre_invest + invest - claims - maturity - surrender + res_ins.recoveries
@@ -820,10 +826,12 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         rep.ae_count, rep.ae_amount = ex.ae_count(), ex.ae_amount()
         rep.premiums, rep.claims_paid, rep.commission = mn["premiums"], claims + maturity + surrender, mn["commission"]
         rep.expenses, rep.overhead, rep.investment_income = expenses, mn["overhead"], invest
+        rep.commission_refund = refund
         rep.reinsurance_premium, rep.reinsurance_recoveries, rep.reinsurance_commission = mn["re_prem"], res_ins.recoveries, mn["re_comm"]
         rep.eds, rep.ads = eds, ads
         led, ops, oa = dict(mn["ledger"]), ins.operations, w.ops
         led["reinsurance_premium"] = mn["re_prem"]
+        led["commission_refund"] = refund
         rep.ledger = led
         alloc = allocate(led, ops, oa)
         counts = {"new_policies": float(mn["n_new"]), "policy_years": mn["n_mine"] * dt, "claims": float(died_m.sum())}
@@ -852,7 +860,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         past = [state.history[j].reports[ins.name] for j in range(first_of_year, k)] if year_end else []
         if year_end:
             rs = past + [rep]
-            pretax = sum(r.premiums + r.investment_income - r.claims_paid - r.commission - r.expenses - r.overhead
+            pretax = sum(r.premiums + r.investment_income - r.claims_paid - r.commission + r.commission_refund - r.expenses - r.overhead
                          - r.reinsurance_premium + r.reinsurance_recoveries + r.reinsurance_commission for r in rs)
             pretax -= new_reserves - rs[0].reserves_start
             trustee = TRUSTEE_TAX_RATE * ins.trustee_income  # endowment funds pay tax on their investment return, not on profit

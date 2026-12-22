@@ -23,7 +23,7 @@ from dataclasses import MISSING, fields
 
 import numpy as np
 
-from deathstrain import capital, experience, operations, overview, products, profit_test, shareholders, tables
+from deathstrain import capital, commission, experience, operations, overview, products, profit_test, shareholders, tables
 from deathstrain.game_state import BasisChoice, ProfitCriterion
 from deathstrain.lapses import LapseAssumptions
 from deathstrain.rates import RateAssumptions
@@ -77,6 +77,10 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-SCR-OPEND": ("Assumption", "0.45% operational charge on reserves, as in published descriptions of the South African standard formula"),
     "A-SCR-EXPFLOOR": ("Assumption", "minimum capital requirement is at least 25% of yearly operating expenses (Milliman)"),
     "A-END-INTEREST": ("Placeholder", "endowment pricing and valuation interest"),
+    "A-COM-CAPYEAR": ("Rule", "Long-term Insurance Act regulations Part 3A Table 1: 3.25% of the premiums payable over the term (acts.co.za, read 22 Dec 2026)"),
+    "A-COM-CAPMAX": ("Rule", "same table: at most 85% of the first year's premium up front"),
+    "A-COM-NILMONTHS": ("Rule", "Reg. 3.5(2) refund scale: nil for 0 to 6 months of premiums"),
+    "A-COM-EARNMONTHS": ("Rule", "Reg. 3.5(2) refund scale: months / 24, all earned at 24 months"),
     "A-END-COMMI": ("Placeholder", "endowment starting initial commission"),
     "A-END-COMMR": ("Placeholder", "endowment starting renewal commission"),
     "A-END-MARGIN": ("Placeholder", "endowment starting margin"),
@@ -338,6 +342,7 @@ NOT_TAGS = {"A-FRA", "A-OPS", "A-SIM", "A-81-1986-395"}
 _CLASSES = (
     ("world", "SimAssumptions", SimAssumptions),
     ("market", "MarketAssumptions", MarketAssumptions),
+    ("commission", "CommissionRules", commission.CommissionRules),
     ("lapses", "LapseAssumptions", LapseAssumptions),
     ("rates", "RateAssumptions", RateAssumptions),
     ("mortality", "MortalityAssumptions", MortalityAssumptions),
@@ -500,6 +505,8 @@ so *M* = 1 gives the base table back, and a multiplier acts on the force of mort
 **Operations projects (`programmes.py`).** Three *programmes* are projects with a one-off build and a running cost every year while they are kept: *automated underwriting* ({_R(_PG.uw_build)} to build, {_R(_PG.uw_run)} a year; A-PROG-UWBUILD, A-PROG-UWRUN) makes simplified applications need no underwriter time and cuts the time on full ones by {_PG.uw_cut:.0%} (A-PROG-UWCUT); *claims management* ({_R(_PG.claims_build)}, {_R(_PG.claims_run)} a year) investigates claims in the first {_PG.claims_years:g} policy years and recovers {_PG.claims_recover:.0%} of them (A-PROG-CLMREC), but awareness fades {_PG.claims_rep:.0%} a year while it runs (A-PROG-CLMREP); the *digital direct platform* ({_R(_PG.digital_build)}, {_R(_PG.digital_run)} a year) raises direct reach by {_PG.digital_reach:.0%} for people under {_PG.digital_age:g} (A-PROG-DIGREACH). A *brand campaign* ({_R(_PG.campaign_min)} to {_R(_PG.campaign_max)}) closes a share 1 - exp(-spend / {_R(_PG.campaign_b0)}) of the gap between awareness and 100% at once (A-PROG-CAMPB0), after which awareness fades as usual. *Treaty renegotiation* needs an own mortality investigation and a running reinsurer treaty: each reinsurer re-quotes the treaty on today's book and experience, which can move the terms either way. The *reinsurance market survey* ({_R(_OA.fee_reinsurance_survey)}) shows each reinsurer's quote for the main treaty types beside the fair price on your own estimate of claims. Running costs sit in overhead. Bots do not build these programmes.
 
 **Decreasing term (`valuation.py`, `market.py`).** A decreasing term policy pays the balance of a repayment loan (the starting sum insured is the loan, the rate is the game prime {_PCT(_PR.DEFAULT_LOAN_RATE, 2)}, A-PROD-PRIME) that falls each policy year, so the benefit on a death in policy year *t* is *b*<sub>*t*</sub> of the starting sum, *b*<sub>*t*</sub> = (1 − *v*<sup>*n*−*t*+1</sup>) ÷ (1 − *v*<sup>*n*</sup>). The valuation tables carry a second assurance factor *A*<sub>dec</sub>, so the same price, reserve and SCR formulas apply with the falling benefit; claims, the sum at risk and reinsurance use the benefit payable now. It is priced and reserved on the insurer's own bases. Home-loan holders want it: {_PCT(_MA.dec_share)} of them look for bond cover when any insurer sells it (A-MKT-PDEC), judge prices against a decreasing-term reference rate and are lapse-compared with the cheapest decreasing term. A later product goes through the launch pipeline (below); it opens at starter prices on your basis and assumptions, and you price it before putting it on sale.
+
+**Commission rules (`commission.py`).** South African limits on broker commission for individual policies. The initial commission actually paid is the lower of the chosen rate and a cap for that policy's term: {_PCT(commission.RULES.cap_per_term_year)} × the term in years, never above {_PCT(commission.RULES.cap_first_year)} of one year's premium (32.5%, 48.8% and 65% for 10, 15 and 20 years). The price list, the profit test, the ledger and broker reach all use the capped rate, for the player and the rivals alike. If a broker policy lapses, the broker pays the unearned part back: all of it up to {commission.RULES.nil_months} months of premiums, then 1 − months ÷ {commission.RULES.earned_months}, and nothing from {commission.RULES.earned_months} months. Deaths are not clawed back. The refund is income (ledger line `commission_refund`). The profit test does not count the refund, so it is slightly cautious. Funeral cover has no cap and no refund. Not modelled: secondary commission (legally at most a third of the primary; the game's yearly renewal commission is not capped) and replacement policies.
 
 **Marketing and trust (`operations.py`, `market.py`).** Advertising builds up: *adstock* *A* = {_OA.adstock_keep} *A* + {1 - _OA.adstock_keep:g} × budget ÷ price level each quarter (A-OPS-ADKEEP). Direct reach is the base reach × (1 − e<sup>−*A* ÷ (M0 *c*)</sup>), M0 = {_R(_OA.marketing_m0)}, where *c* = √clip(rivals' mean adstock ÷ {_R(_OA.crowd_norm)}, {_OA.crowd_min:g}, {_OA.crowd_max:g}) (A-OPS-CROWD). **Trust** *T* = 1 − {1 - _OA.trust_start:g} e<sup>−years trading ÷ {_OA.trust_years:g}</sup> × (1 − awareness) multiplies direct and broker reach (A-OPS-TRUST0, A-OPS-TRUSTYEARS); the established insurers start with {_OA.incumbent_years:g} years behind them.
 
