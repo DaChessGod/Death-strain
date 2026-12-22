@@ -23,7 +23,7 @@ const FIGURES = [
 ];
 
 const OUT = [["claims", "Claims"], ["commission", "Commission"], ["staff", "Staff"], ["marketing", "Marketing"], ["office", "Office"],
-  ["other", "Other running costs"], ["one_off", "One-off costs"], ["reinsurance", "Reinsurance premiums"]];
+  ["other", "Other running costs"], ["one_off", "One-off costs"], ["reinsurance", "Reinsurance premiums"], ["repayments", "Loan repayments"]];
 const IN = [["premiums", "Premiums"], ["investment", "Investment income"], ["reinsurance", "Reinsurance paid back"]];
 
 const fmt = (key, x) => (key === "cover" ? F2(x) : key === "count" ? N(x) : Rm(x));
@@ -155,7 +155,7 @@ export function createMoneyBar({ host, game, draft, summary }) {
     const rows = [];
     if (open === "in") rows.push(...IN.map(([k, l]) => line(l, (r) => r.money_in[k], true)), line("<b>Money in</b>", (r) => r.money_in.total, true));
     if (open === "out") rows.push(...OUT.map(([k, l]) => line(l, (r) => r.money_out[k], false)), line("<b>Money out</b>", (r) => r.money_out.total, false));
-    if (open === "profit") rows.push(line("Money in", (r) => r.money_in.total, true), line("Less money out", (r) => r.money_out.total, false),
+    if (open === "profit") rows.push(line("Money in", (r) => r.money_in.total, true), line("Less money out", (r) => r.money_out.total, false), line("Add back loan repayments (not a cost)", (r) => r.money_out.repayments ?? 0, true),
       line("Less extra set aside as reserves", (r) => r.reserve_change, false), line("<b>Profit</b>", (r) => r.profit, true),
       line("Low end (8 in 10 land above)", (r) => r.profit_low, true), line("High end", (r) => r.profit_high, true));
     if (open === "capital" || open === "cover") rows.push(line("Assets", (r) => r.assets, true), line("Less reserves for policies sold", (r) => r.assets - r.available_capital - r.scr, false),

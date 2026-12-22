@@ -96,6 +96,10 @@ def preview(state, name: str, d: Decisions, code: str = "level_term") -> dict:
     k, oa, dt = state.step, state.world.ops, state.config.dt
     ins = copy.deepcopy(ins0)
     setup = ins0.decisions is None
+    if d.review:  # a premium review rewrites premiums in the policy table: give it a copy, never the game's
+        state = copy.copy(state)
+        state.policies = copy.copy(state.policies)
+        state.policies.premium = state.policies.premium.copy()
     try:
         one_offs = apply_decisions(state, ins, d, k)
         if d.dividend or d.issue_shares:

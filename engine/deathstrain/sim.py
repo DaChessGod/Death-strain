@@ -80,6 +80,23 @@ DOT_RATIO = 50
 AGE_BANDS = (("18-29", 18, 30), ("30-39", 30, 40), ("40-49", 40, 50), ("50-64", 50, 200))
 
 
+def capital_requirement(w: World, ins: Insurer, parts: dict, ledger: dict, commission: float, endow_reserves: float,
+                        other_premiums: float, dt: float) -> float:
+    """The SCR at the end of a step, shared by the game and the forecast. `parts` is net_scr's life part and is
+    filled in with the rest; `commission` is the step's commission, `other_premiums` the yearly premiums in force
+    on everything but endowments."""
+    overhead = sum(ledger[x] for x in ("salaries_actuary", "head_office", "research", "interest", "programmes"))
+    costs = sum(v for x, v in ledger.items() if not x.startswith("commission"))
+    yearly = (costs + commission - ledger["one_offs"]) / dt
+    maintenance = (ledger["salaries_operations"] + 0.5 * overhead) / dt
+    parts["endow_reserves"] = endow_reserves
+    parts["interest"] = interest_scr(ins, endow_reserves)
+    parts["expense"] = w.sim.scr_expense * maintenance
+    parts["operational"] = w.sim.scr_op_premium * other_premiums + w.sim.scr_op_endow * endow_reserves
+    parts["minimum"] = max(w.sim.scr_floor, w.sim.scr_expense_floor * yearly)
+    return scr_total(parts["scr"], parts)
+
+
 def basis_tables(world: World, choice: BasisChoice, dt: float) -> BasisTables:
     key = (choice.table, choice.multiplier, choice.interest, dt)
     if key not in world.table_cache:
@@ -758,16 +775,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
                                           funeral=fun[sel_] if fun[sel_].any() else None).sum())
                 return tot
             ins.res_duration = reserve_duration(_book_value, ins.reserving_basis.interest)
-        led_ = mn["ledger"]
-        yearly = (mn["expenses"] + mn["overhead"] + mn["commission"] - led_["one_offs"]) / dt
-        maintenance = (led_["salaries_operations"] + 0.5 * mn["overhead"]) / dt
         end_v = float(V[still & endow].sum())
-        parts["endow_reserves"] = end_v
-        parts["interest"] = interest_scr(ins, end_v)
-        parts["expense"] = w.sim.scr_expense * maintenance
-        parts["operational"] = w.sim.scr_op_premium * float(pol.premium[still & ~endow].astype(float).sum()) + w.sim.scr_op_endow * end_v
-        parts["minimum"] = max(w.sim.scr_floor, w.sim.scr_expense_floor * yearly)
-        scr = scr_total(parts["scr"], parts)
+        scr = capital_requirement(w, ins, parts, mn["ledger"], mn["commission"], end_v, float(pol.premium[still & ~endow].astype(float).sum()), dt)
         ins.scr_parts = {key_: float(x_) for key_, x_ in parts.items()}
         if ins.kind == "human":  # kept so the Decisions page can price a treaty's effect on the SCR before it is bought
             ins.scr_cache = dict(step=k + 1, q_next=q_next, S=S_next[still], dsar=dsar[still], product=pol.product[still], codes=product_codes[ins.id])

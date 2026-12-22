@@ -34,6 +34,7 @@ from deathstrain.sim import quote_book, starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
 from deathstrain.overview import market_overview
 from deathstrain.preview import new_business_value, preview
+from deathstrain import forecast as _forecast
 from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
 
@@ -636,6 +637,115 @@ def impact_preview(decisions_json: str = "{}", code: str | None = None) -> str:
     except (ValueError, TypeError, KeyError) as e:
         return _dumps({"refused": str(e)})
     return _dumps(preview(G["market"].state, PLAYER, dec, code or next(iter(dec.products), "level_term")))
+
+
+_baseline: dict = {}  # "change nothing" for the current step: {key, rows}
+
+
+def _baseline_rows(quarters: int) -> list:
+    """The forecast with no draft: the same for every edit of a step, so it is worked out once."""
+    m = G["market"]
+    key = (id(m), m.state.seed, m.state.step, len(G["history"]))
+    if _baseline.get("key") != key or len(_baseline["rows"]) < quarters:
+        rows = _forecast.forecast(m.state, PLAYER, decisions_from(_with_starter_plan({})), quarters)
+        _baseline.clear()
+        _baseline.update(key=key, rows=rows)
+    return _baseline["rows"][:quarters]
+
+
+def _raw_draft(decisions_json: str) -> dict:
+    raw = json.loads(decisions_json or "{}")
+    raw.pop("note", None)
+    return raw
+
+
+def forecast(decisions_json: str = "{}", quarters: int = 1) -> str:
+    """Expected quarters if nothing changes ("before") and with the draft ("after"), and why they differ
+    (forecast.py). A draft the game would refuse gives the reason and "before". Changes nothing."""
+    quarters = max(1, min(int(quarters), 4))
+    before = _baseline_rows(quarters)
+    out = {"refused": None, "quarters": quarters, "before": _forecast.public(before), "after": None, "why": [],
+           "notes": list(_forecast.NOTES)}
+    raw = _raw_draft(decisions_json)
+    try:
+        dec = decisions_from(_with_starter_plan(raw))
+        after = before if not raw else _forecast.forecast(G["market"].state, PLAYER, dec, quarters)
+    except (ValueError, TypeError, KeyError) as e:
+        out["refused"] = str(e)
+        return _dumps(out)
+    out["after"] = _forecast.public(after)
+    if raw:
+        out["why"] = _forecast.why(_forecast.total(before), _forecast.total(after), dec)
+    return _dumps(out)
+
+
+_SETTING_NAMES = {
+    "marketing_age": "Who marketing is aimed at", "channels_on": "Sales channels", "pay": "Staff pay", "raise_rate": "Yearly pay rise",
+    "study": "Exam support", "uw_menu": "Underwriting levels", "rating": "Rating risky applicants", "reviewable": "Reviewable premiums",
+    "escalate": "Cover that rises with inflation", "review": "Premium review", "sign_broker": "Sign the broker agreement",
+    "buy_office": "Buy the office", "sell_office": "Sell the office", "standby_limit": "Standby loan facility",
+    "retention_programme": "Retention programme", "asset_strategy": "Asset strategy", "reinsure": "New reinsurance",
+    "cancel_treaties": "Cancel reinsurance", "buy_research": "Research reports", "projects": "Actuarial projects",
+    "cox_factors": "Cox model", "factor_loadings": "Pricing by factor", "pricing_basis": "Pricing basis",
+    "reserving_basis": "Reserving basis", "dividend": "Dividend", "issue_shares": "Issue shares",
+}
+
+
+def _setting_text(key: str, value) -> str:
+    """One changed setting, in a few words."""
+    ins = G["market"].state.insurers[PLAYER]
+    if key in ("marketing_budget", "brand_budget"):
+        now = getattr(ins, key)
+        label = "Marketing" if key == "marketing_budget" else "Brand spending"
+        return f"{label} {'up' if value > now else 'down' if value < now else 'set'} to {_forecast._rand(value)}"
+    if key in ("hire", "fire"):
+        who = ", ".join(f"{n} {role.replace('_', ' ')}" for role, n in value.items())
+        return f"{'Hire' if key == 'hire' else 'Let go'} {who}"
+    if key == "move_office_to":
+        return f"Move to the {str(value).replace('_', ' ')} office"
+    if key in ("borrow_mortgage", "borrow_sub_loan"):
+        return f"Borrow {_forecast._rand(value)} ({'mortgage' if key == 'borrow_mortgage' else 'subordinated loan'})"
+    if key == "launches":
+        return "Launch " + ", ".join(str(c).replace("_", " ") for c in value)
+    return _SETTING_NAMES.get(key, key.replace("_", " ").capitalize())
+
+
+def _changes(raw: dict) -> list:
+    """[(what it is, the draft with only that change)] on top of what would happen with no draft. At set-up that is
+    the starter plan, so a draft that leaves one of its parts out is a change too."""
+    base = _with_starter_plan({})
+    base.pop("note", None)
+    out = []
+    for key, value in raw.items():
+        if key == "products":
+            for code, pd in value.items():
+                only = {**base, "products": {code: pd}}
+                if "pricing_basis" in raw:
+                    only["pricing_basis"] = raw["pricing_basis"]
+                out.append((f"New prices for {code.replace('_', ' ')}", only))
+        elif base.get(key) != value:
+            out.append((_setting_text(key, value), {**base, key: value}))
+    if raw:
+        out += [("Without: " + _setting_text(key, base[key]).lower(), {k: v for k, v in base.items() if k != key})
+                for key in base if key not in raw]
+    return out
+
+
+def forecast_split(decisions_json: str = "{}") -> str:
+    """Each changed setting applied on its own: what it does to a year's profit and to available capital, compared
+    with changing nothing. A setting that cannot be made on its own is left out."""
+    before = _forecast.total(_baseline_rows(4))
+    items = []
+    for text, only in _changes(_raw_draft(decisions_json)):
+        try:
+            rows = _forecast.forecast(G["market"].state, PLAYER, decisions_from(only), 4)
+        except (ValueError, TypeError, KeyError):
+            continue
+        after = _forecast.total(rows)
+        profit, capital = after["profit"] - before["profit"], after["available_capital"] - before["available_capital"]
+        if abs(profit) >= 500 or abs(capital) >= 500:
+            items.append({"text": text, "profit": profit, "available_capital": capital})
+    return _dumps({"items": sorted(items, key=lambda x: -abs(x["profit"]))})
 
 
 def new_business(code: str = "level_term") -> str:

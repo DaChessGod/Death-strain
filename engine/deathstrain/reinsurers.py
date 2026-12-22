@@ -206,19 +206,21 @@ def retention_limit(ins, ra: ReinsAssumptions = RA, index: float = 1.0) -> float
     return max(ra.retention_floor * index, ra.retention_share * max(ins.assets - ins.reserves, 0.0))
 
 
-def life_scr(q_next: np.ndarray, dsar: np.ndarray, spy: int, ra: ReinsAssumptions = RA) -> float:
+def life_scr(q_next: np.ndarray, dsar: np.ndarray, spy: int, ra: ReinsAssumptions = RA, weight: np.ndarray | None = None) -> float:
     """The life part of the SCR: one year's bad luck in the number of deaths, a lasting rise in death rates and a
     pandemic, added in quadrature. q_next and dsar are per policy for one step."""
-    vol = math.sqrt(spy) * scr_proxy(q_next, dsar)
-    level = ra.scr_level * ra.scr_level_years * spy * float((q_next * dsar).sum())
-    cat = ra.scr_cat * float(dsar.sum())
+    vol = math.sqrt(spy) * scr_proxy(q_next, dsar, weight)
+    w = 1.0 if weight is None else weight
+    level = ra.scr_level * ra.scr_level_years * spy * float((w * q_next * dsar).sum())
+    cat = ra.scr_cat * float((w * dsar).sum())
     return math.sqrt(vol ** 2 + level ** 2 + cat ** 2)
 
 
 def net_scr(treaties: list[Treaty], step: int, q_next: np.ndarray, S: np.ndarray, dsar: np.ndarray, product: np.ndarray,
-            codes: tuple[str, ...], spy: int, ra: ReinsAssumptions = RA) -> dict:
+            codes: tuple[str, ...], spy: int, ra: ReinsAssumptions = RA, weight: np.ndarray | None = None) -> dict:
     """The SCR net of reinsurance. Returns gross, net (before the counterparty charge), counterparty, scr (net + counterparty)."""
-    gross = life_scr(q_next, dsar, spy, ra)
+    w = 1.0 if weight is None else weight
+    gross = life_scr(q_next, dsar, spy, ra, weight)
     act = _active(treaties, step)
     if not act or S.size == 0:
         return {"gross": gross, "net": gross, "counterparty": 0.0, "scr": gross}
@@ -229,13 +231,13 @@ def net_scr(treaties: list[Treaty], step: int, q_next: np.ndarray, S: np.ndarray
         if tr.kind == "xol_per_risk":
             xol += np.where(_cover(tr, product, codes), np.minimum(np.maximum(claim - tr.retention, 0.0), tr.limit), 0.0)
     net_dsar = np.maximum(kept * dsar - xol, 0.0)
-    net = life_scr(q_next, net_dsar, spy, ra)
-    ceded = float((dsar - net_dsar).sum())
+    net = life_scr(q_next, net_dsar, spy, ra, weight)
+    ceded = float((w * (dsar - net_dsar)).sum())
     for tr in act:  # a stop-loss takes its layer off the stress claim of the year (spread over the steps by sqrt(spy))
         if tr.kind == "aggregate_xol":
             cov = _cover(tr, product, codes)
-            mu = spy * float((q_next * claim)[cov].sum())
-            sd = math.sqrt(spy) * math.sqrt(float((q_next * (1.0 - q_next) * claim * claim)[cov].sum()))
+            mu = spy * float((w * q_next * claim)[cov].sum())
+            sd = math.sqrt(spy) * math.sqrt(float((w * q_next * (1.0 - q_next) * claim * claim)[cov].sum()))
             layer = lambda x: min(max(x - tr.retention, 0.0), tr.limit)  # noqa: E731
             credit = layer(mu + SCR_Z * sd) - layer(mu)
             credit = min(credit, net)

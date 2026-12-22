@@ -124,13 +124,18 @@ def commission_factor(ma: MarketAssumptions, commission: float, reference: float
 
 
 def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.ndarray | dict[str, np.ndarray]",
-                 risk: np.ndarray) -> dict[int, dict]:
+                 risk: np.ndarray, *, rng: "np.random.Generator | None" = None, index: float | None = None,
+                 write_for: "set[int] | None" = None) -> dict[int, dict]:
     """Write this step's new policies. Returns {insurer id: {"channel": array, "age": array, "lost": n,
     "declined": n, "medical": rand, "uw_units": x, "uw_capacity": x}}.
 
     ref_rates is the reference price list [sex, age 18..65, term] (Gbar per R1,000); risk comes from
     risk_index. Draws: one stream per decision, each of length n people, so a person's draws don't move
     when others are added.
+
+    The forecast (forecast.py) passes its own `rng` (so it never uses the game's draws), today's price
+    level `index` (so it never reads a later one) and `write_for`, the insurers whose sales it wants
+    (the others still compete for the shoppers, but their applications are not underwritten or written).
     """
     cfg, w, people, pol = state.config, state.world, state.people, state.policies
     ma, sim = w.market, w.sim
@@ -142,7 +147,8 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.n
     age = people.age(t)
     uninsured = pol.count_by_person(n) == 0
     eligible = people.alive & uninsured & (age >= 18) & (np.floor(age) <= sim.max_buy_age)
-    rng = rng_for(state.seed, k, "demand")
+    rng = rng_for(state.seed, k, "demand") if rng is None else rng
+    price_level = rates.price_index(state, k) if index is None else index
     u = {name: rng.random(n) for name in ("shop", "reach_b", "reach_d", "choice", "chan", "prod", "sa", "term", "uw", "uwc")}
     who = np.flatnonzero(eligible & (u["shop"] < 1 - (1 - ma.shop_share) ** dt))
     if not who.size:
@@ -156,7 +162,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.n
     # demand profile: product type, sum insured, term (price plays no part)
     codes = [c for c, _ in ma.product_mix]
     prod_code = np.asarray(codes)[_pick(u["prod"][who], np.tile([p for _, p in ma.product_mix], (who.size, 1)))]
-    cover_index = round(rates.price_index(state, k), 1)  # new cover keeps up with prices since the game began
+    cover_index = round(price_level, 1)  # new cover keeps up with prices since the game began
     sa = cover_index * np.asarray(sim.sum_insured_choices)[_pick(u["sa"][who], np.asarray(ma.sa_probs_by_band)[band])]
     group = np.searchsorted(ma.term_age_cuts, a, side="right")
     terms = np.asarray(sim.term_choices)[_pick(u["term"][who], np.asarray(ma.term_probs_by_age)[group])]
@@ -219,7 +225,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.n
     cols = {c: [] for c in ("person", "insurer", "channel", "entry_age", "sex", "term_q", "sum_insured", "product", "premium", "uw", "reviewable", "escalate")}
     for j, ins in enumerate(open_ins):
         idx = np.flatnonzero(pick == j)
-        if not idx.size:
+        if not idx.size or (write_for is not None and ins.id not in write_for):
             continue
         both = avail[0, idx, j] & avail[1, idx, j]
         broker = np.where(both, u["chan"][who[idx]] < ma.broker_pref, avail[0, idx, j])
@@ -240,7 +246,7 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.n
             loading = loading * loading_factor(people, who[idx], {"conditions": ins.factor_pricing["loadings"]["conditions"]}, np.isin(uw_code, (0, 1)))
         if idx.size:  # cover above the retention limit is only written when a treaty takes the excess (reinsurers.py)
             kept = retained_amount(ins.treaties, k, sa[idx].astype(float), prod_index[idx, j], tuple(ins.products))
-            ok = kept <= retention_limit(ins, index=rates.price_index(state, k))
+            ok = kept <= retention_limit(ins, index=price_level)
             out[ins.id]["over_retention"] = int((~ok).sum())
             idx, chan, loading, uw_code = idx[ok], chan[ok], loading[ok], uw_code[ok]
         if not idx.size:

@@ -15,9 +15,11 @@ TAX_RATE = 0.27
 TRUSTEE_TAX_RATE = 0.30  # growth.md §4.8: individual policyholder fund (endowments), on investment return
 
 
-def scr_proxy(q_step: np.ndarray, dsar: np.ndarray) -> float:
-    """2.576 sqrt(sum q (1 - q) DSAR^2) over the policies in force at the start of the step."""
-    return float(SCR_Z * np.sqrt((q_step * (1.0 - q_step) * np.square(dsar)).sum()))
+def scr_proxy(q_step: np.ndarray, dsar: np.ndarray, weight: np.ndarray | None = None) -> float:
+    """2.576 sqrt(sum q (1 - q) DSAR^2) over the policies in force at the start of the step.
+    `weight` is how many policies each row stands for (the forecast's expected survivors); None means one."""
+    each = q_step * (1.0 - q_step) * np.square(dsar)
+    return float(SCR_Z * np.sqrt((each if weight is None else each * weight).sum()))
 
 
 SETOFF_FLOOR = 1_000_000.0  # A-TAX-CAP: assessed loss set-off is capped at max(R1m, 80% of taxable income)
