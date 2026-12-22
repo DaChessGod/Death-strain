@@ -22,14 +22,12 @@ function compare(answer, rows) {
 
 function marketing() {
   const now = view.marketing_budget, m = parseFloat($("m-budget")?.value) || 0;
-  const starter = view.first_set_up && !Object.keys(draftOf()).some((k) => k !== "note" && k !== "first_product");
-  const setUp = !view.first_set_up ? "" : starter ? `<p class="note">Nothing changed yet, so the starter plan will be used: a broker agreement and <b>R1.0m</b> a quarter of marketing.</p>`
-    : `<p class="note">Once you change something, the starter plan is no longer added: only what you set here happens (tick the broker agreement under Distribution if you want brokers).</p>`;
-  const reached = starter ? "" : m === now ? `At <b>${R(m)}</b> a quarter your direct channel reaches about <b>${N(consider(view, m))}</b> people this quarter.`
+  const setUp = view.starter_plan ? `<p class="note">The starter plan is filled in: a broker agreement, both channels, <b>${R(view.starter_plan.marketing_budget)}</b> a quarter of marketing and a move to a larger office. Change any part and the rest stays.</p>` : "";
+  const reached = m === now ? `At <b>${R(m)}</b> a quarter your direct channel reaches about <b>${N(consider(view, m))}</b> people this quarter.`
     : `People your direct channel reaches this quarter: <b>${N(consider(view, now))}</b> at ${R(now)}, <b>${N(consider(view, m))}</b> at ${R(m)}.`;
   const a = current()?.q4;
   if (!a) return `${setUp}<p>${reached}</p>${WAIT}`;
-  return `${setUp}${reached ? `<p>${reached}</p>` : ""}${compare(a, [
+  return `${setUp}<p>${reached}</p>${compare(a, [
     ["Policies sold direct", (s) => N(s.year.sales_direct)],
     ["Direct: marketing and brand spend per sale", (s) => per(s.year.money_out.marketing, s.year.sales_direct)],
     ["Policies sold by brokers", (s) => N(s.year.sales_broker)],

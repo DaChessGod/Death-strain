@@ -192,7 +192,7 @@ def test_ranking_switches_table_once_at_quarter_13():
 
 
 def test_no_sales_means_no_rank():
-    rows = _run(1, {0: {"note": "open nothing"}})
+    rows = _run(1, {0: {"marketing_budget": 0, "sign_broker": False, "note": "open nothing"}})
     assert not rows[0]["sold"] and rows[0]["rank"] is None and rows[0]["rank_full"] is None and not rows[0]["overtook"]
 
 

@@ -87,6 +87,9 @@ export async function loadDecisions(pyWorker, force = false) {
   py = pyWorker;
   if (view && !force) return;
   view = await py.game("setup_view", firstProduct);
+  // At set-up the form starts from the starter plan, and only what differs from it is sent: the engine keeps the rest.
+  const plan = view.starter_plan;
+  if (plan) { view.marketing_budget = plan.marketing_budget; view.channels_on = { ...plan.channels_on }; }
   let rep = null, rv = null; try { rep = await py.game("last_report"); } catch {}
   let rs = null; try { rv = await py.game("rate_view"); } catch {}
   let mk = null, tbl = null; try { rs = await py.game("research_view"); } catch {}
@@ -100,7 +103,7 @@ export async function loadDecisions(pyWorker, force = false) {
   const panel = (id, body) => `<div class="panel" data-sec="${id}" hidden><div class="hd"><h3>${SEC_TITLE[id]}</h3></div>${body}</div>`;
   const nav = (list) => list.map(([id, t]) => `<button class="subnav" data-sec="${id}">${t}</button>`).join("");
   $("decisions-form").innerHTML = `
-  ${v.first_set_up ? `<p class="info" style="margin-bottom:1rem"><b>Set-up quarter.</b> Price and basis changes are free and immediate now. After this they are actuarial projects that wait for a free actuary. Running with no changes applies a starter plan.</p>` : ""}
+  ${v.first_set_up ? `<p class="info" style="margin-bottom:1rem"><b>Set-up quarter.</b> Price and basis changes are free and immediate now. After this they are actuarial projects that wait for a free actuary. The starter plan is already filled in (a broker agreement, both channels, marketing and a larger office): change any part of it and the rest stays.</p>` : ""}
   ${firstProductPicker(v, firstProduct)}
   <div class="card levers" id="levers-card"><div class="hd"><h3>Key levers</h3><span class="note">the three that move results most</span>
     <button class="ghost" data-act="tour" style="margin-left:auto">Tour this page</button>
@@ -172,6 +175,7 @@ export async function loadDecisions(pyWorker, force = false) {
   };
   openSection(section);
   wireLive();
+  if (v.starter_plan) { $("sign-broker").checked = v.starter_plan.sign_broker; $("o-move").value = v.starter_plan.move_office_to; }
   syncStudy(v);
   syncScale();
   syncHelp();
@@ -235,7 +239,8 @@ function applyPreset(name) {
   const p = PRESETS[name]; if (!p) return;
   $("p-margin").value = p.margin; $("m-budget").value = p.budget; $("ch-broker").checked = p.broker; $("ch-direct").checked = p.direct;
   if (view.broker_agreement_step < 0) $("sign-broker").checked = p.sign && p.broker;
-  if (p.office && view.office.size !== p.office) $("o-move").value = p.office;
+  if (view.starter_plan) $("o-move").value = p.office;
+  else if (p.office && view.office.size !== p.office) $("o-move").value = p.office;
   $("d-note").value = p.note.split(":")[0];
   syncScale({ target: $("p-margin") });
 }
@@ -292,13 +297,13 @@ function describe(d) {
   if (d.channels_on) out.push(`channels broker ${d.channels_on.broker ? "on" : "off"}, direct ${d.channels_on.direct ? "on" : "off"}`);
   if (d.uw_menu) out.push(`underwriting menu: ${Object.entries(d.uw_menu).map(([k, x]) => `${k} ${x >= 0 ? "+" : ""}${Math.round(x * 100)}%`).join(", ")}`);
   if (d.rating) out.push(`rating broker ${d.rating.broker ? "on" : "off"}, direct ${d.rating.direct ? "on" : "off"}`);
-  if (d.sign_broker) out.push("sign broker agreement");
+  if (d.sign_broker !== undefined) out.push(d.sign_broker ? "sign broker agreement" : "no broker agreement");
   for (const [r, n] of Object.entries(d.hire ?? {})) out.push(`hire ${n} ${r.replaceAll("_", " ")}`);
   for (const [r, n] of Object.entries(d.fire ?? {})) out.push(`let go ${n} ${r.replaceAll("_", " ")}`);
   for (const [r, x] of Object.entries(d.pay ?? {})) out.push(`pay ${r.replaceAll("_", " ")} at ${Math.round(x * 100)}% of market`);
   for (const [t, l] of Object.entries(d.study ?? {})) out.push(`${t} team exam support: ${l}`);
   if (d.raise_rate !== undefined) out.push(`yearly pay rise ${(d.raise_rate * 100).toFixed(1)}%`);
-  if (d.move_office_to) out.push(`move to a ${d.move_office_to} office`);
+  if (d.move_office_to !== undefined) out.push(d.move_office_to ? `move to a ${d.move_office_to} office` : `stay in the ${view.office.size} office`);
   if (d.buy_office) out.push("buy the office"); if (d.sell_office) out.push("sell the office");
   if (d.borrow_mortgage) out.push(`mortgage ${R(d.borrow_mortgage)}`); if (d.borrow_sub_loan) out.push(`sub loan ${R(d.borrow_sub_loan)}`);
   if (d.standby_limit !== undefined) out.push(`standby limit ${R(d.standby_limit)}`);
@@ -322,7 +327,7 @@ function touched() {
   document.dispatchEvent(new Event("draft")); // the money bar (money-bar.js) follows the draft
   const lines = describe(d), n = Object.keys(d).filter((k) => k !== "note").length;
   syncResearch(view, d);
-  $("change-sum").textContent = n ? `${n} change${n > 1 ? "s" : ""}` : view.first_set_up ? "No changes: the starter plan will be applied" : "No changes: carry on as you are";
+  $("change-sum").textContent = n ? `${n} change${n > 1 ? "s" : ""}` : view.first_set_up ? "No changes: the starter plan is filled in" : "No changes: carry on as you are";
   const list = $("change-list"), hidden = lines.length - 6;
   const key = JSON.stringify([lines, allChanges]);
   if (list.dataset.key !== key) { // rebuilding on every event would swap the button out from under the click that follows typing
@@ -429,7 +434,8 @@ export function collectDecisions() {
   if (Object.keys(menu).length && !sameMenu) d.uw_menu = menu;
   const rt = { broker: $("rate-broker").checked, direct: $("rate-direct").checked };
   if (!same(rt, v.rating ?? { broker: false, direct: false })) d.rating = rt;
-  if ($("sign-broker").checked) d.sign_broker = true;
+  const signs = v.starter_plan?.sign_broker ?? false; // ticked already at set-up
+  if ($("sign-broker").checked !== signs) d.sign_broker = !signs;
   const hire = {}, fire = {};
   for (const r of v.choices.roles) {
     if (num(`hire-${r}`) > 0) hire[r] = num(`hire-${r}`);
@@ -443,7 +449,7 @@ export function collectDecisions() {
   if (Object.keys(study).length) d.study = study;
   if (Object.keys(hire).length) d.hire = hire;
   if (Object.keys(fire).length) d.fire = fire;
-  if ($("o-move").value) d.move_office_to = $("o-move").value;
+  if ($("o-move").value !== (v.starter_plan?.move_office_to ?? "")) d.move_office_to = $("o-move").value || null;
   if ($("pr-ret") && $("pr-ret").checked !== !!v.retention_programme.on) d.retention_programme = $("pr-ret").checked;
   if ($("pr-strategy") && $("pr-strategy").value !== v.alm.strategy) d.asset_strategy = $("pr-strategy").value;
   if (num("pr-campaign") > 0) d.brand_campaign = num("pr-campaign");

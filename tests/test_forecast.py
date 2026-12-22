@@ -198,3 +198,27 @@ def test_a_rival_closed_to_new_business_no_longer_competes():
     out = ask()
     assert out["before"]["year"]["sales"] > with_rival
     assert json.loads(game_api.impact_preview("{}"))["share"]["after"] == pytest.approx(1.0)
+
+
+def test_changing_one_thing_at_set_up_keeps_the_rest_of_the_starter_plan():
+    new()
+    plan = ask()["before"]["year"]
+    one = ask({"hire": {"operations": 1}})["after"]["year"]
+    assert one["sales_broker"] > 0 and one["money_out"]["marketing"] == plan["money_out"]["marketing"]
+    items = json.loads(game_api.forecast_split(json.dumps({"hire": {"operations": 1}})))["items"]
+    assert [i["text"].split()[0] for i in items] == ["Hire"]
+    # a part of the plan is dropped only when the draft says so
+    none = ask({"sign_broker": False, "marketing_budget": 0, "move_office_to": None})
+    assert none["refused"] is None and none["after"]["year"]["sales_broker"] == 0
+    assert none["after"]["year"]["money_out"]["marketing"] == 0
+
+    game_api.step(json.dumps({"hire": {"operations": 1}}))
+    ins = game_api.G["market"].state.insurers[game_api.PLAYER]
+    assert ins.operations.broker_agreement_step >= 0 and ins.marketing_budget == 1_000_000
+    assert ins.operations.office_move_to == "large" or ins.operations.office_size == "large"
+
+
+def test_switching_the_broker_channel_off_at_set_up_signs_no_agreement():
+    new()
+    game_api.step(json.dumps({"channels_on": {"broker": False, "direct": True}}))
+    assert game_api.G["market"].state.insurers[game_api.PLAYER].operations.broker_agreement_step < 0

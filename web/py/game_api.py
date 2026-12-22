@@ -335,6 +335,7 @@ def setup_view(first_product: str = "") -> str:
         }
     return _dumps({
         "first_set_up": ins.decisions is None,  # the first decisions are free and immediate
+        "starter_plan": STARTER_PLAN if ins.decisions is None else None,
         "first_products": [{"code": c, "name": LAUNCH_INFO[c][0], "what": LAUNCH_INFO[c][1]} for c in launches.FIRST_PRODUCTS],
         "step": st.step, "status": ins.status,
         "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
@@ -674,12 +675,22 @@ def log() -> str:
     return _dumps(G["log"])
 
 
+# What a new company does in its first quarter unless the player says otherwise. The set-up screen shows these values.
+STARTER_PLAN = {"marketing_budget": 1_000_000, "sign_broker": True, "channels_on": {"broker": True, "direct": True},
+                "move_office_to": "large"}
+
+
 def _with_starter_plan(raw: dict) -> dict:
-    """Stepping with no decisions at set-up: modest marketing so you sell."""
-    if set(raw) <= {"first_product"} and G["market"].state.insurers[PLAYER].decisions is None:  # choosing the product alone still gets the plan
-        return {**raw, "marketing_budget": 1_000_000, "sign_broker": True, "channels_on": {"broker": True, "direct": True},
-                "move_office_to": "large", "note": "starter defaults"}
-    return raw
+    """The decisions as they are played. At set-up each part of the starter plan holds unless `raw` sets it, so changing
+    one thing keeps the rest; to drop a part the draft says so (no marketing 0, no agreement False, no move None)."""
+    if G["market"].state.insurers[PLAYER].decisions is not None:
+        return raw
+    out = {**STARTER_PLAN, **raw}
+    if "sign_broker" not in raw and not out["channels_on"].get("broker"):
+        out["sign_broker"] = False  # no fee for a channel the player has switched off
+    if set(raw) <= {"first_product"}:
+        out["note"] = "starter defaults"
+    return out
 
 
 def impact_preview(decisions_json: str = "{}", code: str | None = None) -> str:
@@ -748,6 +759,10 @@ _SETTING_NAMES = {
 def _setting_text(key: str, value) -> str:
     """One changed setting, in a few words."""
     ins = G["market"].state.insurers[PLAYER]
+    if key == "sign_broker" and not value:
+        return "No broker agreement"
+    if key == "move_office_to" and not value:
+        return "Stay in the small office"
     if key in ("marketing_budget", "brand_budget"):
         now = getattr(ins, key)
         label = "Marketing" if key == "marketing_budget" else "Brand spending"
@@ -768,13 +783,13 @@ def _setting_text(key: str, value) -> str:
 
 
 def _changes(raw: dict) -> list:
-    """[(what it is, the draft with only that change)] on top of what would happen with no draft. At set-up that is
-    the starter plan, so a draft that leaves one of its parts out is a change too."""
+    """[(what it is, the draft with only that change)] on top of what would happen with no draft (at set-up, the
+    starter plan)."""
     base = _with_starter_plan({})
     base.pop("note", None)
     out = []
     if raw:
-        raw = _with_starter_plan(raw)  # choosing only the first product still gets the plan
+        raw = _with_starter_plan(raw)
         raw.pop("note", None)
     for key, value in raw.items():
         if key == "products":
@@ -785,9 +800,6 @@ def _changes(raw: dict) -> list:
                 out.append((f"New prices for {code.replace('_', ' ')}", only))
         elif base.get(key) != value:
             out.append((_setting_text(key, value), {**base, key: value}))
-    if raw:
-        out += [("Without: " + _setting_text(key, base[key]).lower(), {k: v for k, v in base.items() if k != key})
-                for key in base if key not in raw]
     return out
 
 
