@@ -24,7 +24,8 @@ NAMES = {"sales": "Policies sold", "premiums": "Premiums", "marketing": "Marketi
 COST_LINES = ("marketing", "running")
 # the ledger lines behind "other running costs": the same ones as the forecast's staff, office and other
 RUNNING_LEDGER = ("salaries_underwriter", "salaries_operations", "salaries_actuary", "rent", "building_upkeep",
-                  "medical_evidence", "outsourcing", "interest", "head_office", "research", "retention", "programmes")
+                  "medical_evidence", "outsourcing", "interest", "head_office", "research", "retention", "programmes",
+                  "product_upkeep")
 
 START_CONFIDENCE = 60.0
 TOLERANCE_FLOOR, TOLERANCE_SHARE = 3e6, 0.10  # T: how far from plan the profit may be, the larger of the two

@@ -86,7 +86,7 @@ def capital_requirement(w: World, ins: Insurer, parts: dict, ledger: dict, commi
     """The SCR at the end of a step, shared by the game and the forecast. `parts` is net_scr's life part and is
     filled in with the rest; `commission` is the step's commission, `other_premiums` the yearly premiums in force
     on everything but endowments."""
-    overhead = sum(ledger[x] for x in ("salaries_actuary", "head_office", "research", "interest", "programmes"))
+    overhead = sum(ledger[x] for x in ("salaries_actuary", "head_office", "research", "interest", "programmes", "product_upkeep"))
     costs = sum(v for x, v in ledger.items() if not x.startswith("commission"))
     yearly = (costs + commission - ledger["one_offs"]) / dt
     maintenance = (ledger["salaries_operations"] + 0.5 * overhead) / dt
@@ -160,12 +160,12 @@ def open_with(state: State, ins: Insurer, code: str) -> None:
     ins.products = {code: line}
 
 
-def book_lapse_rate(w: World, pol: Policies, sel: np.ndarray, elapsed_end: np.ndarray, spy: int) -> float:
+def book_lapse_rate(w: World, pol: Policies, sel: np.ndarray, elapsed_end: np.ndarray, spy: int, funeral: bool = False) -> float:
     """One level yearly lapse rate for a book: each policy's average industry rate over its next 8 policy years."""
     if not sel.any():
         return 0.0
     la = w.lapse
-    tab = np.array([[(sum(r[d:]) + r[2] * (5 + d)) / 8.0 for d in range(3)] for r in (la.w_broker, la.w_direct)])
+    tab = np.array([[(sum(r[d:]) + r[2] * (5 + d)) / 8.0 for d in range(3)] for r in ((la.w_funeral, la.w_funeral) if funeral else (la.w_broker, la.w_direct))])
     return float(tab[pol.channel[sel].astype(int), np.minimum(elapsed_end[sel] // spy, 2)].mean())
 
 
@@ -178,7 +178,7 @@ def _v_best(w: World, ins: Insurer, pol: Policies, still: np.ndarray, elapsed_en
     spy, ra = round(1 / dt), w.sim.rates
     cost = maintenance_cost(ins.operations.ledger_history, dt)
     f = ra.infl_a + ra.infl_b * ra.theta
-    grid = lambda x: round(x * 200) / 200  # rates to the nearest 0.5%  # noqa: E731
+    grid = lambda x: min(round(x * 200) / 200, 0.25)  # rates to the nearest 0.5%  # noqa: E731
     m = round(ins.suggested_m * 50) / 50  # multiplier to the nearest 0.02: each new (m, rate) pair costs a cached table
     total, wsum = 0.0, 0.0
     for pi, line in enumerate(ins.products.values()):
@@ -187,7 +187,7 @@ def _v_best(w: World, ins: Insurer, pol: Policies, still: np.ndarray, elapsed_en
             continue
         n = int(sel.sum())
         # an endowment pays a surrender value on a lapse, so lapses do not take value out of it
-        wl = 0.0 if line.code == "endowment" else book_lapse_rate(w, pol, sel, elapsed_end, spy)
+        wl = 0.0 if line.code == "endowment" else book_lapse_rate(w, pol, sel, elapsed_end, spy, line.code == "funeral")
         wsum += wl * n
         i_star = w.sim.end_interest if line.code == "endowment" else lapse_loaded_rate(COST_OF_EQUITY, wl)  # endowments: valued at their pricing rate
         j = (1.0 + i_star) / (1.0 + f) - 1.0
@@ -672,7 +672,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
                           interest=interest_this_step(ins, dt, oa, rates.prime(state, k)))
         expenses = (led["salaries_underwriter"] + led["salaries_operations"] + led["medical_evidence"] + led["outsourcing"]
                     + led["rent"] + led["building_upkeep"] + led["marketing"] + led["one_offs"] + led["retention"])  # programmes (running costs of automated UW etc.) sit in overhead
-        overhead = led["salaries_actuary"] + led["head_office"] + led["research"] + led["interest"] + led["programmes"]
+        overhead = led["salaries_actuary"] + led["head_office"] + led["research"] + led["interest"] + led["programmes"] + led["product_upkeep"]
         ops_cap = effective_staff(ops, oa, "operations") * oa.ops_capacity * scale
         use = {"underwriters": nb["uw_units"] / nb["uw_capacity"] if nb["uw_capacity"] > 0 else float("nan"),
                "operations": n_mine / ops_cap if ops_cap > 0 else float("nan")}
@@ -717,12 +717,12 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         keeps[i_.id] = i_.operations.retention
     lapse_and_expire(pol, k, dt, spy, rng_for(state.seed, k, "lapses"), w.lapse, risk, best_market_rates(open_ins or insurers),
                      keeps[pol.insurer], w.ops.retention_cut, w.ops.retention_eta,
-                     [(dec, best_market_rates(open_ins or insurers, "decreasing_term")), (endow, best_market_rates(open_ins or insurers, "endowment")), (fun, best_market_rates(open_ins or insurers, "funeral"))])
+                     [(dec, best_market_rates(open_ins or insurers, "decreasing_term")), (endow, best_market_rates(open_ins or insurers, "endowment")), (fun, best_market_rates(open_ins or insurers, "funeral"))], funeral=fun)
     for ins in insurers:  # bought research arrives this step, after the year's exits
         bought = ins.operations.digest_done  # findings open the step an analyst has digested the report
         for key in ("lapse_survey", "lapse_study"):  # the same industry-wide numbers, as the survey and as the study
             if bought.get(key) == k:
-                raw = lapse_survey(pol, k, spy, risk)
+                raw = lapse_survey(pol, k, spy, risk, fun)
                 raw["card"] = industry_card(raw, ins, next(iter(ins.products.values())), k, spy, key)
                 ins.research_findings[key] = raw
         if bought.get("rate_outlook") == k:

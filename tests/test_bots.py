@@ -9,7 +9,7 @@ import dataclasses
 import numpy as np
 import pytest
 
-from deathstrain.bots import Bot, BotSpec, default_rivals, make_pricer, new_market_game, vary_startups
+from deathstrain.bots import HABITS, STYLE_ORDER, Bot, BotSpec, default_rivals, make_pricer, new_market_game, vary_startups
 from deathstrain.overview import market_overview
 from deathstrain.game_state import BasisChoice, Decisions, Report, YearEnd, ShareReport
 from deathstrain.market import market_premium
@@ -221,8 +221,19 @@ def test_the_seed_sets_how_start_ups_differ():
         if base.entry == "incumbent":
             assert got == base
         else:
-            assert abs(got.margin - base.margin) <= 0.02 and abs(got.multiplier - base.multiplier) <= 0.05
-            assert abs(got.marketing_budget / base.marketing_budget - 1) <= 0.2
+            habits = HABITS[got.style]
+            assert got.name == base.name and got.age_tilt == base.age_tilt
+            for field, key in (("margin", "margin"), ("marketing_budget", "marketing"), ("commission", "commission"), ("first_plan", "plan")):
+                assert habits[key][0] <= getattr(got, field) <= habits[key][1]
+
+
+def test_every_start_up_gets_every_style_over_enough_games():
+    seen = {}
+    for seed in range(40):
+        for r in vary_startups(default_rivals(), seed):
+            if r.entry == "startup":
+                seen.setdefault(r.name, set()).add(r.style)
+    assert all(styles == set(STYLE_ORDER) for styles in seen.values())
 
 
 def test_a_closed_rival_sells_nothing_still_pays_claims_and_is_left_out_of_published_prices():
