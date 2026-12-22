@@ -79,6 +79,7 @@ function quarterTab(q, count) {
       <select id="rep-q" aria-label="Quarter">${opts}</select>
       <button type="button" class="ghost" data-q="${q.n + 1}" ${q.n >= count ? "disabled" : ""}>Later →</button></div>
     <div class="card report-block"><div class="hd"><h3>What got worse</h3><span class="note">${q.n === 1 ? "first quarter: nothing to compare with yet" : "compared with the quarter before"}</span></div>${worseList(q.worse)}</div>
+    <div class="card report-block" id="rep-news"><div class="hd"><h3>What rivals did</h3><span class="note">only what the whole market can see</span></div>${q.news?.length ? `<ul>${q.news.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="note">Nothing worth reporting this quarter.</p>`}</div>
     <div class="card report-block"><h3>The full report</h3>${reportTables(q.report)}</div>`;
 }
 
