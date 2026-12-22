@@ -25,7 +25,7 @@ import numpy as np
 
 from deathstrain.experience import credibility, wilson_hilferty_interval
 from deathstrain.findings import finding
-from deathstrain.lapses import base_rates
+from deathstrain.lapses import base_rates, funeral_mask
 from deathstrain.policies import EXIT_REASONS
 from deathstrain.profit_test import ModelPoint, metrics, project, setup_from_insurer
 from deathstrain.products import PRODUCTS
@@ -53,7 +53,15 @@ def rate_rows(raw: dict, spy: int) -> list[list]:
     expo, laps = np.asarray(raw["exposure"]) * spy, np.asarray(raw["lapses"])
     rows = [_rate_cell(f"{CH[c]}, {YEARS[y]}", laps[c, y], expo[c, y], spy) for c in range(2) for y in range(3)]
     rows += [_rate_cell(f"All, {YEARS[y]}", laps[:, y].sum(), expo[:, y].sum(), spy) for y in range(3)]
+    fun = raw.get("funeral")
+    if fun and sum(fun["exposure"]) > 0:  # funeral cover is kept apart: it lapses far more than the rows above
+        rows += [_rate_cell(f"Funeral cover, {YEARS[y]}", fun["lapses"][y], fun["exposure"][y] * spy, spy) for y in range(3)]
     return rows
+
+
+def _industry_w(raw: dict, funeral: bool) -> list[float]:
+    """The market's rates by policy year for the kind of product asked about."""
+    return [float(x) for x in (raw["funeral"]["w_hat"] if funeral else raw["assumed_w"])]
 
 
 def _selection_note(raw: dict) -> str:
@@ -64,17 +72,25 @@ def _selection_note(raw: dict) -> str:
             if l < h - 0.01 else " The lapses are not skewed towards the healthy.")
 
 
+def _funeral_note(raw: dict, funeral: bool) -> str:
+    w = _industry_w(raw, True) if raw.get("funeral") else []
+    if funeral or not w or not np.isfinite(w[0]):
+        return ""
+    return f" Funeral cover is different: about {w[0]:.0%} of it lapses in year 1, so allow for that before you launch it."
+
+
 def industry_card(raw: dict, ins, line, step: int, spy: int, key: str = "lapse_study") -> dict:
     """The findings card for the industry lapse study (all insurers, the last year)."""
-    assumed = [float(x) for x in raw["assumed_w"]]
+    funeral = line.code == "funeral"
+    assumed = _industry_w(raw, funeral)
     now = tuple(line.lapse_w)
     ok = all(np.isfinite(assumed))
     diff = max(abs(a - b) for a, b in zip(assumed, now)) if ok else 0.0
-    means = (f"Across the market, about {assumed[0]:.0%} of policies lapse in year 1, {assumed[1]:.0%} in year 2 and {assumed[2]:.0%} after that. "
+    means = (f"Across the market, about {assumed[0]:.0%} of {'funeral ' if funeral else ''}policies lapse in year 1, {assumed[1]:.0%} in year 2 and {assumed[2]:.0%} after that. "
              f"Your profit test assumes {now[0]:.0%}, {now[1]:.0%} and {now[2]:.0%}"
              f"{' and does not use them (lapses are off in your pricing)' if not line.lapses_in_pricing else ''}. "
              + ("These are close to yours." if diff < 0.02 else "A gap this size moves your profit test, so it is worth updating.")
-             + _selection_note(raw) + f" The data covers the last {raw['window_steps']} quarters, and it ages: buy it again for a fresh edition.") if ok else \
+             + _funeral_note(raw, funeral) + _selection_note(raw) + f" The data covers the last {raw['window_steps']} quarters, and it ages: buy it again for a fresh edition.") if ok else \
         "Not enough policies in force yet to measure lapses."
     use = ({"label": "Use these lapse rates", "decision": "lapses", "prefill": {"lapse_w": [round(a, 3) for a in assumed]}} if ok else None)
     return finding(key, "Industry lapse study", step, ["Group", "Life-years", "Lapses", "Annual rate", "95% range"], rate_rows(raw, spy), means, use,
@@ -99,7 +115,7 @@ def fit_lambda(gap: np.ndarray, base: np.ndarray, lapsed: np.ndarray) -> tuple[f
     return lam, 1.0 / math.sqrt(info) if info > 0 else float("nan")
 
 
-def window_data(pol, mask: np.ndarray, k: int, spy: int, la, best: np.ndarray, dt: float) -> dict:
+def window_data(pol, mask: np.ndarray, k: int, spy: int, la, best: np.ndarray, dt: float, funeral: np.ndarray | None = None) -> dict:
     """Per policy-step exposure in the last year for the policies in `mask`: duration year, channel, price gap now, lapsed flag, base step chance."""
     first = max(0, k - spy + 1)
     start = pol.entry_q.astype(int)
@@ -117,7 +133,7 @@ def window_data(pol, mask: np.ndarray, k: int, spy: int, la, best: np.ndarray, d
             continue
         dur = (j - start[live]) // spy
         ch = pol.channel[live].astype(int)
-        w = base_rates(la, ch, dur)
+        w = base_rates(la, ch, dur, funeral[live] if funeral is not None else None)
         cols["dur"].append(np.minimum(dur, 2)); cols["ch"].append(ch); cols["gap"].append(gap[live])
         cols["lapsed"].append(((exit_q[live] == j + 1) & (pol.exit_reason[live] == EXIT_REASONS["lapse"])).astype(float))
         cols["base"].append(1.0 - (1.0 - w) ** dt)
@@ -160,7 +176,7 @@ def own_lapse_study(state, ins, best: np.ndarray, industry: dict | None) -> dict
     pol, k, spy, dt = state.policies, state.step, state.config.steps_per_year, state.config.dt
     la = state.world.lapse
     line = next(iter(ins.products.values()))
-    d = window_data(pol, pol.insurer == ins.id, k, spy, la, best, dt)
+    d = window_data(pol, pol.insurer == ins.id, k, spy, la, best, dt, funeral_mask(pol, state.insurers.values()))
     expo, laps = np.zeros((2, 3)), np.zeros((2, 3))
     if d["dur"].size:
         np.add.at(expo, (d["ch"], d["dur"].astype(int)), 1.0)
@@ -171,7 +187,8 @@ def own_lapse_study(state, ins, best: np.ndarray, industry: dict | None) -> dict
     lam, se = fit_lambda(d["gap"], d["base"], d["lapsed"]) if n_lapses >= 10 and d["gap"].std() > 1e-9 else (float("nan"), float("nan"))
     rows.append(["Price effect (lambda)", "", f"{n_lapses:.0f}", "too few lapses" if not np.isfinite(lam) else f"{lam:.2f}",
                  "" if not np.isfinite(lam) else f"{lam - 1.96 * se:.2f} to {lam + 1.96 * se:.2f}"])
-    prior = tuple(industry["assumed_w"]) if industry and all(np.isfinite(industry["assumed_w"])) else tuple(line.lapse_w)
+    market_w = _industry_w(industry, line.code == "funeral") if industry else []
+    prior = tuple(market_w) if market_w and all(np.isfinite(market_w)) else tuple(line.lapse_w)
     own_w = [_annual(laps[:, y].sum(), expo[:, y].sum(), spy) for y in range(3)]
     zs = [credibility(laps[:, y].sum()) for y in range(3)]
     sug = [round(z * o + (1 - z) * p, 3) if np.isfinite(o) else p for o, p, z in zip(own_w, prior, zs)]

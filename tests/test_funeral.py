@@ -12,7 +12,6 @@ import pytest
 
 from deathstrain.game_state import Decisions
 from deathstrain import rates
-from deathstrain.sim import new_product_line
 from deathstrain.valuation import build_basis_tables, equivalence_price_list, reserves, waiting_steps
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web" / "py"))
@@ -46,8 +45,6 @@ def test_the_waiting_period_makes_the_cover_cheaper_and_the_price_has_a_zero_res
 def played():
     game_api.new_game(json.dumps(CFG))
     mk = game_api.G["market"]
-    marula = mk.state.insurers["Marula Cover"]  # start-ups launch nothing on day one, so put funeral cover on its books
-    marula.products["funeral"] = new_product_line(mk.state, marula, "funeral")
     for _ in range(8):
         mk.play({"You": Decisions()})
     return mk
@@ -55,7 +52,7 @@ def played():
 
 def test_a_bot_sells_funeral_cover_to_lower_incomes_with_small_sums_and_no_medical(played):
     st = played.state
-    ma = st.insurers["Marula Cover"]
+    ma = st.insurers["Karoo Life"]  # sells funeral cover from the start
     pi = list(ma.products).index("funeral")
     pol = st.policies
     m = (pol.insurer == ma.id) & (pol.product == pi)
@@ -64,12 +61,12 @@ def test_a_bot_sells_funeral_cover_to_lower_incomes_with_small_sums_and_no_medic
     index = np.array([round(rates.price_index(st, int(k)), 1) for k in pol.entry_q[m]])  # cover keeps up with prices
     assert np.isin(np.round(pol.sum_insured[m] / index), st.world.sim.funeral_sums).all()
     assert (pol.uw[m] == 2).all()  # no medical
-    r = played.last_reports["Marula Cover"]
+    r = played.last_reports["Karoo Life"]
     assert r.status == "active" and np.isfinite(r.scr)
 
 
 def test_funeral_policies_are_not_lapse_compared_with_level_term(played):
     pol = played.state.policies
-    ma = played.state.insurers["Marula Cover"]
+    ma = played.state.insurers["Karoo Life"]
     m = (pol.insurer == ma.id) & (pol.product == list(ma.products).index("funeral"))
     assert pol.in_force[m].mean() > 0.5

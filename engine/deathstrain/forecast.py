@@ -29,7 +29,7 @@ from deathstrain.alm import AA as ALM
 from deathstrain.capital import TRUSTEE_TAX_RATE, status_for, tax_due
 from deathstrain.factors import neutral_norm
 from deathstrain.game_state import BasisChoice, Decisions, State
-from deathstrain.lapses import base_rates
+from deathstrain.lapses import base_rates, funeral_mask
 from deathstrain.market import new_business
 from deathstrain.mortality import clear_trait_cache
 from deathstrain.operations import (
@@ -98,10 +98,11 @@ def _own_lapse_ratio(state: State, ident: int) -> float:
     start, chan, term = pol.entry_q[mine].astype(int), pol.channel[mine], pol.term_q[mine].astype(int)
     end = np.where(pol.in_force[mine], 10 ** 9, pol.exit_q[mine].astype(int))
     lapse = pol.exit_reason[mine] == EXIT_REASONS["lapse"]
+    fun = funeral_mask(pol, state.insurers.values())[mine]
     actual = expected = 0.0
     for j in range(max(0, k - spy), k):
         live = (start <= j) & (end > j) & (start + term != j + 1)
-        w = base_rates(state.world.lapse, chan[live].astype(int), (j - start[live]) // spy)
+        w = base_rates(state.world.lapse, chan[live].astype(int), (j - start[live]) // spy, fun[live])
         expected += float((1 - (1 - w) ** dt).sum())
         actual += float((live & lapse & (end == j + 1)).sum())
     return float(np.clip(actual / expected, 0.5, 2.0)) if expected > 0 else 1.0
@@ -298,7 +299,7 @@ def _run(state: State, name: str, d: Decisions, quarters: int, people: People) -
 
         # who is still there at the end of the quarter
         expiring = el + 1 == term
-        lapse_w = base_rates(w.lapse, chan, el // spy) * lapse_ratio
+        lapse_w = base_rates(w.lapse, chan, el // spy, fun) * lapse_ratio
         if ins.operations.retention:
             lapse_w = np.where(el // spy < 2, lapse_w * (1.0 - oa.retention_cut), lapse_w)
         lq = np.where(expiring, 0.0, 1 - (1 - np.minimum(lapse_w, 0.95)) ** dt)
@@ -360,7 +361,7 @@ def _run(state: State, name: str, d: Decisions, quarters: int, people: People) -
             "claims": claims, "commission": commission,
             "staff": led["salaries_underwriter"] + led["salaries_operations"] + led["salaries_actuary"],
             "marketing": led["marketing"], "office": led["rent"] + led["building_upkeep"],
-            "other": sum(led[x] for x in ("medical_evidence", "outsourcing", "interest", "head_office", "research", "retention", "programmes")),
+            "other": sum(led[x] for x in ("medical_evidence", "outsourcing", "interest", "head_office", "research", "retention", "programmes", "product_upkeep")),
             "one_off": led["one_offs"], "reinsurance": ins_re.premium, "repayments": repayments}
         money_in["total"] = sum(money_in.values())
         money_out["total"] = sum(money_out.values())

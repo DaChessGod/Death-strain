@@ -21,7 +21,7 @@ LEDGER_NAMES = {
     "salaries_underwriter": "underwriter salaries", "salaries_operations": "operations salaries", "salaries_actuary": "actuary salaries",
     "medical_evidence": "medical checks", "outsourcing": "outsourced admin", "rent": "rent", "building_upkeep": "building upkeep",
     "head_office": "head office", "marketing": "marketing", "research": "research fees", "interest": "loan interest",
-    "one_offs": "one-off costs", "retention": "the retention programme", "programmes": "programme running costs",
+    "one_offs": "one-off costs", "retention": "the retention programme", "programmes": "programme running costs", "product_upkeep": "upkeep of extra products",
 }
 
 
@@ -76,6 +76,41 @@ def _rival_rate(r) -> float | None:
     return float(np.median(rates)) if rates else None
 
 
+NEWS_MOVE = 0.04  # a rival's price change smaller than this is not news (a yearly refresh for inflation moves about 3%)
+NEWS_LINES = 3
+
+
+def rival_news(now: dict, before: dict, viewer: str, product_names: dict) -> list[str]:
+    """Up to three things the public could see rivals do this quarter: closing, failing, a new product on sale, a clear
+    price move. `now` and `before` are all insurers' reports for this quarter and the one before. No reasons are given."""
+    if viewer not in now or viewer not in before:
+        return []
+    cards, old_cards = now[viewer].rival_premiums, before[viewer].rival_premiums
+    closed, launched, moved = [], [], []
+    for name, rep in now.items():
+        old = before.get(name)
+        if name == viewer or old is None:
+            continue
+        if rep.status != old.status and rep.status == "run_off":
+            closed.append(f"{name} closed to new business.")
+        elif rep.status != old.status and rep.status == "ruined":
+            closed.append(f"{name} failed and was wound up.")
+        card, old_card = cards.get(name, {}), old_cards.get(name, {})
+        if not card or not old_card:
+            continue
+        launched += [f"{name} started selling {product_names.get(c, c).lower()}." for c in card if c not in old_card]
+        for code, prices in card.items():
+            if code not in old_card:
+                continue
+            both = np.isfinite(prices) & np.isfinite(old_card[code]) & (old_card[code] > 0)
+            if both.any():
+                change = float(np.median(prices[both] / old_card[code][both])) - 1.0
+                if abs(change) >= NEWS_MOVE:
+                    moved.append((abs(change), f"{name} {'cut' if change < 0 else 'raised'} its {product_names.get(code, code).lower()} prices by about {abs(change):.0%}."))
+    moved.sort(key=lambda x: -x[0])
+    return (closed + launched + [line for _, line in moved])[:NEWS_LINES]
+
+
 def quarter_check(r, p, row: dict, prev_row: dict | None) -> list[dict]:
     """The things to look at in report `r`. `p` is the report before (None in the first quarter); `row` and `prev_row` are the
     game's log rows for the same quarters (rank, market cap, own rate). Worst first."""
@@ -94,6 +129,10 @@ def quarter_check(r, p, row: dict, prev_row: dict | None) -> list[dict]:
             out.append(_item("cover", "bad" if cover < 1.5 else "amber", "Solvency cover is below target" if cover < 1.5 else "Solvency cover fell",
                              why, [_look("decisions", "Reinsurance", "reinsurance"), _look("decisions", "Loans and financing", "financing")],
                              "Check whether growth is using capital faster than profit replaces it."))
+    for name in row.get("stopped", ()):
+        out.append(_item("launch_stopped", "bad", f"Work on {name.lower()} has stopped",
+                         "The actuary it needs has left, so the design is waiting. Nothing done so far is lost.",
+                         [_look("decisions", "Staffing", "staffing")], "Hire the actuary it needs."))
     if r.lost_sales > 0:
         use = r.capacity_use.get("underwriters")
         why = f"{_n(r.lost_sales)} people wanted a policy and there was no underwriter time to assess them"

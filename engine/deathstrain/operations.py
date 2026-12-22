@@ -161,6 +161,7 @@ class OpsAssumptions:
     fee_mortality_study: float = assumption(300_000.0, "A-OPS-FEEMORT", "Industry mortality study (rand): the pooled data of every other insurer, two years old")
     fee_mortality_reinsurer: float = assumption(0.0, "A-OPS-FEEMREINS", "Reinsurer's pooled mortality data (rand): free to an insurer that holds a treaty, as reinsurers support their cedants")
     fee_mortality_rival: float = assumption(400_000.0, "A-OPS-FEEMRIVAL", "A rival's anonymised book through a consultant (rand)")
+    product_upkeep: float = assumption(800_000.0, "A-OPS-PRODKEEP", "Systems, compliance and product review for every product on sale beyond the first, rand a year")
     retention_cost: float = assumption(400_000.0, "A-OPS-RETCOST", "Retention programme: running cost, rand a year (a persistency team, win-back calls, service)")
     retention_cut: float = assumption(0.15, "A-OPS-RETCUT", "Retention programme: cut in lapse rates in policy years 1 and 2")
     retention_eta: float = assumption(0.5, "A-OPS-RETETA", "Retention programme: share of the healthy-lives-leave-first effect it removes (it keeps the healthy, who are the ones who would otherwise go)")
@@ -726,7 +727,13 @@ def step_ledger(ins: Insurer, k: int, dt: float, oa: OpsAssumptions, *, medical:
         "one_offs": one_offs,
         "retention": oa.retention_cost * dt * idx if ops.retention else 0.0,
         "programmes": programmes.running_cost(ins, dt, idx),
+        "product_upkeep": oa.product_upkeep * extra_products(ins) * dt * idx,
     }
+
+
+def extra_products(ins) -> int:
+    """Products on sale beyond the first: each one costs upkeep."""
+    return max(0, sum(line.status == "live" for line in ins.products.values()) - 1)
 
 
 def allocate(ledger: dict[str, float], ops, oa: OpsAssumptions) -> dict[str, float]:
@@ -740,7 +747,7 @@ def allocate(ledger: dict[str, float], ops, oa: OpsAssumptions) -> dict[str, flo
         "initial": ledger["salaries_underwriter"] + ledger["medical_evidence"] + ledger["marketing"] + uw_rent,
         "renewal": oa.ops_renewal_share * operations_cost + ledger.get("retention", 0.0),
         "claim": (1 - oa.ops_renewal_share) * operations_cost,
-        "overhead": (ledger["salaries_actuary"] + ledger["head_office"] + ledger["research"] + ledger.get("programmes", 0.0) + rest_rent
+        "overhead": (ledger["salaries_actuary"] + ledger["head_office"] + ledger["research"] + ledger.get("programmes", 0.0) + ledger.get("product_upkeep", 0.0) + rest_rent
                      + ledger.get("building_upkeep", 0.0) + ledger.get("interest", 0.0)),
         "one_off": ledger["one_offs"],
     }

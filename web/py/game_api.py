@@ -39,7 +39,7 @@ from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
 
 PLAYER = "You"
-SAVE_VERSION = 5  # raise it whenever a change makes old decisions replay differently; older saves are not converted
+SAVE_VERSION = 6  # raise it whenever a change makes old decisions replay differently; older saves are not converted
 # 2: new valuation and share price rules (22 Dec 2026); 4: growth costs, product launches and the commission rules
 _inputs = None
 G = {"market": None, "cfg": None, "history": [], "log": [], "done": []}
@@ -238,7 +238,7 @@ def interest_sensitivity(assumptions_json: str, pricing_json: str, reserving_jso
 
 LAUNCH_INFO = {
     "funeral": ("Funeral cover",
-                "Small sums (R10k to R100k) for lower incomes, with no medical and a six-month waiting period (a death in it only refunds the premiums). Fixed costs weigh on small policies, so price and expenses matter. Modelled as 20-year renewable cover, not whole of life."),
+                "Small sums (R10k to R100k) for lower incomes, with no medical and a six-month waiting period (a death in it only refunds the premiums). Fixed costs weigh on small policies, so price and expenses matter. Funeral policies lapse far more often than term cover: the lapse survey shows how often. Modelled as 20-year renewable cover, not whole of life."),
     "endowment": ("Endowment assurance",
                   "Pays the sum insured on death or at the end of the term, and a surrender value if the policy lapses. Premiums are many times those of term cover and most of each one is saved, so reserves and assets grow and investment return matters. Sold to higher incomes, taxed on investment return at the trustee rate. Reinsurance does not cover the savings."),
     "level_term": ("Level term",
@@ -272,7 +272,7 @@ def _launchable(st, ins) -> list:
         if ins.decisions is None:
             why = "nothing can be launched in the set-up quarter"
         item = {"code": code, "name": name, "what": what, "stage": x["stage"] if x else None, "ok": not x and not why, "why": why,
-                "requirements": launches.requirements(st, ins, code, st.step), "fee": 2 * launches.half_fee(st, code, st.step),
+                "requirements": launches.requirements(st, ins, code, st.step), "fee": 2 * launches.half_fee(st, code, st.step), "upkeep": st.world.ops.product_upkeep * _rates.price_index(st, st.step),
                 "design": rule.design, "approval": rule.approval, "cover": rule.cover, "staff": list(rule.staff),
                 "paid": x["paid"] if x else 0.0, "can_cancel": launches.can_cancel(ins, code), "hold": "", "design_left": 0}
         if x is None:  # if started now: design as the teams get to it, then filing and the regulator
@@ -283,7 +283,7 @@ def _launchable(st, ins) -> list:
             if x["stage"] == "design":
                 missing = [launches.ROLE_NAMES[r].lower() for r in rule.staff if ins.operations.staff[r] < 1]
                 if missing:
-                    item["hold"] = f"Design has stopped: it needs {' and '.join(missing)} on the staff. Nothing done so far is lost."
+                    item["hold"] = f"Work on {name.lower()} has stopped: your {' and '.join(m.removeprefix('a ') for m in missing)} left. Hire another; nothing done so far is lost."
                 ready = st.step + left + rule.approval
             elif x["stage"] == "filing":
                 item["hold"] = launches.filing_hold(st, ins, code, st.step)
@@ -632,6 +632,8 @@ def _play(dec) -> dict:
     after = quarter_notes.snapshot(ins)
     _log(reports, m.state)
     row = G["log"][-1]
+    row["stopped"] = [launches.PRODUCT_NAMES[c] for c, x in ins.launches.items() if x["stage"] == "design"
+                      and any(ins.operations.staff[role] < 1 for role in launches.rule(c).staff)]
     row["rate40"] = float(next(iter(ins.products.values())).price_list[0, 40 - 18, quarter_notes.TERM20])  # the first product's
     items = (quarter_notes.changes(before, after, reports[PLAYER].projects_completed) + quarter_notes.approved(before, after)
              + quarter_notes.arrived(ins, reports[PLAYER].step))
@@ -656,9 +658,11 @@ def quarter_report(n: int = 0) -> str:
         raise ValueError("no such quarter")
     at = lambda i: st.history[st.start_step + i - 1].reports[PLAYER]  # noqa: E731
     r, p = at(n), at(n - 1) if n > 1 else None
+    everyone = lambda i: st.history[st.start_step + i - 1].reports  # noqa: E731
+    news = quarter_notes.rival_news(everyone(n), everyone(n - 1), PLAYER, launches.PRODUCT_NAMES) if n > 1 else []
     report = {f.name: getattr(r, f.name) for f in dataclasses.fields(r) if f.name != "rival_premiums"}
     return _dumps({"n": n, "year": rows[n - 1]["year"], "q": rows[n - 1]["q"], "report": report,
-                   "worse": quarter_notes.quarter_check(r, p, rows[n - 1], rows[n - 2] if n > 1 else None)})
+                   "worse": quarter_notes.quarter_check(r, p, rows[n - 1], rows[n - 2] if n > 1 else None), "news": news})
 
 
 def last_report() -> str:

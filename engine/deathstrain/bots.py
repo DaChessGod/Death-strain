@@ -354,9 +354,9 @@ def default_rivals(n_incumbents: int = 4, n_startups: int = 8) -> list[BotSpec]:
     """Default market: 4 incumbents + 8 start-ups, all different (growth.md §2, spec §10). Counts are
     configurable; more than the 12 named here get numbered names with cycled parameters."""
     inc = [
-        BotSpec("Karoo Life", "naive", "incumbent", style="brand", launch=("endowment",), marketing_budget=2e6, capital=250e6, margin=0.10, reviewable=True),
+        BotSpec("Karoo Life", "naive", "incumbent", style="brand", launch=("endowment", "funeral"), marketing_budget=2e6, capital=250e6, margin=0.10, reviewable=True),
         BotSpec("Highveld Mutual", "credibility", "incumbent", style="hawk", marketing_budget=2.5e6, capital=350e6, margin=0.12, launch=("decreasing_term", "endowment")),
-        BotSpec("Jacaranda Assurance", "naive", "incumbent", style="broker", commission=0.60, capital=100e6, margin=0.08, direct=False),
+        BotSpec("Jacaranda Assurance", "naive", "incumbent", style="broker", commission=0.60, launch=("funeral",), capital=100e6, margin=0.08, direct=False),
         BotSpec("Protea Life", "credibility", "incumbent", marketing_budget=2e6, capital=450e6, margin=0.15, launch=("endowment",), age_tilt=((18, 35, 0.9), (50, 66, 1.1)), marketing_age=(0.1, 0.2, 0.3, 0.4), reviewable=True),
     ]
     start = [
@@ -382,13 +382,29 @@ def vary_startups(rivals: list[BotSpec], seed: int) -> list[BotSpec]:
     """Each game's start-ups differ a little (margin, multiplier, marketing), so no player can learn who always fails.
     A random stream of its own, so nothing else in the game moves."""
     rng = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(0, 101)))
-    out = []
-    for r in rivals:
-        u = rng.uniform(-1.0, 1.0, 3)
-        out.append(r if r.entry != "startup" else dataclasses.replace(
-            r, margin=r.margin + VARY_MARGIN * u[0], multiplier=r.multiplier + VARY_MULTIPLIER * u[1],
-            marketing_budget=r.marketing_budget * (1.0 + VARY_MARKETING * u[2])))
+    new = [i for i, r in enumerate(rivals) if r.entry == "startup"]
+    styles = rng.permutation([STYLE_ORDER[i % len(STYLE_ORDER)] for i in range(len(new))])
+    out = list(rivals)
+    for i, style in zip(new, styles):
+        h = HABITS[str(style)]
+        learns = bool(rng.random() < 0.6)
+        u = lambda lo_hi: float(rng.uniform(*lo_hi))  # noqa: E731
+        margin, marketing, commission, mult, plan = u(h["margin"]), u(h["marketing"]), u(h["commission"]), u((0.85, 1.10) if learns else (0.75, 1.10)), u(h["plan"])
+        c, l_ = rng.random(2)
+        broker, direct = (True, bool(c > 0.4)) if style == "broker" else (bool(c > 0.2), True)
+        launch = ("funeral",) if l_ < 0.25 else ("endowment",) if l_ < 0.45 else ("decreasing_term",) if l_ < 0.60 else ()
+        out[i] = dataclasses.replace(rivals[i], kind="credibility" if learns else "naive", style=str(style), margin=margin, multiplier=mult, commission=commission,
+                                     marketing_budget=marketing, first_plan=plan, broker=broker, direct=direct, launch=launch)
     return out
+
+
+STYLE_ORDER = ("hawk", "brand", "broker", "steady")
+HABITS = {
+    "hawk": dict(margin=(0.02, 0.07), marketing=(0.7e6, 1.3e6), commission=(0.45, 0.55), plan=(900, 1400)),
+    "brand": dict(margin=(0.10, 0.20), marketing=(1.4e6, 2.4e6), commission=(0.40, 0.50), plan=(700, 1000)),
+    "broker": dict(margin=(0.10, 0.16), marketing=(0.2e6, 0.7e6), commission=(0.55, 0.65), plan=(700, 1000)),
+    "steady": dict(margin=(0.08, 0.13), marketing=(0.7e6, 1.2e6), commission=(0.45, 0.55), plan=(800, 1100)),
+}
 
 
 def _renamed(b: BotSpec, name: str) -> BotSpec:
