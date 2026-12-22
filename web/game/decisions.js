@@ -1,5 +1,6 @@
 // Claude-written. Decisions screen (docs/ui-plan.md, stage 4): Core/Advanced sections, change summary, a live impact preview
 // from engine calculations (game_api.impact_preview), key considerations, one "Run quarter" button. The draft is kept.
+import { firstProductPicker } from "./first-product.js";
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
 import { RES_HELP, financingPanel, officePanel, reinsurancePanel, reservingIntro, setTreatyApi, syncTreaty, treatyDecision, wireTreatyFindings } from "./decisions-advanced.js";
 import { projectsPanel, showResearch, syncCox, syncResearch, wireResearch } from "./research.js";
@@ -31,21 +32,21 @@ const HINTS = {
 };
 const SEC_TITLE = Object.fromEntries([...CORE, ...ADV]);
 
-let ctx = {}, view = null, py = null, section = "pricing", seq = 0, timer = null, curProduct = "level_term";
+let ctx = {}, view = null, py = null, section = "pricing", seq = 0, timer = null, curProduct = "level_term", firstProduct = "level_term";
 const lineOf = (v) => v.products[curProduct] ?? v.products.level_term;
 /** Changes to products other than the one on screen: {code: {pd, reviewable, review, fields}}. Run with the quarter like the rest. */
 let drafts = {};
 let allChanges = false; // the change list is expanded
 
 /** Forget the draft: the next visit to Decisions rebuilds the form from the engine's current set-up. */
-export function resetDraft() { view = null; drafts = {}; clearTimeout(timer); const f = $("decisions-form"); if (f) f.innerHTML = ""; }
+export function resetDraft() { view = null; firstProduct = "level_term"; drafts = {}; clearTimeout(timer); const f = $("decisions-form"); if (f) f.innerHTML = ""; }
 
 /** The Pricing tab for the product on screen. */
 function pricingBody() {
   const v = view, ch = v.choices, line = lineOf(v);
   const a = line.assumptions, c = line.criterion, pb = v.pricing_basis;
   return `
-        ${Object.keys(v.products).length > 1 ? `<label class="inline" data-tip="${tip("<b>Which product you are pricing</b><p>Each product has its own price, assumptions, profit-test rule and lapse rates. Change as many products as you like: each keeps its own draft until you run the quarter.</p>")}"><span><b>Product</b></span> <select id="p-product">${Object.entries(v.products).map(([c, ln]) => `<option value="${c}" ${c === curProduct ? "selected" : ""}>${c.replaceAll("_", " ")}${ln.status === "launching" ? " (launching)" : ""}</option>`).join("")}</select></label>` : ""}
+        ${Object.keys(v.products).length > 1 ? `<label class="inline" data-tip="${tip("<b>Which product you are pricing</b><p>Each product has its own price, assumptions, profit-test rule and lapse rates. Change as many products as you like: each keeps its own draft until you run the quarter.</p>")}"><span><b>Product</b></span> <select id="p-product">${Object.entries(v.products).map(([c, ln]) => `<option value="${c}" ${c === curProduct ? "selected" : ""}>${c.replaceAll("_", " ")}${ln.status === "ready" ? " (not on sale yet)" : ""}</option>`).join("")}</select></label>` : ""}
         <div id="seg-banner"></div>
         <p class="note" style="margin-top:0">${RATE_CARD}</p>
         <div class="slider"><label for="p-scale-r" data-tip="${tip(SCALE_HELP)}">Premium level vs the rate card you would otherwise charge ${q(SCALE_HELP)}</label>
@@ -82,14 +83,14 @@ function pricingBody() {
 export async function loadDecisions(pyWorker, force = false) {
   py = pyWorker;
   if (view && !force) return;
-  view = await py.game("setup_view");
+  view = await py.game("setup_view", firstProduct);
   let rep = null, rv = null; try { rep = await py.game("last_report"); } catch {}
   let rs = null; try { rv = await py.game("rate_view"); } catch {}
   let mk = null, tbl = null; try { rs = await py.game("research_view"); } catch {}
   try { mk = await py.game("market_view", 5); } catch {}
   try { tbl = await py.game("table_stats"); } catch {}
   ctx = { v: view, rep, rv, rs, mk, tbl, preview: null, py, product: curProduct };
-  if (!view.products[curProduct]) curProduct = "level_term";
+  if (!Object.keys(view.products).includes(curProduct)) curProduct = Object.keys(view.products)[0];
   ctx.product = curProduct;
   const v = view, ch = v.choices, line = lineOf(v);
   const a = line.assumptions, c = line.criterion, pb = v.pricing_basis, rb = v.reserving_basis, sh = v.shares;
@@ -97,6 +98,7 @@ export async function loadDecisions(pyWorker, force = false) {
   const nav = (list) => list.map(([id, t]) => `<button class="subnav" data-sec="${id}">${t}</button>`).join("");
   $("decisions-form").innerHTML = `
   ${v.first_set_up ? `<p class="info" style="margin-bottom:1rem"><b>Set-up quarter.</b> Price, basis and launch changes are free and immediate now. After this they are actuarial projects that wait for a free actuary. Running with no changes applies a starter plan.</p>` : ""}
+  ${firstProductPicker(v, firstProduct)}
   <div class="card levers" id="levers-card"><div class="hd"><h3>Key levers</h3><span class="note">the three that move results most</span>
     <button class="ghost" data-act="tour" style="margin-left:auto">Tour this page</button>
     <label class="note" id="preset-label" data-tip="${tip(presetHelp)}">Starter presets <select id="preset"><option value="">Choose…</option><option value="starter">Recommended starter</option><option value="cautious">Cautious</option><option value="growth">Aggressive growth</option></select></label></div>
@@ -140,6 +142,11 @@ export async function loadDecisions(pyWorker, force = false) {
     <div id="lp-mini"></div>
     <button class="ghost" data-act="reset">Reset to current</button>
     <button data-act="run" id="run-btn">Run quarter →</button></div>`;
+  for (const el of document.querySelectorAll('[name="first-product"]')) el.onchange = async () => {
+    firstProduct = curProduct = el.value; drafts = {}; view = null;
+    await loadDecisions(py);
+    document.getElementById("first-product")?.querySelector("input:checked")?.dispatchEvent(new Event("input", { bubbles: true })); // refresh the change list and preview
+  };
   const f = $("decisions-form");
   setTreatyApi(py, view.step, view.findings); wireTreatyFindings(f, () => { syncHelp(); touched(); }); wireResearch(f);
   f.oninput = f.onchange = (e) => { if (e.target.id === "p-product") { if (e.type === "change") switchProduct(e.target.value); return; } syncScale(e); if (e.target.id === "p-scale" || e.target.id === "p-scale-r") rescaleLive(num("p-scale")); if (e.target.id === "preset") { if (e.target.value) { applyPreset(e.target.value); $("preset-info").innerHTML = presetCard(e.target.value); e.target.value = ""; } } syncHelp(); touched(); };
@@ -265,7 +272,10 @@ function describe(d) {
     if (pd.lapses_in_pricing !== undefined) out.push(`${p}lapses in pricing`);
     if (pd.lapse_w !== undefined) out.push(`${p}lapse rates`);
   }
+  if (d.first_product) out.push(`open with ${d.first_product.replaceAll("_", " ")}`);
   for (const code of d.launches ?? []) out.push(`launch ${code.replaceAll("_", " ")}`);
+  for (const code of d.cancel_launch ?? []) out.push(`cancel the ${code.replaceAll("_", " ")} launch`);
+  for (const code of d.start_sales ?? []) out.push(`start selling ${code.replaceAll("_", " ")}`);
   if (d.marketing_age) out.push(`marketing aim ${d.marketing_age.map((x) => Math.round(x * 100) + "%").join(" / ")}`);
   if (d.pricing_basis) out.push(`pricing basis ${d.pricing_basis.table} ×${d.pricing_basis.multiplier} @ ${d.pricing_basis.interest}`);
   if (d.reserving_basis) out.push(`reserving basis ${d.reserving_basis.table} ×${d.reserving_basis.multiplier} @ ${d.reserving_basis.interest}`);
@@ -391,8 +401,11 @@ export function collectDecisions() {
     if (x.reviewable !== undefined) (d.reviewable ??= {})[code] = x.reviewable;
     if (x.review !== undefined) (d.review ??= {})[code] = x.review;
   }
-  const ln = [...document.querySelectorAll(".pr-launch:checked")].map((x) => x.value);
-  if (ln.length) d.launches = ln;
+  for (const [cls, key] of [["pr-launch", "launches"], ["pr-cancel", "cancel_launch"], ["pr-sell", "start_sales"]]) {
+    const codes = [...document.querySelectorAll(`.${cls}:checked`)].map((x) => x.value);
+    if (codes.length) d[key] = codes;
+  }
+  if (v.first_set_up && firstProduct !== "level_term") d.first_product = firstProduct;
   if (num("m-budget") !== v.marketing_budget) d.marketing_budget = num("m-budget");
   if (num("m-brand") !== (v.brand_budget ?? 0)) d.brand_budget = num("m-brand");
   const chn = { broker: $("ch-broker").checked, direct: $("ch-direct").checked };

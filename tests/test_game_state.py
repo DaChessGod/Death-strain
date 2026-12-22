@@ -99,11 +99,12 @@ def test_decisions_default_is_no_change_and_frozen():
 def test_product_line_checks():
     p = ProductLine("level_term")
     p.check()
-    p.status, p.launch_countdown = "launching", 0
+    p.status = "ready"
+    p.check()
+    p.status = "launching"
     with pytest.raises(ValueError):
         p.check()
-    p.launch_countdown = 2
-    p.check()
+    p.status = "live"
     p.model_level = 3
     with pytest.raises(ValueError):
         p.check()

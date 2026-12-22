@@ -272,13 +272,11 @@ def changes(before: dict, after: dict, done: list[str]) -> list[dict]:
             note = "Reserves also move with the size of your book."
             look = _look("decisions", "Reserving basis", "reserving")
         elif kind == "launch":
-            new = [c for c in after["products"] if c not in before["products"]]
-            if new:
-                rows = [_row(PRODUCT_NAMES.get(c, c), "Not offered", "Being launched") for c in new]
-                note = "The design work is finished. It goes on sale once the launch period ends."
+            if "launch" in after["queue"]:
+                note = "Part of the design work is done. The rest is still in the queue."
             else:
-                note = "Part of the launch work is done. The rest is still in the queue." if "launch" in after["queue"] else "The launch work is finished."
-            look = _look("decisions", "Pricing", "pricing")
+                note = "The design work is finished. Next it is filed with the regulator, and the second half of the fee is paid."
+            look = _look("decisions", "Product launches", "projects")
         elif kind == "model_upgrade":
             for code, a in after["products"].items():
                 b = before["products"].get(code)
@@ -308,6 +306,14 @@ def changes(before: dict, after: dict, done: list[str]) -> list[dict]:
         if a["status"] == "live" and b is not None and b["status"] != "live":
             out.append({"kind": "on_sale", "title": f"{PRODUCT_NAMES.get(code, code)} is now on sale", "note": "", "rows": [], "look": _look("market", "Market")})
     return out
+
+
+def approved(before: dict, after: dict) -> list[dict]:
+    """Products the regulator approved this quarter."""
+    new = [c for c, p in after["products"].items() if p["status"] == "ready" and before["products"].get(c, {}).get("status") != "ready"]
+    return [{"kind": "launch", "title": f"{PRODUCT_NAMES.get(c, c)} approved", "rows": [_row(PRODUCT_NAMES.get(c, c), "Waiting for approval", "Ready to sell")],
+             "note": "The regulator has approved it. Set its prices, then put it on sale.", "look": _look("decisions", "Product launches", "projects")}
+            for c in new]
 
 
 def arrived(ins, step: int) -> list[dict]:

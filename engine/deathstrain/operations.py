@@ -157,7 +157,6 @@ class OpsAssumptions:
     covenant_surcharge: float = assumption(0.03, "A-OPS-COVSURCH", "Extra spread while the covenant is breached")
     standby_fee: float = assumption(0.005, "A-OPS-STANDBYFEE", "Commitment fee on the standby limit (a year)")
     standby_min_cover: float = assumption(1.5, "A-OPS-STANDBYCOVER", "Cover ratio needed to arrange a standby facility")
-    launch_cover: float = assumption(1.5, "A-OPS-LAUNCHCOVER", "Cover ratio needed to launch a product")
     fee_industry_stats: float = assumption(150_000.0, "A-OPS-FEESTAT", "Industry statistics (rand a year)")
     fee_mortality_study: float = assumption(300_000.0, "A-OPS-FEEMORT", "Industry mortality study (rand): the pooled data of every other insurer, two years old")
     fee_mortality_reinsurer: float = assumption(0.0, "A-OPS-FEEMREINS", "Reinsurer's pooled mortality data (rand): free to an insurer that holds a treaty, as reinsurers support their cedants")
@@ -557,8 +556,9 @@ def _assign(ops, k: int, spy: int, oa: OpsAssumptions) -> tuple[list[str | None]
         slots[team] = int(total + 1e-9)
         carry[team] = total - slots[team] if ops.staff[f"actuary_{team}"] >= 1 else 0.0
     free, taken = dict(slots), []
-    for kind in ops.project_queue:
-        team = next((t for t in TEAMS_FOR.get(kind, TEAMS_FOR["default"]) if free[t] > 0), None)
+    for kind, payload in zip(ops.project_queue, ops.queue_payloads):
+        missing = any(ops.staff[r] < 1 for r in payload.get("needs", ()))  # launch design stops without the people it needs
+        team = None if missing else next((t for t in TEAMS_FOR.get(kind, TEAMS_FOR["default"]) if free[t] > 0), None)
         if team is not None:
             free[team] -= 1
         taken.append(team)
@@ -594,7 +594,8 @@ def forecast_projects(ops, k: int, spy: int, oa: OpsAssumptions, horizon: int = 
     (quarters from now, 0 = the next one run, team), in queue order; (None, None) beyond the horizon."""
     staff = {r: ops.staff[r] + ops.hires_arriving.get(r, 0) for r in ops.staff}
     sim = SimpleNamespace(staff=staff, study=ops.study, tenure=ops.tenure, office_size=ops.office_size,
-                          team_carry=dict(ops.team_carry), project_queue=list(ops.project_queue))
+                          team_carry=dict(ops.team_carry), project_queue=list(ops.project_queue),
+                          queue_payloads=list(ops.queue_payloads))
     left = list(range(len(ops.project_queue)))
     out: list[tuple[int | None, str | None]] = [(None, None)] * len(left)
     for ahead in range(horizon):
@@ -606,6 +607,7 @@ def forecast_projects(ops, k: int, spy: int, oa: OpsAssumptions, horizon: int = 
                 out[i] = (ahead, t)
         left = [i for i, t in zip(left, taken) if t is None]
         sim.project_queue = [ops.project_queue[i] for i in left]
+        sim.queue_payloads = [ops.queue_payloads[i] for i in left]
     return out
 
 

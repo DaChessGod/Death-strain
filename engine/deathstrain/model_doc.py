@@ -29,6 +29,7 @@ from deathstrain.lapses import LapseAssumptions
 from deathstrain.rates import RateAssumptions
 from deathstrain.alm import AlmAssumptions
 from deathstrain.programmes import ProgAssumptions
+from deathstrain.launches import LaunchAssumptions
 from deathstrain.intel import IntelAssumptions
 from deathstrain.market import MarketAssumptions
 from deathstrain.mortality import N_NORM_BANDS, MortalityAssumptions
@@ -199,11 +200,16 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-STUDY-RELHI": ("Placeholder", "relevance grade threshold"),
     "A-STUDY-RELLO": ("Placeholder", "relevance grade threshold"),
     "A-STUDY-MINE": ("Convention", "smallest expected deaths in a cell before its A/E is shown"),
+    "A-LAUNCH-BOND": ("Placeholder", "bond cover launch rule"),
+    "A-LAUNCH-FUNERAL": ("Placeholder", "funeral launch rule"),
+    "A-LAUNCH-TERM": ("Placeholder", "level term launch rule"),
+    "A-LAUNCH-ENDOW": ("Placeholder", "endowment launch rule"),
+    "A-LAUNCH-TRUST": ("Placeholder", "trust in a new product"),
+    "A-LAUNCH-TRUSTQ": ("Placeholder", "quarters to full trust in a new product"),
     "A-OPS-FEESTAT": ("Placeholder", "price of industry statistics"),
     "A-OPS-HEADOFF": ("Placeholder", "head office cost"),
     "A-OPS-HODESKS": ("Placeholder", "desks used by head office"),
     "A-OPS-INFL": ("Assumption", "fallback yearly escalation (4.5%) used only when no game is running; in a game costs follow the simulated price level (A-RATE-INFL*)"),
-    "A-OPS-LAUNCHCOVER": ("Placeholder", "cover ratio needed to launch a product"),
     "A-OPS-LTV": ("Placeholder", "mortgage as a share of building value"),
     "A-OPS-M0": ("Placeholder", "marketing scale: reach is 1 - exp(-M/M0)"),
     "A-BRAND-B0": ("Placeholder", "brand-building scale: effort is 1 - exp(-B/B0)"),
@@ -287,7 +293,6 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-SIM-CLAIMEXP": ("Placeholder", "starter plan: claim expense f"),
     "A-SIM-INIT": ("Placeholder", "starter plan: initial expense I"),
     "A-SIM-RENEW": ("Placeholder", "starter plan: renewal expense e"),
-    "A-SIM-LAUNCH": ("Placeholder", "steps from launch to selling"),
     "A-SIM-MARGIN": ("Placeholder", "starter plan margin"),
     "A-SIM-MAXAGE": ("Assumption", "oldest buying age"),
     "A-SIM-NOTABLE": ("Placeholder", "size at which a claim is reported as notable"),
@@ -345,6 +350,7 @@ _CLASSES = (
     ("intel", "IntelAssumptions", IntelAssumptions),
     ("alm", "AlmAssumptions", AlmAssumptions),
     ("programmes", "ProgAssumptions", ProgAssumptions),
+    ("launches", "LaunchAssumptions", LaunchAssumptions),
     ("progression", "ProgressionAssumptions", ProgressionAssumptions),
     ("population", "PopulationAssumptions", PopulationAssumptions),
 )
@@ -439,6 +445,7 @@ from deathstrain import products as _PR
 _IA = IntelAssumptions()
 _AA = AlmAssumptions()
 _PG = ProgAssumptions()
+_LN = LaunchAssumptions()
 _MA = MarketAssumptions()
 _PCT = lambda x, d=0: f"{x * 100:.{d}f}%"  # noqa: E731
 _CA = CoxAssumptions()
@@ -492,7 +499,7 @@ so *M* = 1 gives the base table back, and a multiplier acts on the force of mort
 
 **Operations projects (`programmes.py`).** Three *programmes* are projects with a one-off build and a running cost every year while they are kept: *automated underwriting* ({_R(_PG.uw_build)} to build, {_R(_PG.uw_run)} a year; A-PROG-UWBUILD, A-PROG-UWRUN) makes simplified applications need no underwriter time and cuts the time on full ones by {_PG.uw_cut:.0%} (A-PROG-UWCUT); *claims management* ({_R(_PG.claims_build)}, {_R(_PG.claims_run)} a year) investigates claims in the first {_PG.claims_years:g} policy years and recovers {_PG.claims_recover:.0%} of them (A-PROG-CLMREC), but awareness fades {_PG.claims_rep:.0%} a year while it runs (A-PROG-CLMREP); the *digital direct platform* ({_R(_PG.digital_build)}, {_R(_PG.digital_run)} a year) raises direct reach by {_PG.digital_reach:.0%} for people under {_PG.digital_age:g} (A-PROG-DIGREACH). A *brand campaign* ({_R(_PG.campaign_min)} to {_R(_PG.campaign_max)}) closes a share 1 - exp(-spend / {_R(_PG.campaign_b0)}) of the gap between awareness and 100% at once (A-PROG-CAMPB0), after which awareness fades as usual. *Treaty renegotiation* needs an own mortality investigation and a running reinsurer treaty: each reinsurer re-quotes the treaty on today's book and experience, which can move the terms either way. The *reinsurance market survey* ({_R(_OA.fee_reinsurance_survey)}) shows each reinsurer's quote for the main treaty types beside the fair price on your own estimate of claims. Running costs sit in overhead. Bots do not build these programmes.
 
-**Decreasing term (`valuation.py`, `market.py`).** A decreasing term policy pays the balance of a repayment loan (the starting sum insured is the loan, the rate is the game prime {_PCT(_PR.DEFAULT_LOAN_RATE, 2)}, A-PROD-PRIME) that falls each policy year, so the benefit on a death in policy year *t* is *b*<sub>*t*</sub> of the starting sum, *b*<sub>*t*</sub> = (1 − *v*<sup>*n*−*t*+1</sup>) ÷ (1 − *v*<sup>*n*</sup>). The valuation tables carry a second assurance factor *A*<sub>dec</sub>, so the same price, reserve and SCR formulas apply with the falling benefit; claims, the sum at risk and reinsurance use the benefit payable now. It is priced and reserved on the insurer's own bases. Home-loan holders want it: {_PCT(_MA.dec_share)} of them look for bond cover when any insurer sells it (A-MKT-PDEC), judge prices against a decreasing-term reference rate and are lapse-compared with the cheapest decreasing term. A launch needs a cover ratio of 1.5, no supervision and no other launch under way; a new line opens at starter prices on your basis and assumptions, and you reprice it after that.
+**Decreasing term (`valuation.py`, `market.py`).** A decreasing term policy pays the balance of a repayment loan (the starting sum insured is the loan, the rate is the game prime {_PCT(_PR.DEFAULT_LOAN_RATE, 2)}, A-PROD-PRIME) that falls each policy year, so the benefit on a death in policy year *t* is *b*<sub>*t*</sub> of the starting sum, *b*<sub>*t*</sub> = (1 − *v*<sup>*n*−*t*+1</sup>) ÷ (1 − *v*<sup>*n*</sup>). The valuation tables carry a second assurance factor *A*<sub>dec</sub>, so the same price, reserve and SCR formulas apply with the falling benefit; claims, the sum at risk and reinsurance use the benefit payable now. It is priced and reserved on the insurer's own bases. Home-loan holders want it: {_PCT(_MA.dec_share)} of them look for bond cover when any insurer sells it (A-MKT-PDEC), judge prices against a decreasing-term reference rate and are lapse-compared with the cheapest decreasing term. A later product goes through the launch pipeline (below); it opens at starter prices on your basis and assumptions, and you price it before putting it on sale.
 
 **Marketing and trust (`operations.py`, `market.py`).** Advertising builds up: *adstock* *A* = {_OA.adstock_keep} *A* + {1 - _OA.adstock_keep:g} × budget ÷ price level each quarter (A-OPS-ADKEEP). Direct reach is the base reach × (1 − e<sup>−*A* ÷ (M0 *c*)</sup>), M0 = {_R(_OA.marketing_m0)}, where *c* = √clip(rivals' mean adstock ÷ {_R(_OA.crowd_norm)}, {_OA.crowd_min:g}, {_OA.crowd_max:g}) (A-OPS-CROWD). **Trust** *T* = 1 − {1 - _OA.trust_start:g} e<sup>−years trading ÷ {_OA.trust_years:g}</sup> × (1 − awareness) multiplies direct and broker reach (A-OPS-TRUST0, A-OPS-TRUSTYEARS); the established insurers start with {_OA.incumbent_years:g} years behind them.
 
@@ -622,8 +629,13 @@ def _capital() -> str:
 
 - Cover ratio = (assets − reserves) ÷ SCR. Target cover is {shareholders.TARGET_COVER}: green at 1.5 or more, amber from 1 to 1.5, red below 1.
 - Free assets = assets − half an owned building's value − reserves − mortgage − the part of the sub loan above half the SCR − SCR. Free assets below 0 puts the insurer under **supervision**; assets (less any mortgage) below reserves is **ruin**, which is final (`capital.status_for`).
-- A product launch needs a cover ratio of at least {_v('A-OPS-LAUNCHCOVER')} (A-OPS-LAUNCHCOVER) and no supervision. A sub loan is capped at {_PCT(_OA.sub_cap)} of the SCR (A-OPS-SUBCAP); its spread over prime is {_v('A-OPS-SUBSPREAD')} by cover (A-OPS-SUBSPREAD).
+- A product launch needs a minimum cover ratio after its fee (see *Launching a product*) and no supervision. A sub loan is capped at {_PCT(_OA.sub_cap)} of the SCR (A-OPS-SUBCAP); its spread over prime is {_v('A-OPS-SUBSPREAD')} by cover (A-OPS-SUBSPREAD).
 
+**Launching a product (`launches.py`).** A new insurer opens with one product, level term or funeral cover, chosen in the set-up quarter and on sale at once. Every later product goes through five steps: *design* (actuary-quarters of project work, which stops while a named actuary is missing from the staff), *filing* (the second half of the fee is paid; a filing the insurer cannot afford waits), the *regulator's approval* (a fixed number of quarters), *ready* (the player prices it) and *on sale*. A product newly on sale is trusted {_PCT(_LN.new_trust)} as much as the company, rising to 100% over {_LN.trust_quarters} quarters (A-LAUNCH-TRUST, A-LAUNCH-TRUSTQ). One launch at a time; cancelling before filing saves the second half of the fee. Start-up rivals follow the same rules; the four established insurers have their products approved already. Fees are in first-day rand and rise with prices.
+
+| Product | Quarters trading first | Fee | Design, actuary-quarters | Approval, quarters | SCR cover after the fee | Staff |
+| --- | --- | --- | --- | --- | --- | --- |
+{"".join(f"| {n} | {r.quarters_trading} | {_R(r.fee)} | {r.design} | {r.approval} | {r.cover:g} | {'product and valuation actuary' if len(r.staff) > 1 else 'product actuary'} |{chr(10)}" for n, r in (("Bond cover (A-LAUNCH-BOND)", _LN.decreasing_term), ("Funeral (A-LAUNCH-FUNERAL)", _LN.funeral), ("Level term (A-LAUNCH-TERM)", _LN.level_term), ("Endowment (A-LAUNCH-ENDOW)", _LN.endowment)))}
 **Capital in the profit test.** For a book of *N* identical policies the capital view is SCR/*N* per policy; return on capital = NPV ÷ PV of the capital held.
 """
 

@@ -27,10 +27,10 @@ from deathstrain.operations import TEAMS_FOR, UW_UNITS
 from deathstrain.policies import EXIT_REASONS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
-from deathstrain import alm, programmes, factors, findings, lapse_studies, quarter_notes, reinsurers, studies
+from deathstrain import alm, launches, programmes, factors, findings, lapse_studies, quarter_notes, reinsurers, studies
 from deathstrain.operations import crowding, trust
 from deathstrain.reinsurers import retention_limit
-from deathstrain.sim import quote_book, starter_price_list
+from deathstrain.sim import open_with, quote_book, starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
 from deathstrain.overview import market_overview
 from deathstrain.preview import new_business_value, preview
@@ -38,8 +38,8 @@ from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
 
 PLAYER = "You"
-SAVE_VERSION = 3  # raise it whenever a change makes old decisions replay differently; older saves are not converted
-# 2: new valuation and share price rules (22 Dec 2026)
+SAVE_VERSION = 4  # raise it whenever a change makes old decisions replay differently; older saves are not converted
+# 2: new valuation and share price rules (22 Dec 2026); 4: growth costs and the product launch pipeline
 _inputs = None
 G = {"market": None, "cfg": None, "history": [], "log": [], "done": []}
 
@@ -152,12 +152,12 @@ def decisions_from(d: dict) -> Decisions:
     d = dict(d)
     kw = {}
     simple = ("marketing_budget", "marketing_age", "brand_budget", "marketing_split", "channels_on", "hire", "fire", "pay", "raise_rate", "study", "uw_menu", "rating", "reviewable", "escalate", "review",
-              "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
+              "first_product", "move_office_to", "buy_office", "sell_office", "borrow_mortgage", "borrow_sub_loan",
               "standby_limit", "retention_programme", "asset_strategy", "brand_campaign", "sign_broker", "note", "dividend", "issue_shares")
     for k in simple:
         if k in d:
             kw[k] = d.pop(k)
-    for k in ("launches", "consumer_research", "buy_research", "projects", "cancel_treaties", "cox_factors"):
+    for k in ("launches", "cancel_launch", "start_sales", "consumer_research", "buy_research", "projects", "cancel_treaties", "cox_factors"):
         if k in d:
             kw[k] = tuple(d.pop(k))
     if "factor_loadings" in d:
@@ -173,10 +173,12 @@ def decisions_from(d: dict) -> Decisions:
     if "products" in d:
         ins = G["market"].state.insurers[PLAYER]
         basis = kw.get("pricing_basis") or ins.pricing_basis
+        first = kw.get("first_product")
+        opening = _as_if(ins, first).products if first and ins.decisions is None else ins.products
         out = {}
         for code, pd in d.pop("products").items():
             pd = dict(pd)
-            line = ins.products[code]
+            line = opening[code]
             a = PricingAssumptions(**pd.pop("assumptions")) if "assumptions" in pd else None
             scale = pd.pop("price_scale", None)
             age_scale = pd.pop("price_age_scale", None)  # one factor per age band (game_state.AGE_BANDS)
@@ -238,30 +240,58 @@ LAUNCH_INFO = {
                 "Small sums (R10k to R100k) for lower incomes, with no medical and a six-month waiting period (a death in it only refunds the premiums). Fixed costs weigh on small policies, so price and expenses matter. Modelled as 20-year renewable cover, not whole of life."),
     "endowment": ("Endowment assurance",
                   "Pays the sum insured on death or at the end of the term, and a surrender value if the policy lapses. Premiums are many times those of term cover and most of each one is saved, so reserves and assets grow and investment return matters. Sold to higher incomes, taxed on investment return at the trustee rate. Reinsurance does not cover the savings."),
+    "level_term": ("Level term",
+                   "Cover for a fixed number of years that pays on death. The standard product: sold to all incomes and compared hard on price."),
     "decreasing_term": ("Decreasing term (bond cover)",
                         "Pays the balance of a home loan, so the benefit falls each year and the premium is lower than level term. Home-loan holders look for it first, so a lender-style niche opens up: fewer rivals sell it. Starts priced on your basis and assumptions; reprice it after launch."),
 }
 
 
+def _as_if(ins, first_product: str):
+    """A copy of a new insurer opened with this product instead, for the set-up screen (the engine does the same when the
+    quarter is run)."""
+    ghost = copy.copy(ins)
+    ghost.products = dict(ins.products)
+    open_with(G["market"].state, ghost, first_product)
+    return ghost
+
+
 def _launchable(st, ins) -> list:
-    """Products the player could launch now, with what each is and whether the gate is open (cover ratio, one launch at a time)."""
+    """Every product the player does not sell yet, with its launch rule, today's requirements and, once started, where it
+    has got to. `ready_step` and `ready_label` are when it can first go on sale."""
     from deathstrain.sim import PRODUCT_CODES
-    w = st.world
-    busy = any(ln.status == "launching" for ln in ins.products.values()) or "launch" in ins.operations.project_queue
-    if busy:
-        why = "another launch is under way"
-    elif ins.status != "active":
-        why = "your company is under supervision"
-    elif ins.decisions is not None and ins.cover_ratio < w.ops.launch_cover:
-        why = f"needs a cover ratio of at least {w.ops.launch_cover}, yours is {ins.cover_ratio:.2f}"
-    else:
-        why = ""
     out = []
     for code in PRODUCT_CODES:
-        if code in ins.products or code not in LAUNCH_INFO:
+        line = ins.products.get(code)
+        if code not in LAUNCH_INFO or (line is not None and line.status == "live"):
             continue
+        rule, x = launches.rule(code), ins.launches.get(code)
         name, what = LAUNCH_INFO[code]
-        out.append({"code": code, "name": name, "what": what, "ok": not why, "why": why, "projects": 2, "steps": w.sim.launch_steps})
+        why = "" if x else launches.why_not(st, ins, code, st.step)
+        if ins.decisions is None:
+            why = "nothing can be launched in the set-up quarter"
+        item = {"code": code, "name": name, "what": what, "stage": x["stage"] if x else None, "ok": not x and not why, "why": why,
+                "requirements": launches.requirements(st, ins, code, st.step), "fee": 2 * launches.half_fee(st, code, st.step),
+                "design": rule.design, "approval": rule.approval, "cover": rule.cover, "staff": list(rule.staff),
+                "paid": x["paid"] if x else 0.0, "can_cancel": launches.can_cancel(ins, code), "hold": "", "design_left": 0}
+        if x is None:  # if started now: design as the teams get to it, then filing and the regulator
+            item["earliest"] = rule.design + rule.approval
+        else:
+            left = sum(1 for p in ins.operations.queue_payloads if p.get("what") == "launch" and p.get("code") == code)
+            item["design_left"] = left
+            if x["stage"] == "design":
+                missing = [launches.ROLE_NAMES[r].lower() for r in rule.staff if ins.operations.staff[r] < 1]
+                if missing:
+                    item["hold"] = f"Design has stopped: it needs {' and '.join(missing)} on the staff. Nothing done so far is lost."
+                ready = st.step + left + rule.approval
+            elif x["stage"] == "filing":
+                item["hold"] = launches.filing_hold(st, ins, code, st.step)
+                ready = st.step + 1 + rule.approval
+            else:
+                ready = x["ready_step"] + 1 if x["stage"] == "approval" else st.step
+            item["ready_step"] = ready
+            item["ready_label"] = _quarter_label(st, ready - st.start_step)
+        out.append(item)
     return out
 
 
@@ -272,10 +302,12 @@ def _quarter_label(st, played: int) -> str:
     return f"Year {year} Q{q}" if spy > 1 else f"Year {year}"
 
 
-def setup_view() -> str:
+def setup_view(first_product: str = "") -> str:
     """Everything the Decisions screen shows: the player's current set-up and the choices open to them."""
     st = G["market"].state
     ins = st.insurers[PLAYER]
+    if ins.decisions is None and first_product:
+        ins = _as_if(ins, first_product)
     w = st.world
     oa = w.ops
     ops = ins.operations
@@ -291,7 +323,7 @@ def setup_view() -> str:
     for code, line in ins.products.items():
         p = line.price_list
         pl[code] = {
-            "status": line.status, "launch_countdown": line.launch_countdown, "model_level": line.model_level,
+            "status": line.status, "model_level": line.model_level,
             "assumptions": line.assumptions, "criterion": line.criterion, "lapses_in_pricing": line.lapses_in_pricing, "lapse_w": list(line.lapse_w),
             "reviewable": line.reviewable, "escalate": line.escalate, "last_review_step": line.last_review_step,
             "review_ok_now": st.step - line.last_review_step >= st.config.steps_per_year,
@@ -302,6 +334,7 @@ def setup_view() -> str:
         }
     return _dumps({
         "first_set_up": ins.decisions is None,  # the first decisions are free and immediate
+        "first_products": [{"code": c, "name": LAUNCH_INFO[c][0], "what": LAUNCH_INFO[c][1]} for c in launches.FIRST_PRODUCTS],
         "step": st.step, "status": ins.status,
         "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
         "products": pl, "launchable": _launchable(st, ins), "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "marketing_age": ins.marketing_age, "age_bands": AGE_BANDS, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
@@ -347,7 +380,7 @@ def setup_view() -> str:
         "costs": {"salary": {"underwriter": oa.salary_underwriter, "operations": oa.salary_operations,
                              "actuary_valuation": oa.salary_actuary, "actuary_pricing": oa.salary_actuary,
                              "actuary_product": oa.salary_actuary},
-                  "offices": oa.offices, "broker_fee": oa.broker_fee, "launch_cover": oa.launch_cover,
+                  "offices": oa.offices, "broker_fee": oa.broker_fee, "launch_cover": launches.rule("funeral").cover,
                   "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years},
         # facts the Decisions tabs explain (marketing reach, channels, underwriting, staff capacity), straight from the assumptions
         "adv_info": {
@@ -360,7 +393,7 @@ def setup_view() -> str:
             "desks_used": oa.head_office_desks + sum(ops.staff.values()) + sum(ops.hires_arriving.values()), "head_office_desks": oa.head_office_desks,
             "prime": _rates.prime(st), "mortgage_margin": oa.mortgage_margin, "mortgage_ltv": oa.mortgage_ltv, "mortgage_years": oa.mortgage_years,
             "sub_spreads": list(oa.sub_spreads), "sub_cap": oa.sub_cap, "sub_years": oa.sub_years, "standby_fee": oa.standby_fee, "standby_min_cover": oa.standby_min_cover,
-            "maintenance": oa.maintenance, "property_growth": oa.property_growth, "sell_cost": oa.sell_cost, "launch_cover": oa.launch_cover,
+            "maintenance": oa.maintenance, "property_growth": oa.property_growth, "sell_cost": oa.sell_cost, "launch_cover": launches.rule("funeral").cover,
             "scr": ins.scr, "year_start": st.step % st.config.steps_per_year == 0},
         "ops_info": {"adstock": ins.adstock, "adstock_keep": oa.adstock_keep, "price_index": _rates.price_index(st), "trust": trust(ins, st.step, st.config.dt, oa),
                      "crowding": crowding(ins, [i for i in st.insurers.values() if i.status == "active"], oa), "review_guarantee_years": oa.review_guarantee_years, "review_max": oa.review_max, "pool": pool, "marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
@@ -490,7 +523,7 @@ def work_view(st, ins) -> dict:
         "next_year_end": (st.step + 1) % spy == 0,
         "queue": [{"kind": k, "name": project_name(p), "waited": st.step - p["queued"], "ahead": ahead, "team": team}
                   for k, p, (ahead, team) in zip(ops.project_queue, ops.queue_payloads, when)],
-        "launching": [{"code": c, "countdown": ln.launch_countdown} for c, ln in ins.products.items() if ln.status == "launching"],
+        "launching": [{"code": c, "stage": x["stage"]} for c, x in ins.launches.items()],
         "done": [{"year": row["year"], "q": row["q"], "items": row["projects_done"]} for row in G["log"] if row["projects_done"]],
     }
 
@@ -578,8 +611,9 @@ def _play(dec) -> dict:
     after = quarter_notes.snapshot(ins)
     _log(reports, m.state)
     row = G["log"][-1]
-    row["rate40"] = float(ins.products["level_term"].price_list[0, 40 - 18, quarter_notes.TERM20]) if "level_term" in ins.products else None
-    items = quarter_notes.changes(before, after, reports[PLAYER].projects_completed) + quarter_notes.arrived(ins, reports[PLAYER].step)
+    row["rate40"] = float(next(iter(ins.products.values())).price_list[0, 40 - 18, quarter_notes.TERM20])  # the first product's
+    items = (quarter_notes.changes(before, after, reports[PLAYER].projects_completed) + quarter_notes.approved(before, after)
+             + quarter_notes.arrived(ins, reports[PLAYER].step))
     if items:
         G["done"].append({"n": row["n"], "year": row["year"], "q": row["q"], "items": items})
     return reports
@@ -622,8 +656,8 @@ def log() -> str:
 
 def _with_starter_plan(raw: dict) -> dict:
     """Stepping with no decisions at set-up: modest marketing so you sell."""
-    if not raw and G["market"].state.insurers[PLAYER].decisions is None:
-        return {"marketing_budget": 1_000_000, "sign_broker": True, "channels_on": {"broker": True, "direct": True},
+    if set(raw) <= {"first_product"} and G["market"].state.insurers[PLAYER].decisions is None:  # choosing the product alone still gets the plan
+        return {**raw, "marketing_budget": 1_000_000, "sign_broker": True, "channels_on": {"broker": True, "direct": True},
                 "move_office_to": "large", "note": "starter defaults"}
     return raw
 
@@ -635,11 +669,13 @@ def impact_preview(decisions_json: str = "{}", code: str | None = None) -> str:
         dec = decisions_from(raw)
     except (ValueError, TypeError, KeyError) as e:
         return _dumps({"refused": str(e)})
-    return _dumps(preview(G["market"].state, PLAYER, dec, code or next(iter(dec.products), "level_term")))
+    main = dec.first_product or next(iter(G["market"].state.insurers[PLAYER].products))
+    return _dumps(preview(G["market"].state, PLAYER, dec, code or next(iter(dec.products), main)))
 
 
-def new_business(code: str = "level_term") -> str:
+def new_business(code: str = "") -> str:
     """Value of new business over the last quarter's sales (preview.new_business_value)."""
+    code = code or next(iter(G["market"].state.insurers[PLAYER].products))
     return _dumps(new_business_value(G["market"].state, PLAYER, code))
 
 

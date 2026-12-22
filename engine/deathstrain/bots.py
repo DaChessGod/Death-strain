@@ -31,11 +31,12 @@ from typing import Callable
 
 import numpy as np
 
+from deathstrain import launches
 from deathstrain.factors import bot_loadings
 from deathstrain.game_state import BasisChoice, Decisions, ProductDecision, Report, State, Treaty
 from deathstrain.reinsurers import RA
 from deathstrain.shareholders import ISSUE_COSTS
-from deathstrain.sim import add_insurer, new_game, reference_rates, starter_price_list, step
+from deathstrain.sim import add_insurer, new_game, new_product_line, reference_rates, starter_price_list, step
 from deathstrain.state import GameConfig
 
 BOT_PAYOUT = 0.40
@@ -72,7 +73,7 @@ class BotSpec:
     marketing_budget: float = 1_000_000.0  # rand per step (a quarter): 63% of full direct reach
     reinsure: bool = True  # buys treaties by rule (BOT_QS_SHARE, BOT_XOL)
     capital: float = 0.0  # A-SH-CAPINC: extra opening capital of an established insurer (rand)
-    launch: tuple = ()  # products launched when the bot opens (research stage 6: not every bot sells the advanced ones)
+    launch: tuple = ()  # advanced products (not every bot sells them): an incumbent has them already, a start-up launches them once it qualifies
     reviewable: bool = False  # sells on reviewable terms; raises in-force premiums by REVIEW_RISE after a loss-making year
 
     def __post_init__(self) -> None:
@@ -165,7 +166,24 @@ class Bot:
             out["issue_shares"] = need / (1.0 - ISSUE_COSTS)
         return out
 
-    def decide(self, report: Report | None, pricer: Pricer, oa=None, dt: float = 0.25, index: float = 1.0) -> Decisions:
+    def _launching(self, own: dict, staffing: dict) -> None:
+        """A start-up's launches, by the same rules as the player: hire a product actuary once it otherwise
+        qualifies, start the launch, and put the product on sale when it is approved."""
+        if own["ready"]:
+            staffing["start_sales"] = own["ready"]
+            return
+        want = next((c for c in self.spec.launch if c not in own["have"]), None)
+        if want is None or own["under_way"]:
+            return
+        missing = [q for q in own["requirements"][want] if not q["ok"]]
+        if not missing:
+            staffing["launches"] = (want,)
+        elif all(q["key"] in launches.ROLE_NAMES for q in missing):
+            need = {q["key"]: 1 for q in missing if not own["arriving"][q["key"]]}
+            if need:
+                staffing["hire"] = {**staffing.get("hire", {}), **need}
+
+    def decide(self, report: Report | None, pricer: Pricer, oa=None, dt: float = 0.25, index: float = 1.0, own: dict | None = None) -> Decisions:
         """The bot's decisions for the coming step, from its own last Report (None at the start)."""
         if report is not None:
             self.history.append(report)
@@ -179,10 +197,12 @@ class Bot:
                 pricing_basis=BasisChoice(sp.table, self.m), reserving_basis=BasisChoice(sp.table, self.m),
                 channels_on={"broker": sp.broker, "direct": sp.direct}, marketing_budget=sp.marketing_budget, marketing_age=sp.marketing_age or None,
                 sign_broker=sp.broker, reviewable={"level_term": True} if sp.reviewable else {}, reinsure=self._treaty(None, index),
-                retention_programme=True if sp.entry == "incumbent" and sp.reinsure else None, launches=sp.launch if sp.entry == "incumbent" else ())
+                retention_programme=True if sp.entry == "incumbent" and sp.reinsure else None)
         staffing = self._staffing(report, oa, dt) if report is not None and oa is not None else {}
         if report is not None and (t := self._treaty(report, index)):
             staffing["reinsure"] = t
+        if report is not None and own is not None and sp.entry == "startup" and sp.launch and report.status == "active":
+            self._launching(own, staffing)
         if report is not None:
             staffing.update(self._capital(report, "borrow_sub_loan" in staffing))
             if sp.reviewable and report.year_end is not None and report.year_end.profit_after_tax < 0 and report.status == "active":
@@ -249,6 +269,16 @@ def make_pricer(state: State) -> Pricer:
     return pricer
 
 
+def _own_launches(state: State, ins, spec: BotSpec) -> dict | None:
+    """What a start-up knows about its own launches (None for bots that launch nothing themselves)."""
+    if spec.entry != "startup" or not spec.launch:
+        return None
+    ready = tuple(c for c, ln in ins.products.items() if ln.status == "ready")
+    return {"ready": ready, "have": set(ins.products) | set(ins.launches), "under_way": launches.under_way(ins) is not None,
+            "arriving": ins.operations.hires_arriving,
+            "requirements": {c: launches.requirements(state, ins, c, state.step) for c in spec.launch}}
+
+
 @dataclass
 class Market:
     """A game plus the bots that play in it. `play` advances one step with the bots' own decisions
@@ -261,7 +291,8 @@ class Market:
     def play(self, human: dict[str, Decisions] | None = None) -> dict[str, Report]:
         from deathstrain import rates
         pricer = make_pricer(self.state)
-        decisions = {n: b.decide(self.last_reports.get(n), pricer, self.state.world.ops, self.state.config.dt, rates.price_index(self.state)) for n, b in self.bots.items()
+        decisions = {n: b.decide(self.last_reports.get(n), pricer, self.state.world.ops, self.state.config.dt, rates.price_index(self.state),
+                                 _own_launches(self.state, self.state.insurers[n], b.spec)) for n, b in self.bots.items()
                      if n in self.state.insurers}
         for n, b in self.bots.items():  # credibility bots price by factor once their own book has the deaths for it (the same data gate as the player)
             if b.spec.kind == "credibility" and n in decisions and n in self.state.insurers and (ld := bot_loadings(self.state, self.state.insurers[n])):
@@ -295,6 +326,9 @@ def new_market_game(config: GameConfig, seed: int, inputs, players: tuple[str, .
             i_.assets += r.capital
             if r.entry == "incumbent":
                 i_.opened_step = -round(state.world.ops.incumbent_years / cfg.dt)
+                for code in r.launch:  # the established insurers have these approved and on sale already
+                    i_.products[code] = new_product_line(state, i_, code)
+                    i_.products[code].status = "live"
             i_.shareholding.price = i_.assets / i_.shareholding.shares
             i_.shareholding.ev_history, i_.shareholding.spare_history = [i_.assets], [i_.assets]
     # an insurer that is not open yet must not sell: only incumbents exist during the warm-up
