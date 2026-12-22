@@ -34,6 +34,7 @@ from typing import Callable
 import numpy as np
 
 from deathstrain.capital import TAX_RATE, TRUSTEE_TAX_RATE, scr_per_policy, tax_due
+from deathstrain.commission import paid_rate
 from deathstrain.game_state import BasisChoice, PricingAssumptions, ProfitCriterion
 from deathstrain.products import DEFAULT_LOAN_RATE, Product, schedules
 from deathstrain.tables import Basis, q_path
@@ -108,6 +109,7 @@ class ProfitSetup:
     surrender_penalty: float = 0.10  # A-PT-SURR: placeholder, products.md §5
     zeroise: bool = False
     after_tax: bool = True
+    product: str = "level_term"  # decides whether the legal commission cap applies
 
     def assumptions(self, sex: int, age: int, n: int) -> ProfitAssumptions:
         q = q_path(self.pricing_bases[sex], age, n, self.pricing.multiplier)
@@ -121,7 +123,7 @@ class ProfitSetup:
             q=q, q_res=q_res, i_res=self.reserving.interest, i_earn=self.i_earn, rdr=self.criterion.rdr,
             lapse=w, surrender_penalty=self.surrender_penalty, initial_expense=self.pa.initial_expense,
             renewal_expense=self.pa.renewal_expense, claim_expense=self.pa.claim_expense,
-            commission_initial=self.pa.commission_initial, commission_renewal=self.pa.commission_renewal,
+            commission_initial=float(paid_rate(self.pa.commission_initial, n, self.product)), commission_renewal=self.pa.commission_renewal,
             zeroise=self.zeroise, after_tax=self.after_tax)
 
 
@@ -131,7 +133,7 @@ def setup_from_insurer(world, insurer, product_code: str, i_earn: float | None =
     return ProfitSetup(
         pricing_bases=world.bases[insurer.pricing_basis.table], reserving_bases=world.bases[insurer.reserving_basis.table],
         pricing=insurer.pricing_basis, reserving=insurer.reserving_basis, pa=line.assumptions,
-        criterion=line.criterion, i_earn=world.sim.asset_yield if i_earn is None else i_earn,
+        criterion=line.criterion, product=product_code, i_earn=world.sim.asset_yield if i_earn is None else i_earn,
         lapse=tuple(line.lapse_w) if line.lapses_in_pricing else None)
 
 

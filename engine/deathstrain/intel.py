@@ -88,7 +88,7 @@ def broker_survey(state, ins, k: int) -> dict:
            if my_c < ref - 0.005 else None)
     return {"finding": finding("broker_survey", "Broker survey", k, cols, rows, means, use,
                                [f"A survey of about {IA.n_brokers:.0f} brokers: what they say is itself noisy, so the effect is a range, and the range is wide at this sample size.",
-                                "Brokers rank on commission, price and how easy underwriting is: only commission is surveyed here. Commission over the regulatory limit is not allowed (verify the limit against the Long-term Insurance Act regulations)."],
+                                "Brokers rank on commission, price and how easy underwriting is: only commission is surveyed here. The law caps first-year commission at 3.25% a year of policy term and never above 85%; anything offered above that is not paid."],
                                ), "beta": beta, "range": (blo, bhi), "market_commission": ref}
 
 
