@@ -171,3 +171,32 @@ def test_niche_price_and_marketing_aim():
         game_api.decisions_from({"products": {"level_term": {"price_age_scale": [1, 1, 1]}}})
     game_api.step(json.dumps({"marketing_age": [0.1, 0.1, 0.1, 0.7], "marketing_budget": 300000}))
     assert json.loads(game_api.setup_view())["marketing_age"] == [0.1, 0.1, 0.1, 0.7]
+
+
+def _run(quarters, decisions=None, **cfg):
+    game_api.new_game(json.dumps({"n_lives": 20_000, "seed": 1, **cfg}))
+    for i in range(quarters):
+        game_api.step(json.dumps((decisions or {}).get(i, {})))
+    return json.loads(game_api.log())
+
+
+def test_ranking_switches_table_once_at_quarter_13():
+    rows = _run(14)
+    assert [r["table"] for r in rows] == ["startup"] * 12 + ["full"] * 2
+    assert [r["n"] for r in rows if r["switch_soon"]] == [11, 12]
+    assert [r["n"] for r in rows if r["switched"]] == [13]
+    for r in rows:
+        assert r["rank"] == r[f"rank_{r['table']}"] and r["n_ranked"] == r[f"n_{r['table']}"]
+        assert 1 <= r["rank_startup"] <= r["n_startup"] <= r["n_full"]
+        assert r["score"] == pytest.approx(r["value_created"] + 50e6)  # the player's own opening capital
+
+
+def test_no_sales_means_no_rank():
+    rows = _run(1, {0: {"note": "open nothing"}})
+    assert not rows[0]["sold"] and rows[0]["rank"] is None and rows[0]["rank_full"] is None and not rows[0]["overtook"]
+
+
+def test_full_mode_is_one_constant(monkeypatch):
+    monkeypatch.setattr(game_api, "RANK_MODE", "full")
+    r = _run(1)[0]
+    assert r["table"] == "full" and not r["switch_soon"] and not r["switched"]

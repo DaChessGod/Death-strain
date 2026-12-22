@@ -469,6 +469,46 @@ def profit_of(r) -> float:
             - r.reinsurance_premium + r.reinsurance_recoveries + r.reinsurance_commission - (r.reserves_end - r.reserves_start))
 
 
+# Ranking (stage 1): for the first years the player is ranked against the companies that opened when they did, then against
+# everyone. RANK_MODE = "full" ranks against the whole market from the first quarter instead.
+RANK_TABLE_YEARS = 3
+RANK_MODE = "startup_first"  # or "full"
+
+
+def _score(sh) -> float:
+    """Shareholder value: market cap + dividends paid - capital raised. A dividend or a share issue does not move it."""
+    return sh.market_cap + sh.dividends_paid - sh.capital_raised
+
+
+def _standing(reports, state, n: int) -> dict:
+    """Where the player stands this quarter, in both tables. A company that has not sold a policy is in neither."""
+    spy = state.config.steps_per_year
+    if not G["log"]:
+        G["sold"], G["ahead"] = set(), set()  # who has sold a policy; established insurers that have been above the player
+    G["sold"] |= {k for k in state.insurers if sum(reports[k].new_business) > 0 or sum(reports[k].in_force_end) > 0}
+    bots = G["market"].bots
+    entry = {k: bots[k].spec.entry for k in state.insurers if k in bots}
+    ranked = [k for k, i in state.insurers.items() if k != PLAYER and i.status != "ruined" and k in G["sold"]]
+    startups = [k for k in ranked if entry.get(k) == "startup"]
+    score = _score(reports[PLAYER].shares)
+    sold = PLAYER in G["sold"]
+    place = lambda others: 1 + sum(1 for k in others if _score(reports[k].shares) > score) if sold else None  # noqa: E731
+    incumbents = [k for k in ranked if entry.get(k) == "incumbent"]
+    overtook = sold and any(k in G["ahead"] and _score(reports[k].shares) < score for k in incumbents)
+    if sold:
+        G["ahead"] |= {k for k in incumbents if _score(reports[k].shares) > score}
+    last = RANK_TABLE_YEARS * spy  # the last quarter of the start-up table
+    table = "startup" if RANK_MODE == "startup_first" and n <= last else "full"
+    rank = {"startup": place(startups), "full": place(ranked)}
+    size = {"startup": len(startups) + sold, "full": len(ranked) + sold}
+    return {
+        "score": score, "sold": sold, "table": table, "rank": rank[table], "n_ranked": size[table],
+        "rank_startup": rank["startup"], "n_startup": size["startup"], "rank_full": rank["full"], "n_full": size["full"],
+        "year_end": n % spy == 0, "full_years": n > last, "overtook": overtook,
+        "switch_soon": table == "startup" and n > last - min(2, spy), "switched": RANK_MODE == "startup_first" and n == last + 1,
+    }
+
+
 def _log(reports, state) -> None:
     """One compact row per quarter, kept for the post-mortem, trend charts and the dashboard."""
     r = reports[PLAYER]
@@ -478,7 +518,6 @@ def _log(reports, state) -> None:
     live = [k for k, i in state.insurers.items() if i.status != "ruined"]
     rivals = [k for k in live if k != PLAYER]
     mine = sh[PLAYER]
-    rank = 1 + sum(1 for k in live if k != PLAYER and sh[k].value_created > mine.value_created)  # ranked by value created
     avg = lambda f: float(np.mean([f(k) for k in rivals])) if rivals else None  # noqa: E731
     G["log"].append({
         "n": n, "year": (n - 1) // spy + 1, "q": (n - 1) % spy + 1, "assets": r.assets, "reserves": r.reserves_end,
@@ -486,7 +525,7 @@ def _log(reports, state) -> None:
         "claims": r.claims_paid, "expenses": r.expenses + r.overhead, "ae_count": r.ae_count, "status": r.status,
         "in_force": float(sum(r.in_force_end)), "market_share": r.market_share,
         "profit": profit_of(r), "asset_yield": _rates.asset_yield(state, state.step - 1), "prime": _rates.prime(state, state.step - 1), "ev": mine.ev, "market_cap": mine.market_cap, "share_price": mine.price,
-        "value_created": mine.value_created, "rank": rank, "n_ranked": len(live),
+        "value_created": mine.value_created, **_standing(reports, state, n),
         "industry_profit": avg(lambda k: profit_of(reports[k])), "industry_cap": avg(lambda k: sh[k].market_cap),
         "top_rival_cap": max((sh[k].market_cap for k in rivals), default=None),
         "top_rival_created": max((sh[k].value_created for k in rivals), default=None),

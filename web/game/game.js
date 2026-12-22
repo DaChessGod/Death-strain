@@ -98,7 +98,7 @@ async function refreshStrip() {
     const rows = await py.game("log"), v = await py.game("setup_view"), a = rows.at(-1), s = v.staff;
     const sv = solvency({ ...summary, status: v.status });
     const item = (k, val, x, cls = "") => `<div class="si"${x ? ` data-explain="${x}"` : ""}><span>${k}</span><b class="${cls}">${val}</b></div>`;
-    el.innerHTML = item("Market cap", Rm(a.market_cap), "market_cap") + item("Rank", `#${a.rank}/${a.n_ranked}`, "value_created") + item("Market share", pct(a.market_share), "market_share") +
+    el.innerHTML = item("Market cap", Rm(a.market_cap), "market_cap") + item(a.table === "startup" ? "Rank (start-ups)" : "Rank", a.rank == null ? "–" : `#${a.rank}/${a.n_ranked}`, "value_created") + item("Market share", pct(a.market_share), "market_share") +
       item("SCR cover", F2(a.cover_ratio), "scr_cover", { good: "up", amber: "amber", bad: "dn" }[sv.tone]) + item("Free assets", Rm(a.free_assets), "free_assets") +
       item("Staff", `${s.underwriter} UW · ${s.operations} ops · ${(s.actuary_valuation ?? 0) + (s.actuary_pricing ?? 0) + (s.actuary_product ?? 0)} act`) +
       item("A/E", a.ae_count == null ? "–" : F2(a.ae_count), "ae");

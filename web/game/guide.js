@@ -1,6 +1,6 @@
 // Claude-written. Guided first year and the debrief (docs/ui-plan.md, stage 7). Skippable, replayable from Help.
 // Texts are templates filled with the player's own numbers; nothing here is a made-up figure.
-import { F2, N, P, R, Rm } from "./ui.js";
+import { F2, N, P, R, Rm, TABLE_NAME, place } from "./ui.js";
 
 const KEY = "deathstrain.guide.v1";
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } };
@@ -23,9 +23,9 @@ export function guideCard(screen, summary, rows, report) {
       <ol><li><b>Pricing:</b> the margin sets how much you charge over cost. The impact preview shows what it does to your share of sales and your profit per policy.</li>
       <li><b>Marketing:</b> money for reach. Without it, nobody hears about you.</li><li><b>Distribution:</b> sign a broker agreement and switch both channels on.</li>
       <li><b>Staffing:</b> hire underwriters and operations staff, and a bigger office to seat them, or you will turn buyers away.</li></ol>`, btn("dtour", "Show me around this page"));
-    if (screen === "market") return wrap("Your goal", `<p>Build the <b>biggest company</b>: the highest market cap, ranked by the value you create. The game carries on after year 1; there is no hard end. Every number comes from an actuarial calculation you can inspect with the "maths" buttons.</p>
+    if (screen === "market") return wrap("Your goal", `<p>Build the <b>biggest company</b>: the one worth most to its shareholders. You are ranked against the other start-ups for three years, then against the whole market. The game carries on after year 1; there is no hard end. Every number comes from an actuarial calculation you can inspect with the "maths" buttons.</p>
       <p>Look for a gap in the market below, then go to <b>Decisions</b> to set up your company.</p>`, btn("tour", "Show me around this page") + btn("goto", "Go to Decisions →", true));
-    return wrap("Your goal", `<p>Build the <b>biggest company</b>: the highest market cap. First, set up your company on <b>Decisions</b>.</p>`, btn("goto", "Go to Decisions →"));
+    return wrap("Your goal", `<p>Build the <b>biggest company</b>: the one worth most to its shareholders. First, set up your company on <b>Decisions</b>.</p>`, btn("goto", "Go to Decisions →"));
   }
   if (played > 4) return "";
   const a = rows.at(-1);
@@ -61,12 +61,12 @@ export function debrief(summary, rows, report) {
   why.push(`<b>Profit:</b> operating profit over the year was ${Rm(prof)}. ${prof < 0 ? "Losses in year one are normal for a start-up: costs are fixed and premium arrives policy by policy, and every new policy needs a reserve." : "You are already profitable, which is unusual in year one."}`);
   if (ye) why.push(`<b>Experience:</b> cumulative A/E is ${F2(ye.ae_count_cum)}, but credibility is only ${F2(ye.credibility)}. ${ye.credibility < 0.3 ? "With so few deaths expected, treat this as noise and do not re-price on it yet." : "There is enough experience to start acting on it."}`);
   why.push(`<b>Capital:</b> cover went from ${F2(a.cover_ratio)} to ${F2(b.cover_ratio)}. ${b.cover_ratio < 1.5 ? "You are below the 1.5 target: growth now needs capital." : "Still comfortably above the 1.5 target, so you can afford to grow faster."}`);
-  if (sh) why.push(`<b>Value:</b> market cap is ${Rm(b.market_cap)}. It follows embedded value (${Rm(sh.ev)}): net worth of ${Rm(sh.net_worth)} plus the value of the business in force. Selling at a profit adds to the second part; start-up costs eat the first. You rank #${b.rank} of ${b.n_ranked}.`);
+  if (sh) why.push(`<b>Value:</b> market cap is ${Rm(b.market_cap)}. It follows embedded value (${Rm(sh.ev)}): net worth of ${Rm(sh.net_worth)} plus the value of the business in force. Selling at a profit adds to the second part; start-up costs eat the first. ${b.rank == null ? "You are not ranked until your first sale." : `You are ${place(b)} ${TABLE_NAME[b.table]}.`}`);
   return `<div class="card guide" id="debrief"><div class="hd"><h3>🏁 Your first year, in review</h3><span class="note">Guided first year · debrief</span></div>
     <div class="row cols-main"><div><table><thead><tr><th></th><th>Quarter 1</th><th>Quarter 4</th></tr></thead><tbody>
       ${row("Policies in force", a.in_force, b.in_force, N)}${row("Premium in the quarter", a.premiums, b.premiums, Rm)}${row("Operating profit", a.profit, b.profit, Rm)}
       ${row("A/E by count", a.ae_count, b.ae_count, F2)}${row("SCR cover", a.cover_ratio, b.cover_ratio, F2)}${row("Market share", a.market_share, b.market_share, P)}
-      ${row("Market cap", a.market_cap, b.market_cap, Rm)}${row("Rank by value created", a.rank, b.rank, (x) => "#" + x)}</tbody></table></div>
+      ${row("Market cap", a.market_cap, b.market_cap, Rm)}${row("Rank among start-ups", a.rank_startup, b.rank_startup, (x) => (x == null ? "–" : "#" + x))}</tbody></table></div>
       <div>${why.map((w) => `<p>${w}</p>`).join("")}</div></div>
     <p class="note">What next: keep an eye on cover as you grow, use the profit test to price on value, and read the market heatmap for gaps rivals have missed.</p>
     <p>${btn("done", "Got it, finish the guide")} ${btn("goto", "Go to Decisions", true)}</p></div>`;

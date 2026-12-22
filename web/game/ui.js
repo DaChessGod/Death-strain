@@ -51,3 +51,9 @@ export function showError(msg, title = "Something went wrong") {
   const b = $("banner");
   b.innerHTML = msg ? `<div class="error" role="alert"><b>${title}</b><br>${String(msg).replace(/</g, "&lt;")}</div>` : "";
 }
+
+/** 1st, 2nd, 3rd, 4th ... */
+export const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th");
+/** "3rd of 9" for one of the two ranking tables ("startup" or "full") in a log row. */
+export const place = (row, table = row.table) => (row[`rank_${table}`] == null ? "not ranked" : `${ordinal(row[`rank_${table}`])} of ${row[`n_${table}`]}`);
+export const TABLE_NAME = { startup: "among start-ups", full: "in the whole market" };
