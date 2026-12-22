@@ -171,3 +171,14 @@ def test_niche_price_and_marketing_aim():
         game_api.decisions_from({"products": {"level_term": {"price_age_scale": [1, 1, 1]}}})
     game_api.step(json.dumps({"marketing_age": [0.1, 0.1, 0.1, 0.7], "marketing_budget": 300000}))
     assert json.loads(game_api.setup_view())["marketing_age"] == [0.1, 0.1, 0.1, 0.7]
+
+
+def test_setup_view_shows_team_workload_and_finished_projects():
+    game_api.new_game(json.dumps({"seed": 1, "n_lives": 20_000}))
+    assert json.loads(game_api.setup_view())["work"]["played"] is False
+    game_api.step("{}")
+    game_api.step(json.dumps({"projects": ["model_upgrade"], "buy_research": ["expense_survey"]}))
+    w = json.loads(game_api.setup_view())["work"]
+    assert w["played"] and w["teams"]["used"] == {"valuation": 1, "pricing": 0, "product": 0} and "underwriters" in w["use"]
+    assert [x["kind"] for x in w["done"][0]["items"]] == ["model_upgrade"]
+    assert [(x["kind"], x["name"], x["ahead"]) for x in w["queue"]] == [("report", "expense_survey", 0)]
