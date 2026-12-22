@@ -2,6 +2,7 @@
 import { F2, N, P, Rm, TABLE_NAME, delta, ordinal, place } from "./ui.js";
 import { COLORS, lineChart, sparkline } from "./charts.js";
 import { milestonesCard } from "./milestones.js";
+import { worseList } from "./reports.js";
 
 /** Solvency colour rules (docs/ui-plan.md): green cover >= 1.5, amber 1 to 1.5, red below 1, supervision or ruin. */
 export function solvency(s) {
@@ -48,7 +49,7 @@ function heroCard(a, b, caps) {
     </div>`;
 }
 
-export function renderPlay(summary, rows) {
+export function renderPlay(summary, rows, q) {
   const a = rows.at(-1), b = rows.at(-2);
   if (!a) {
     const mini = {
@@ -62,7 +63,7 @@ export function renderPlay(summary, rows) {
         ${next(1, "Set up the company", "Pick a price, marketing, channels and staff. One click applies a recommended starter.", mini.dec, "decisions", "Open Decisions →")}
         ${next(2, "Find a gap", "The heatmap shows who is already insured. Bright teal is a gap in the market.", mini.mkt, "market", "Open Market →")}
         ${next(3, "Price a policy", "The profit test shows what one policy earns over its life before you sell any.", mini.pt, "profit", "Open Profit test →")}
-      </div><p class="note">Previews above are illustrations. Your own numbers appear here after the first quarter.</p><div id="report"></div>`;
+      </div><p class="note">Previews above are illustrations. Your own numbers appear here after the first quarter.</p>`;
   }
   const sv = solvency(summary), spark = (f) => (rows.length > 1 ? `<div class="spark">${sparkline(rows.map((r) => r[f]), COLORS.teal, 56, 22)}</div>` : "");
   const KEY = { in_force: "policies", premiums: "premium", profit: "profit", ae_count: "ae", cover_ratio: "scr_cover", free_assets: "free_assets", market_share: "market_share" };
@@ -100,7 +101,7 @@ export function renderPlay(summary, rows) {
         { name: "Top rival", color: COLORS.blue, values: rows.map((r) => r.top_rival_cap), dashed: true }] })}</div>
   </div>
   ${milestonesCard(rows)}
-  ${a.lost_sales > 0 ? `<p class="warn"><b>You turned away ${N(a.lost_sales)} applicants</b> for lack of underwriter time. Hire underwriters (and desks) or move to simplified underwriting.</p>` : ""}
-  <div class="card" id="pl-report"><div class="hd"><h3>Last quarter's report</h3><span class="note">Quarters are run from the Decisions screen</span></div>
-    <div id="report"><p class="note">Run a quarter to see the report.</p></div></div>`;
+  <div class="card" id="pl-report"><div class="hd"><h3>Last quarter: what got worse</h3><span class="note">Quarters are run from the Decisions screen</span></div>
+    ${q ? worseList(q.worse, { limit: 3, detail: false }) : ""}
+    <p><button class="ghost" data-open-report>${q?.worse.length ? "Why, and where to look" : "Open the full report"} →</button></p></div>`;
 }

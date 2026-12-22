@@ -1,6 +1,6 @@
 // Claude-written. Staffing tab: how hard each team worked last quarter, projects in progress and projects finished
 // (game_api.work_view).
-import { RESEARCH } from "./decisions-advanced.js";
+import { RESEARCH } from "./research.js";
 
 const PRODUCT = { level_term: "level term", decreasing_term: "decreasing term", endowment: "endowment", funeral: "funeral cover" };
 const words = (x) => String(x).replaceAll("_", " ");

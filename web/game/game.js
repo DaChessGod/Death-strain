@@ -4,12 +4,14 @@ import { showHistory } from "./postmortem.js";
 import { openProfit, runProfit, staleProfit } from "./profit.js";
 import { replayDecisionsTour } from "./decisions.js";
 import { replayMarketTour, showMarket } from "./market.js";
-import { forgetTour, resetTours, stopTour } from "./tour.js";
+import { afterTour, forgetTour, resetTours, stopTour } from "./tour.js";
 import { decisionsChangeTour, historyTour, quarterTour } from "./play-tour.js";
 import { profitTour } from "./profit-tour.js";
 import { initTips } from "./tip.js";
 import { showModel } from "./model.js";
-import { closeMaths, showReport } from "./report.js";
+import { closeMaths } from "./report.js";
+import { setCalendar } from "./findings.js";
+import { decisionFor, finishedNotice, markSeen, openReports, showReports, unseen, wireReports } from "./reports.js";
 import { openExplain, setExplainLoader } from "./explain.js";
 import { renderPlay, solvency } from "./play.js";
 import { debrief, guideCard, guideOff, setGuide } from "./guide.js";
@@ -23,6 +25,7 @@ const OLD_KEYS = ["deathstrain.autosave.v1"]; // saves from earlier versions are
 const SCREENS = {
   start: ["New game", "Set up the world and your rivals", "Start"],
   play: ["Your insurer at a glance", "How the company stands after the last quarter", "Play"],
+  reports: ["Reports", "Quarter reports, research findings and finished projects", "Reports"],
   decisions: ["Decisions", "Set your strategy for the coming quarter", "Decisions"],
   profit: ["Profit test", "See how a policy performs, and what it is worth", "Profit test"],
   market: ["Market", "Find your niche and grow your share", "Market"],
@@ -30,7 +33,7 @@ const SCREENS = {
   model: ["Model", "Where every number comes from: assumptions, sources and formulas", "Model"],
 };
 
-let py, summary = null, savedAt = null, current = "start", yearTourPending = false;
+let py, summary = null, savedAt = null, current = "start", yearTourPending = false, finishedPending = false;
 
 /** An "are you sure?" box. Enter takes the focused button, Esc cancels. */
 function ask({ title, body, yes, no = "Cancel", focusNo = false }, run) {
@@ -91,6 +94,7 @@ function show(screen, opts = {}) {
   $("subtitle").textContent = SCREENS[screen][1];
   if (screen === "play") refreshPlay();
   if (screen === "start") startButtons();
+  if (screen === "reports") showReports(py, summary).then((done) => { markSeen(done); refreshBadge(); }).catch((e) => showError(e.message));
   // opts.tour: the Decisions tour sends the player here to carry on, so the page tour starts even if it has been seen
   if (screen === "profit") openProfit(py).then(() => { if (current === "profit") profitTour(!opts.tour); }).catch((e) => showError(e.message));
   if (screen === "market") refreshMarket().catch((e) => { console.error(e.stack); showError(e.message); });
@@ -114,6 +118,14 @@ function updateTabs() {
   }
   $("exportsave").dataset.locked = summary ? "0" : "1";
   $("exportsave").disabled = !summary;
+}
+
+/** How many finished things the player has not opened yet, on the Reports tab. */
+async function refreshBadge() {
+  const b = document.querySelector('.nav[data-screen="reports"] em');
+  if (!b || !summary) return;
+  const n = unseen(await py.game("completions"), summary.seed);
+  b.textContent = n || "";
 }
 
 function autosavedText() {
@@ -154,13 +166,16 @@ async function refreshGuide() {
 async function refreshPlay() {
   if (!summary) return;
   const rows = await py.game("log");
-  $("play-body").innerHTML = renderPlay(summary, rows);
+  $("play-body").innerHTML = renderPlay(summary, rows, await py.game("quarter_report", 0));
   if (rows.length) {
     const report = await py.game("last_report");
-    showReport(report);
     if (yearTourPending) { yearTourPending = false; await refreshGuide(); quarterTour(summary, rows, report, true); }
-    // something bought or built that now works: a short tour of it, after the quarter tour if one is open
-    pendingUnlocks(py, summary).then((list) => offerUnlocks(list, summary, jumpTo)).catch(() => {});
+    // after the quarter tour if one is open: first what finished, then a short tour of anything that now works
+    const unlocks = () => pendingUnlocks(py, summary).then((list) => offerUnlocks(list, summary, jumpTo)).catch(() => {});
+    const entry = finishedPending ? (await py.game("completions")).at(-1) : null;
+    finishedPending = false;
+    if (entry?.n === rows.length) afterTour(() => finishedNotice(entry, { see: () => { openReports("done"); show("reports"); }, later: unlocks }));
+    else unlocks();
   }
 }
 
@@ -168,7 +183,9 @@ function render() {
   updateTabs();
   if (!summary) return;
   const s = summary;
+  setCalendar(s.step - s.played_steps, s.steps_per_year);
   refreshStrip();
+  refreshBadge();
   $("clock").hidden = false;
   $("clock").textContent = s.game_over ? "Game over" : `Year ${s.year} · Q${s.quarter}`;
   $("autosaved").innerHTML = autosavedText();
@@ -220,7 +237,7 @@ async function runQuarter() {
   try {
     const before = summary;
     const out = await py.game("step", JSON.stringify(dec));
-    summary = out.summary; resetDraft(); staleProfit(); stripFor = null;
+    summary = out.summary; resetDraft(); staleProfit(); stripFor = null; finishedPending = true; openReports("quarter");
     await autosave();
     busy(null); render();
     toast(`<b>Year ${before.year}, Q${before.quarter} done.</b><br>Premiums ${Rm(out.report.premiums)}, cover ${F2(out.report.cover_ratio)}, free assets ${Rm(out.report.free_assets_end)}.`);
@@ -233,6 +250,25 @@ async function runQuarter() {
 async function jumpTo(w) {
   show(w.screen);
   if (w.screen === "decisions") { await loadDecisions(py); openFeature(w.section, w.group, w.aid); }
+}
+
+/** From a report to the decision a finding supports, filling it in if the player pressed "Use it". */
+async function decide(key, use) {
+  const d = decisionFor(key);
+  if (d.screen === "market") { show("market"); return; }
+  await loadDecisions(py);
+  show("decisions");
+  const el = d.el ? $(d.el) : null, section = d.section ?? el?.closest(".panel")?.dataset.sec ?? "projects";
+  openFeature(section, null, d.aid);
+  for (let p = el; p; p = p.parentElement) if (p.tagName === "DETAILS") p.open = true;
+  if (use) { // press the same button inside the form, so the form's own handler fills it in and pins the finding
+    const b = Object.assign(document.createElement("button"), { type: "button", hidden: true });
+    Object.assign(b.dataset, { useFinding: use.prefill, decision: use.decision, key });
+    $("decisions-form").append(b); b.click(); b.remove();
+  }
+  const target = el?.closest("label, details, .grp, .card") ?? el ?? document.querySelector(`.panel[data-sec="${section}"]`);
+  target?.scrollIntoView({ block: "center" });
+  target?.classList.add("flash"); setTimeout(() => target?.classList.remove("flash"), 2500);
 }
 
 async function refreshMarket() {
@@ -264,7 +300,7 @@ async function main() {
   showBuild();
   document.querySelectorAll(".nav[data-screen]").forEach((t) => {
     const [, , label] = SCREENS[t.dataset.screen];
-    t.innerHTML = ICON[t.dataset.screen] + `<span>${label}</span>`;
+    t.innerHTML = ICON[t.dataset.screen] + `<span>${label}</span>` + (t.dataset.screen === "reports" ? `<em class="nav-badge"></em>` : "");
     t.addEventListener("click", () => show(t.dataset.screen));
   });
   $("logo-ico").innerHTML = HEART; $("exportsave").innerHTML = ICON.save + "<span>Download save</span>"; $("help").innerHTML = ICON.help + "<span>Guide</span>";
@@ -282,7 +318,12 @@ async function main() {
   $("collapse").onclick = () => side(!document.body.classList.contains("collapsed"));
   side(localStorage.getItem("deathstrain.side") === "1");
   document.querySelectorAll(".nav[data-screen]").forEach((t) => (t.title = SCREENS[t.dataset.screen][2]));
-  $("play-body").addEventListener("click", async (e) => { if (e.target.closest("[data-year-tour]")) { const rows = await py.game("log"); quarterTour(summary, rows, await py.game("last_report"), false); return; } const b = e.target.closest("[data-goto-screen]"); if (b) confirmGo(where(b.dataset.gotoScreen), () => show(b.dataset.gotoScreen)); });
+  const lookAt = (l) => document.dispatchEvent(new CustomEvent("goto", { detail: l }));
+  wireReports($("reports-body"), {
+    onLook: lookAt,
+    onDecide: (key, use) => confirmGo(where(decisionFor(key).screen ?? "decisions"), () => decide(key, use).catch((e) => showError(e.message))),
+  });
+  $("play-body").addEventListener("click", async (e) => { if (e.target.closest("[data-open-report]")) { openReports("quarter"); show("reports"); return; } if (e.target.closest("[data-year-tour]")) { const rows = await py.game("log"); quarterTour(summary, rows, await py.game("last_report"), false); return; } const b = e.target.closest("[data-goto-screen]"); if (b) confirmGo(where(b.dataset.gotoScreen), () => show(b.dataset.gotoScreen)); });
   $("history-body").addEventListener("click", async (e) => { if (e.target.closest("[data-hist-hide]")) { $("hist-offer")?.remove(); return; } if (e.target.closest("[data-hist-tour]")) historyTour(await py.game("log"), false); });
   $("guide").addEventListener("click", (e) => {
     const g = e.target.closest("[data-guide]"); if (!g) return;

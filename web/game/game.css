@@ -386,3 +386,24 @@ details.team .chips { display: flex; gap: .4rem; flex-wrap: wrap; } .chip { font
 .team-next { margin: .2rem 0 .6rem; }
 details.worklist { border: 1px solid var(--line2); border-radius: 8px; margin: .5rem 0; padding: .55rem .8rem; }
 details.worklist > summary { cursor: pointer; font-weight: 600; }
+
+/* reports page (reports.js) */
+.nav-badge { margin-left: auto; font-style: normal; font-size: .72rem; font-weight: 700; padding: 0 .4rem; border-radius: 999px; background: var(--accent); color: #fff; }
+.nav-badge:empty { display: none; }
+body.collapsed .nav-badge { display: none; }
+.report-block { margin-bottom: 1rem; }
+.qnav { display: flex; gap: .5rem; align-items: center; margin-bottom: .8rem; }
+.tabs .tab[aria-selected="true"] { background: var(--panel2); border-color: var(--accent-hi); }
+ul.worse { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
+ul.worse li { border-left: 3px solid var(--warn); padding: .1rem 0 .1rem .8rem; }
+ul.worse li[data-tone="bad"] { border-left-color: var(--bad); }
+ul.worse p { margin: .2rem 0; }
+.look { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .35rem; }
+.look button { padding: .2rem .7rem; font-size: .85rem; }
+.done-item { padding: .6rem 0; border-top: 1px solid var(--line); }
+table.changes th, table.changes td { text-align: left; padding: .25rem .7rem .25rem 0; }
+.research-item { margin-bottom: 1rem; }
+.research-item .finding { margin: .3rem 0 0; }
+.flash { outline: 2px solid var(--teal); outline-offset: 3px; border-radius: 8px; }
+#done-notice { position: fixed; inset: 0; z-index: 90; background: rgba(5,8,16,.7); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+#done-notice ul { margin: .3rem 0 .8rem 1.1rem; padding: 0; }
