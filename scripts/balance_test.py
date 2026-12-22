@@ -1,0 +1,264 @@
+"""Balance test: play fixed strategies over many random games and compare the results with the targets.
+
+    python scripts/balance_test.py                      # 10 seeds, 10 years, 500,000 lives (about 10 minutes on 4 cores)
+    python scripts/balance_test.py --seeds 3 --quarters 12 --lives 100000     # a quick look
+    python scripts/balance_test.py --strategies skilled,steady --json out.json
+
+Run it after every change to a model. It plays through web/py/game_api.py, the same calls the browser makes.
+The strategies are scripted, so they show direction: real players will find tricks these do not.
+
+  starter   never touches a setting after the recommended start
+  steady    15% margin, hires to match demand, never reprices
+  skilled   prices on real expenses, reprices yearly from its own deaths, buys excess-of-loss reinsurance
+  random    changes price, marketing and staff at random
+  endow     steady, plus an endowment launched on day one
+  funeral   steady, plus funeral cover launched on day one
+  dec_term  steady, plus decreasing term launched on day one
+
+Claude-assisted (22 Dec 2026). Logged in docs/AUTHORSHIP.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import random
+import sys
+import time
+from multiprocessing import Pool
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "engine"), str(ROOT), str(ROOT / "web" / "py")]
+
+import game_api as api  # noqa: E402
+from deathstrain import rates  # noqa: E402
+
+PLAYER = api.PLAYER
+OFFICES = ("small", "medium", "large", "head_office")
+ASSUMPTIONS = dict(initial_expense=1500.0, renewal_expense=350.0, claim_expense=500.0,
+                   commission_initial=0.5, commission_renewal=0.05, margin=0.15)
+
+
+def hires(market) -> dict:
+    """Underwriters and operations staff to keep up with last quarter's demand; a bigger office when the teams are full."""
+    ins = market.state.insurers[PLAYER]
+    r = market.last_reports.get(PLAYER)
+    if r is None or r.insurer != ins.id:
+        return {}
+    oa, ops = market.state.world.ops, ins.operations
+    apps = float(sum(r.new_business)) + r.lost_sales + r.declined
+    in_force = float(sum(r.in_force_end))
+    need = {"underwriter": math.ceil(1.1 * apps / 300 / 1.15), "operations": math.ceil(1.1 * (in_force + apps) / 1500 / 1.15)}
+    lead = oa.limits(ops.office_size)[0]
+    hire, move = {}, None
+    for role, n in need.items():
+        have = ops.staff[role] + ops.hires_arriving[role]
+        if n <= have:
+            continue
+        got = min(n - have, lead - have)
+        if got > 0:
+            hire[role] = got
+        if got < n - have and ops.office_move_to is None and OFFICES.index(ops.office_size) < 3:
+            move = OFFICES[OFFICES.index(ops.office_size) + 1]
+    out = {}
+    if hire:
+        out["hire"] = hire
+    elif move:
+        out["move_office_to"] = move
+    return out
+
+
+def steady(launch: tuple = ()):
+    def play(i, market):
+        if i:
+            return hires(market)
+        d = {"products": {"level_term": {"assumptions": ASSUMPTIONS}}, "marketing_budget": 1_000_000, "sign_broker": True,
+             "channels_on": {"broker": True, "direct": True}, "move_office_to": "large"}
+        if launch:
+            d["launches"] = list(launch)
+        return d
+    return play
+
+
+def skilled():
+    memory = {"m": 1.15}
+
+    def play(i, market):
+        ins = market.state.insurers[PLAYER]
+        ix = rates.price_index(market.state)
+        base = memory.setdefault("ix", ix)
+        assumptions = dict(initial_expense=2500.0 * ix / base, renewal_expense=700.0 * ix / base, claim_expense=500.0 * ix / base,
+                           commission_initial=0.5, commission_renewal=0.05, margin=0.10)
+        basis = lambda m: dict(table="SA85-90 light", multiplier=round(m, 3), interest=0.0805)  # noqa: E731
+        if i == 0:
+            return {"products": {"level_term": {"assumptions": assumptions}}, "pricing_basis": basis(memory["m"]),
+                    "reserving_basis": basis(memory["m"]), "marketing_budget": 500_000, "sign_broker": True,
+                    "channels_on": {"broker": True, "direct": True}, "move_office_to": "large", "hire": {"underwriter": 1},
+                    "reinsure": [{"kind": "xol_per_risk", "retention": 1e6, "limit": 5e6, "term_steps": 80}]}
+        d = hires(market)
+        if i % 4 == 0 and i >= 8:
+            if abs(ins.suggested_m / memory["m"] - 1) > 0.03:
+                memory["m"] = ins.suggested_m
+            d["pricing_basis"] = basis(memory["m"])
+            d["products"] = {c: {"assumptions": assumptions} for c, line in ins.products.items()
+                             if line.status == "live" and c != "funeral"}
+        return d
+    return play
+
+
+def rando(seed: int):
+    rng = random.Random(seed)
+
+    def play(i, market):
+        d = {}
+        if i == 0 or rng.random() < 0.25:
+            a = dict(ASSUMPTIONS, margin=rng.choice([0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4]))
+            d["products"] = {"level_term": {"assumptions": a, "price_scale": rng.uniform(0.75, 1.3)}}
+        if i == 0 or rng.random() < 0.3:
+            d["marketing_budget"] = rng.choice([0, 2.5e5, 5e5, 1e6, 2e6, 3e6])
+        if i == 0:
+            d["sign_broker"] = rng.random() < 0.6
+            d["channels_on"] = {"broker": d["sign_broker"], "direct": True}
+            d["move_office_to"] = rng.choice(["medium", "large"])
+        elif rng.random() < 0.3:
+            d["hire"] = {rng.choice(["underwriter", "operations", "actuary_pricing"]): 1}
+        if i and rng.random() < 0.15:
+            d["buy_research"] = [rng.choice(["lapse_study", "expense_survey", "broker_survey", "rate_outlook"])]
+        return d
+    return play
+
+
+STRATEGIES = {
+    "starter": lambda seed: (lambda i, market: {}),
+    "steady": lambda seed: steady(),
+    "skilled": lambda seed: skilled(),
+    "random": rando,
+    "endow": lambda seed: steady(("endowment",)),
+    "funeral": lambda seed: steady(("funeral",)),
+    "dec_term": lambda seed: steady(("decreasing_term",)),
+}
+
+
+def play_game(job: tuple) -> dict:
+    name, seed, quarters, lives, check_save = job
+    started = time.time()
+    api.new_game(json.dumps({"seed": seed, "n_lives": lives, "horizon_years": 20}))
+    strategy = STRATEGIES[name](seed)
+    refused = []
+    for i in range(quarters):
+        market = api.G["market"]
+        if market.state.game_over or market.state.insurers[PLAYER].status == "ruined":
+            break
+        decisions = strategy(i, market)
+        try:
+            api.step(json.dumps(decisions))
+        except ValueError as e:  # a refused quarter is a fault unless the strategy asked for something it may not have
+            refused.append((i + 1, str(e)))
+            api.step("{}")
+    rows = list(api.G["log"])
+    reload_ok = None
+    if check_save:
+        text = api.save()
+        before = json.loads(api.summary())
+        try:
+            reload_ok = json.loads(api.load_save(text)) == before
+        except ValueError:
+            reload_ok = False
+    status = rows[-1]["status"]
+    return {"strategy": name, "seed": seed, "rows": rows, "status": status, "refused": refused, "reload_ok": reload_ok,
+            "seconds": time.time() - started}
+
+
+def value(game: dict, quarter: int) -> float:
+    """Market cap at the end of a quarter (1-based); a company that closed before then counts as nothing."""
+    rows = game["rows"]
+    if len(rows) < quarter or rows[quarter - 1]["status"] == "ruined":
+        return 0.0
+    return rows[quarter - 1]["market_cap"]
+
+
+def report(games: list[dict], quarters: int) -> str:
+    by = {}
+    for g in games:
+        by.setdefault(g["strategy"], {})[g["seed"]] = g
+    rm = lambda x: f"R{x / 1e6:,.0f}m"  # noqa: E731
+    mean = lambda xs: sum(xs) / len(xs) if xs else 0.0  # noqa: E731
+    out = [f"{'strategy':9} {'games':>5} {'closed':>6} {'mean value at end':>18} {'best rank':>9} {'first top 3':>11} {'biggest 1q rise':>15}"]
+    for name, seeds in by.items():
+        gs = list(seeds.values())
+        closed = sum(g["status"] == "ruined" for g in gs)
+        ranks = [min(r["rank"] for r in g["rows"]) for g in gs]
+        top3 = [next((r["n"] for r in g["rows"] if r["rank"] <= 3), None) for g in gs]
+        top3 = [t for t in top3 if t is not None]
+        rises = [b["market_cap"] / a["market_cap"] for g in gs for a, b in zip(g["rows"], g["rows"][1:]) if a["market_cap"] > 1e6]
+        out.append(f"{name:9} {len(gs):>5} {closed:>6} {rm(mean([value(g, quarters) for g in gs])):>18} {min(ranks):>9} "
+                   f"{('q' + str(min(top3))) if top3 else 'never':>11} {max(rises, default=1.0):>14.2f}x")
+    out.append("")
+
+    def check(label: str, result: str, target: str) -> None:
+        out.append(f"{label:48} {result:24} target: {target}")
+
+    if "skilled" in by and "steady" in by:
+        both = sorted(set(by["skilled"]) & set(by["steady"]))
+        wins = sum(value(by["skilled"][s], quarters) >= 2.5 * max(value(by["steady"][s], quarters), 1.0) for s in both)
+        check(f"Skilled ends at least 2.5 times steady", f"{wins} of {len(both)} games", "9 of 10")
+        y3 = min(12, quarters)
+        ahead = sum(value(by["skilled"][s], y3) > value(by["steady"][s], y3) for s in both)
+        check(f"Skilled ahead of steady at quarter {y3}", f"{ahead} of {len(both)} games", "7 of 10")
+    if "random" in by:
+        gs = by["random"].values()
+        check("Random player survives", f"{sum(g['status'] != 'ruined' for g in gs)} of {len(gs)}", "fewer than 1 in 5")
+    if "starter" in by:
+        gs = list(by["starter"].values())
+        alive = [g for g in gs if g["status"] != "ruined"]
+        check("Recommended start survives", f"{len(alive)} of {len(gs)}", "9 in 10, not top five")
+        check("Recommended start ends in the top five", f"{sum(g['rows'][-1]['rank'] <= 5 for g in alive)} of {len(gs)}", "none")
+    if "steady" in by:
+        for launch in ("endow", "funeral", "dec_term"):
+            if launch in by:
+                both = sorted(set(by[launch]) & set(by["steady"]))
+                base = mean([value(by["steady"][s], quarters) for s in both])
+                got = mean([value(by[launch][s], quarters) for s in both])
+                check(f"Gain from launching {launch} on day one", f"{got / base:.1f}x" if base else "steady is worth nothing",
+                      "under 1.5x")
+    refused = [(g["strategy"], g["seed"], q, why) for g in games for q, why in g["refused"]]
+    check("Refused quarters", str(len(refused)), "0")
+    for r in refused[:10]:
+        out.append(f"    {r[0]} seed {r[1]} quarter {r[2]}: {r[3]}")
+    checked = [g for g in games if g["reload_ok"] is not None]
+    if checked:
+        check("Saves that reload to the same game", f"{sum(g['reload_ok'] for g in checked)} of {len(checked)}", "all")
+    return "\n".join(out)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--seeds", type=int, default=10)
+    p.add_argument("--quarters", type=int, default=40)
+    p.add_argument("--lives", type=int, default=500_000)
+    p.add_argument("--strategies", default=",".join(STRATEGIES))
+    p.add_argument("--processes", type=int, default=None)
+    p.add_argument("--no-save-check", action="store_true", help="skip replaying each game's save (it doubles the time)")
+    p.add_argument("--json", help="write every game's quarterly rows to this file")
+    a = p.parse_args()
+    names = a.strategies.split(",")
+    unknown = set(names) - set(STRATEGIES)
+    if unknown:
+        p.error(f"unknown strategies: {sorted(unknown)}; known: {sorted(STRATEGIES)}")
+    # only the first seed of each strategy replays its save: the replay costs as much as the game
+    jobs = [(n, s, a.quarters, a.lives, s == 1 and not a.no_save_check) for n in names for s in range(1, a.seeds + 1)]
+    games = []
+    with Pool(a.processes) as pool:
+        for g in pool.imap_unordered(play_game, jobs):
+            games.append(g)
+            print(f"{len(games)}/{len(jobs)} {g['strategy']} seed {g['seed']} {g['seconds']:.0f}s {g['status']}", file=sys.stderr, flush=True)
+    games.sort(key=lambda g: (names.index(g["strategy"]), g["seed"]))
+    print(report(games, a.quarters))
+    if a.json:
+        Path(a.json).write_text(json.dumps(games))
+
+
+if __name__ == "__main__":
+    main()

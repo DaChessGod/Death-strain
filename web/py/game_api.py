@@ -7,6 +7,7 @@ A save game is {config, seed, history}: the decisions the player gave at each st
 replays them, so a save is tiny and exact (the engine is deterministic given the seed).
 """
 
+import copy
 import dataclasses
 import json
 import math
@@ -36,6 +37,7 @@ from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
 
 PLAYER = "You"
+SAVE_VERSION = 2  # raise it whenever a change makes old decisions replay differently; older saves are not converted
 _inputs = None
 G = {"market": None, "cfg": None, "history": [], "log": []}
 
@@ -261,6 +263,13 @@ def _launchable(st, ins) -> list:
     return out
 
 
+def _quarter_label(st, played: int) -> str:
+    """The name of the quarter that comes after `played` quarters of the player's game."""
+    spy = st.config.steps_per_year
+    year, q = played // spy + 1, played % spy + 1
+    return f"Year {year} Q{q}" if spy > 1 else f"Year {year}"
+
+
 def setup_view() -> str:
     """Everything the Decisions screen shows: the player's current set-up and the choices open to them."""
     st = G["market"].state
@@ -296,7 +305,7 @@ def setup_view() -> str:
         "products": pl, "launchable": _launchable(st, ins), "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "marketing_age": ins.marketing_age, "age_bands": AGE_BANDS, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
         "staffing": staffing_view(st, ins),
         "uw_stats": uw_stats(st, ins),
-        "staff": ops.staff, "hires_arriving": ops.hires_arriving, "uw_menu": ops.uw_menu, "rating": ops.rating,
+        "staff": ops.staff, "hires_arriving": ops.hires_arriving, "hire_arrives": _quarter_label(st, st.step - st.start_step + 1), "uw_menu": ops.uw_menu, "rating": ops.rating,
         "office": {"size": ops.office_size, "owned": ops.office_owned, "moving_to": ops.office_move_to,
                    "building_value": ops.building_value},
         "loans": {"mortgage": ops.mortgage, "sub_loan": ops.sub_loan, "standby_limit": ops.standby_limit},
@@ -391,7 +400,7 @@ def staffing_view(st, ins) -> dict:
             "boost": {r: experience_boost(ops, oa, r) for r in ROLES}, "exp_gain": oa.exp_gain, "exp_tau": oa.exp_tau,
             "raise_rate": ops.raise_rate, "last_raise": ops.last_raise,
             "inflation_now": _rates.inflation(st), "market_growth_last_year": (idx / _rates.price_index(st, max(st.step - st.config.steps_per_year, 0)) - 1.0) if st.step >= st.config.steps_per_year else None,
-            "next_round_in": (-st.step) % st.config.steps_per_year or (st.config.steps_per_year if st.step == 0 else 0), "steps_per_year": st.config.steps_per_year,
+            "next_round_in": (-(st.step - st.start_step)) % st.config.steps_per_year or (st.config.steps_per_year if st.step == st.start_step else 0), "steps_per_year": st.config.steps_per_year,
             "quit_base": dict(oa.quit_base), "pay_sens": oa.pay_sensitivity, "pay": ops.pay, "study": ops.study, "events": ops.staff_events,
             "market_pay": {r: oa.salary(r) * idx for r in ROLES},
             "your_pay": {r: oa.salary(r, ops.pay[r]) * idx for r in ROLES},
@@ -517,14 +526,14 @@ def _with_starter_plan(raw: dict) -> dict:
     return raw
 
 
-def impact_preview(decisions_json: str = "{}") -> str:
+def impact_preview(decisions_json: str = "{}", code: str | None = None) -> str:
     """Expected effect of the draft decisions, from engine calculations on a copy (preview.py). Changes nothing."""
     raw = _with_starter_plan(json.loads(decisions_json or "{}"))
     try:
         dec = decisions_from(raw)
     except (ValueError, TypeError, KeyError) as e:
         return _dumps({"refused": str(e)})
-    return _dumps(preview(G["market"].state, PLAYER, dec, next(iter(dec.products), "level_term")))
+    return _dumps(preview(G["market"].state, PLAYER, dec, code or next(iter(dec.products), "level_term")))
 
 
 def new_business(code: str = "level_term") -> str:
@@ -538,7 +547,12 @@ def step(decisions_json: str = "{}") -> str:
         raise RuntimeError("no game running")
     raw = _with_starter_plan(json.loads(decisions_json or "{}"))
     dec = decisions_from(raw)
-    reports = m.play({PLAYER: dec})
+    before = copy.deepcopy(m)  # about 30 ms: a refused quarter must leave no trace, or the save would replay differently
+    try:
+        reports = m.play({PLAYER: dec})
+    except Exception:
+        G["market"] = before
+        raise
     _log(reports, m.state)
     G["history"].append(raw)
     return _dumps({"summary": json.loads(summary()), "report": reports[PLAYER]})
@@ -629,14 +643,14 @@ def market_view(top: int = 5) -> str:
 
 
 def save() -> str:
-    return json.dumps({"version": 1, "config": G["cfg"], "history": G["history"]})
+    return json.dumps({"version": SAVE_VERSION, "config": G["cfg"], "history": G["history"]})
 
 
 def load_save(save_json: str) -> str:
     """Rebuild a game by replaying the saved decisions. Returns the summary."""
     sv = json.loads(save_json)
-    if sv.get("version") != 1:
-        raise ValueError("unknown save version")
+    if sv.get("version") != SAVE_VERSION:
+        raise ValueError("this save is from an older version of the game and cannot be opened")
     G["market"], G["cfg"], G["history"], G["log"] = _build(sv["config"]), sv["config"], [], []
     for raw in sv["history"]:
         _log(G["market"].play({PLAYER: decisions_from(raw)}), G["market"].state)
