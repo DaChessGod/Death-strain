@@ -119,7 +119,7 @@ const quarters = (n) => `${n} quarter${n === 1 ? "" : "s"}`;
 
 function launchItem(v, p) {
   const id = `launch-${p.code}`, staff = p.staff.length > 1 ? "a product and a valuation actuary" : "a product actuary";
-  const rules = `<p>${p.what}</p><p><b>Fee</b> ${R(p.fee)}, half when you start and half when it is filed. <b>Design</b> ${p.design} actuary-quarters, with ${staff} on the staff. <b>Regulator</b> ${quarters(p.approval)}. <b>Capital</b> a cover ratio of ${p.cover} after each half of the fee. One launch at a time. A new product is trusted less than your company for its first year.</p>`;
+  const rules = `<p>${p.what}</p><p><b>Fee</b> ${R(p.fee)}, half when you start and half when it is filed. <b>Design</b> ${p.design} actuary-quarters, with ${staff} on the staff. <b>Regulator</b> ${quarters(p.approval)}. <b>Capital</b> a cover ratio of ${p.cover} after each half of the fee. <b>Upkeep</b> ${R(p.upkeep)} a year for systems, compliance and product review, once on sale as a second or later product. One launch at a time. A new product is trusted less than your company for its first year.</p>`;
   const use = p.what.split(/(?<=\.)\s/)[0];
   if (!p.stage) {
     return { id, cost: p.fee / 2, jobs: repeat(p.design, "launch", id), after: p.approval + 1, kind: "launch", el: () => document.querySelector(`.pr-launch[value="${p.code}"]`),

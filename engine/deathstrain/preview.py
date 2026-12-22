@@ -23,7 +23,7 @@ from deathstrain.market import choice_probabilities, risk_index
 from deathstrain.products import PRODUCTS
 from deathstrain.shareholders import apply_shareholder_levers
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
-from deathstrain.operations import crowding, marketing_factor_by_age, next_adstock
+from deathstrain.operations import crowding, extra_products, marketing_factor_by_age, next_adstock
 from deathstrain.sim import open_with, _finish_project, apply_decisions, reference_rates, savings_reference
 from deathstrain.valuation import age_index, term_index
 
@@ -125,6 +125,8 @@ def preview(state, name: str, d: Decisions, code: str = "level_term") -> dict:
     running = 0.0
     if d.marketing_budget is not None:
         running += d.marketing_budget - ins0.marketing_budget
+    if d.start_sales:  # every product on sale beyond the first has a yearly upkeep
+        running += oa.product_upkeep * (extra_products(ins) - extra_products(ins0)) * dt * index
     for role, n in d.hire.items():
         running += n * oa.salary(role, ins0.operations.pay[role]) * dt
     out = {"refused": None, "setup": setup, "takes_effect": "now" if setup else "when the pricing project finishes",

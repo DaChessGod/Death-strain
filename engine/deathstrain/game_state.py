@@ -75,7 +75,7 @@ DEFAULT_LAPSE_W = (0.10, 0.10, 0.10)  # A-LAP-ASSUMED: the lapse rates by policy
 LEDGER_LINES = (
     "salaries_underwriter", "salaries_operations", "salaries_actuary", "medical_evidence",
     "outsourcing", "rent", "building_upkeep", "head_office", "marketing", "commission_initial",
-    "commission_renewal", "commission_refund", "research", "interest", "one_offs", "tax", "reinsurance_premium", "retention", "programmes",
+    "commission_renewal", "commission_refund", "research", "interest", "one_offs", "tax", "reinsurance_premium", "retention", "programmes", "product_upkeep",
 )
 # Allocation buckets and counts kept beside each step's ledger lines (growth.md §6.2)
 ALLOCATION_KEYS = ("initial", "renewal", "claim", "overhead", "one_off")

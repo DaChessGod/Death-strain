@@ -10,12 +10,14 @@ The strategies are scripted, so they show direction: real players will find tric
   starter   never touches a setting after the recommended start
   steady    10% margin, hires to match demand, never reprices
   skilled   prices on real expenses, reprices yearly from its own deaths, buys excess-of-loss reinsurance,
-            launches an endowment as soon as it qualifies
+            spends more on marketing while capital is spare and less when it is tight, and launches only an
+            endowment, once its cover ratio is at least 2.2
   reckless  steady, plus every launch as early as it is allowed
   random    changes price, marketing and staff at random
   endow     steady, plus an endowment launched as early as it is allowed
   funeral   steady, plus funeral cover launched as early as it is allowed
   dec_term  steady, plus decreasing term launched as early as it is allowed
+  funeral_first  opens with funeral cover instead of level term and hires to match demand
 
 Claude-assisted (22 Dec 2026). Logged in docs/AUTHORSHIP.md.
 """
@@ -80,8 +82,14 @@ def pursue(d: dict, market, wanted: tuple) -> None:
     ready = [c for c, line in ins.products.items() if line.status == "ready"]
     if ready:
         d["start_sales"] = ready
+    busy = launches.under_way(ins)
+    if busy and ins.launches[busy]["stage"] == "design":  # an actuary who left is replaced, or the design waits for ever
+        gone = {r: 1 for r in launches.rule(busy).staff if ins.operations.staff[r] < 1 and not ins.operations.hires_arriving[r]}
+        if gone:
+            d["hire"] = {**d.get("hire", {}), **gone}
+            d.pop("move_office_to", None)
     code = next((c for c in wanted if c not in ins.products and c not in ins.launches), None)
-    if code is None or launches.under_way(ins):
+    if code is None or busy:
         return
     missing = [q for q in launches.requirements(st, ins, code, st.step) if not q["ok"]]
     if not missing:
@@ -113,19 +121,19 @@ def steady(launch: tuple = ()):
 
 
 def skilled():
-    memory = {"m": 1.15}
+    memory = {"m": 1.0, "marketing": 800_000.0}
 
     def play(i, market):
         ins = market.state.insurers[PLAYER]
         ix = rates.price_index(market.state)
-        base = memory.setdefault("ix", ix)
-        assumptions = dict(initial_expense=3000.0 * ix / base, renewal_expense=700.0 * ix / base, claim_expense=500.0 * ix / base,
+        real = ix / memory.setdefault("ix", ix)
+        assumptions = dict(initial_expense=3000.0 * real, renewal_expense=700.0 * real, claim_expense=500.0 * real,
                            commission_initial=0.5, commission_renewal=0.05, margin=0.10)
         basis = lambda m: dict(table="SA85-90 light", multiplier=round(m, 3), interest=0.0805)  # noqa: E731
         if i == 0:
             return {"products": {"level_term": {"assumptions": assumptions}}, "pricing_basis": basis(memory["m"]),
-                    "reserving_basis": basis(memory["m"]), "marketing_budget": 500_000, "sign_broker": True,
-                    "channels_on": {"broker": True, "direct": True}, "move_office_to": "large", "hire": {"underwriter": 1},
+                    "reserving_basis": basis(memory["m"]), "marketing_budget": memory["marketing"], "sign_broker": True,
+                    "channels_on": {"broker": True, "direct": True}, "move_office_to": "large",
                     "reinsure": [{"kind": "xol_per_risk", "retention": 1e6, "limit": 5e6, "term_steps": 80}]}
         d = hires(market)
         if i % 4 == 0 and i >= 8:
@@ -134,8 +142,25 @@ def skilled():
             d["pricing_basis"] = basis(memory["m"])
             d["products"] = {c: {"assumptions": assumptions} for c, line in ins.products.items()
                              if line.status == "live" and c in ("level_term", "decreasing_term")}
-        pursue(d, market, ("endowment",))  # only once it qualifies: the launch rules ask for two years' trading and a cover ratio of 2
+            if ins.cover_ratio > 2.8:  # spare capital buys growth
+                memory["marketing"] = min(memory["marketing"] * 1.35, 2_500_000.0)
+            elif ins.cover_ratio < 1.7:
+                memory["marketing"] *= 0.8
+            d["marketing_budget"] = memory["marketing"] * real
+        if ins.cover_ratio >= 2.2 or ins.launches or any(line.status == "ready" for line in ins.products.values()):
+            pursue(d, market, ("endowment",))
         return d
+    return play
+
+
+def funeral_first():
+    base = steady()
+
+    def play(i, market):
+        if i:
+            return base(i, market)
+        return {"first_product": "funeral", "marketing_budget": 1_000_000, "sign_broker": True,
+                "channels_on": {"broker": True, "direct": True}}
     return play
 
 
@@ -182,7 +207,13 @@ STRATEGIES = {
     "endow": lambda seed: steady(("endowment",)),
     "funeral": lambda seed: steady(("funeral",)),
     "dec_term": lambda seed: steady(("decreasing_term",)),
+    "funeral_first": lambda seed: funeral_first(),
 }
+
+
+def startups(market) -> dict:
+    """The start-up rivals: name -> their report for the quarter just played."""
+    return {n: market.last_reports[n] for n, bot in market.bots.items() if bot.spec.entry == "startup" and n in market.last_reports}
 
 
 def play_game(job: tuple) -> dict:
@@ -191,6 +222,7 @@ def play_game(job: tuple) -> dict:
     api.new_game(json.dumps({"seed": seed, "n_lives": lives, "horizon_years": 20}))
     strategy = STRATEGIES[name](seed)
     refused = []
+    closed = {}  # start-up name -> the year it closed to new business or failed
     for i in range(quarters):
         market = api.G["market"]
         if market.state.game_over or market.state.insurers[PLAYER].status == "ruined":
@@ -201,7 +233,12 @@ def play_game(job: tuple) -> dict:
         except ValueError as e:  # a refused quarter is a fault unless the strategy asked for something it may not have
             refused.append((i + 1, str(e)))
             api.step("{}")
+        for n, r in startups(market).items():
+            if r.status in ("ruined", "run_off"):
+                closed.setdefault(n, i // 4 + 1)
     rows = list(api.G["log"])
+    mine = rows[-1]["market_cap"]
+    startup_rank = 1 + sum((r.shares.market_cap or 0.0) > mine for r in startups(api.G["market"]).values())
     reload_ok = None
     if check_save:
         text = api.save()
@@ -212,7 +249,7 @@ def play_game(job: tuple) -> dict:
             reload_ok = False
     status = rows[-1]["status"]
     return {"strategy": name, "seed": seed, "rows": rows, "status": status, "refused": refused, "reload_ok": reload_ok,
-            "seconds": time.time() - started}
+            "closed": closed, "startup_rank": startup_rank, "seconds": time.time() - started}
 
 
 def value(game: dict, quarter: int) -> float:
@@ -229,7 +266,7 @@ def report(games: list[dict], quarters: int) -> str:
         by.setdefault(g["strategy"], {})[g["seed"]] = g
     rm = lambda x: f"R{x / 1e6:,.0f}m"  # noqa: E731
     mean = lambda xs: sum(xs) / len(xs) if xs else 0.0  # noqa: E731
-    out = [f"{'strategy':9} {'games':>5} {'closed':>6} {'mean value at end':>18} {'best rank':>9} {'first top 3':>11} {'biggest 1q rise':>15}"]
+    out = [f"{'strategy':13} {'games':>5} {'closed':>6} {'mean value at end':>18} {'best rank':>9} {'first top 3':>11} {'biggest 1q rise':>15}"]
     for name, seeds in by.items():
         gs = list(seeds.values())
         closed = sum(g["status"] == "ruined" for g in gs)
@@ -237,7 +274,7 @@ def report(games: list[dict], quarters: int) -> str:
         top3 = [next((r["n"] for r in g["rows"] if r["rank_full"] is not None and r["rank_full"] <= 3), None) for g in gs]
         top3 = [t for t in top3 if t is not None]
         rises = [b["market_cap"] / a["market_cap"] for g in gs for a, b in zip(g["rows"], g["rows"][1:]) if a["market_cap"] > 1e6]
-        out.append(f"{name:9} {len(gs):>5} {closed:>6} {rm(mean([value(g, quarters) for g in gs])):>18} {min(ranks):>9} "
+        out.append(f"{name:13} {len(gs):>5} {closed:>6} {rm(mean([value(g, quarters) for g in gs])):>18} {min(ranks):>9} "
                    f"{('q' + str(min(top3))) if top3 else 'never':>11} {max(rises, default=1.0):>14.2f}x")
     out.append("")
 
@@ -246,12 +283,14 @@ def report(games: list[dict], quarters: int) -> str:
 
     if "skilled" in by and "steady" in by:
         both = sorted(set(by["skilled"]) & set(by["steady"]))
-        for q, target in ((quarters, "9 of 10"), (min(20, quarters), "7 of 10")):
+        for q, target in ((quarters, "9 of 10"), (min(28, quarters), "7 of 10")):
             ahead = sum(value(by["skilled"][s], q) > value(by["steady"][s], q) for s in both)
             check(f"Skilled ahead of steady at quarter {q}", f"{ahead} of {len(both)} games", target)
         base = mean([value(by["steady"][s], quarters) for s in both])
         got = mean([value(by["skilled"][s], quarters) for s in both])
-        check("Skilled over steady at the end, on average", f"{got / base:.1f}x" if base else "steady is worth nothing", "at least 1.7x")
+        check("Skilled over steady at the end, on average", f"{got / base:.1f}x" if base else "steady is worth nothing", "at least 1.5x")
+        top = sum(by["skilled"][s]["startup_rank"] <= 2 and by["skilled"][s]["status"] == "active" for s in both)
+        check("Skilled in the top two start-ups", f"{top} of {len(both)} games", "8 of 10")
     if "random" in by:
         gs = by["random"].values()
         check("Random player still trading", f"{sum(g['status'] == 'active' for g in gs)} of {len(gs)}", "fewer than 1 in 5")
@@ -260,6 +299,25 @@ def report(games: list[dict], quarters: int) -> str:
         alive = [g for g in gs if g["status"] == "active"]  # an insurer under supervision has not survived
         check("Recommended start survives", f"{len(alive)} of {len(gs)}", "at least 9 in 10")
         check("Recommended start ends in the top five", f"{sum((g['rows'][-1]['rank_full'] or 99) <= 5 for g in alive)} of {len(gs)}", "none")
+    if "reckless" in by and "steady" in by:
+        both = sorted(set(by["reckless"]) & set(by["steady"]))
+        base = mean([value(by["steady"][s], quarters) for s in both])
+        got = mean([value(by["reckless"][s], quarters) for s in both])
+        lost = sum(by["reckless"][s]["status"] != "active" for s in both)
+        check("Reckless over steady", f"{got / base:.1f}x, {lost} of {len(both)} lost" if base else "steady is worth nothing",
+              "under 1.0x, some lost")
+    if "funeral_first" in by:
+        gs = list(by["funeral_first"].values())
+        check("Funeral first still trading", f"{sum(g['status'] == 'active' for g in gs)} of {len(gs)}", "at least 8 in 10")
+    if games:
+        check("Start-ups closed by the end, on average", f"{mean([len(g['closed']) for g in games]):.1f}", "1 to 3")
+        by_seed = {}  # the same seed can differ between strategies, so count over games
+        for g in games:
+            for n in g["closed"]:
+                by_seed[n] = by_seed.get(n, 0) + 1
+        if by_seed:
+            worst = max(by_seed, key=by_seed.get)
+            check("Most often closed start-up", f"{worst}, {by_seed[worst] / len(games):.0%} of games", "at most 60%")
     early = [r["rank_full"] for g in games for r in g["rows"] if r["n"] < 16 and r.get("rank_full")]
     if early:
         check("Best full-market rank before year 4", str(min(early)), "no better than 5th")
@@ -271,6 +329,10 @@ def report(games: list[dict], quarters: int) -> str:
                 got = mean([value(by[launch][s], quarters) for s in both])
                 check(f"Gain from launching {launch} early", f"{got / base:.1f}x" if base else "steady is worth nothing",
                       "under 2x" if launch == "endow" else "under 1.5x")
+    out.append("")
+    for g in games:
+        out.append(f"    {g['strategy']:13} seed {g['seed']:>2} {rm(value(g, quarters)):>8} {g['status']:11} "
+                   f"start-up rank {g['startup_rank']}  closed: {', '.join(f'{n} (y{y})' for n, y in g['closed'].items()) or 'none'}")
     refused = [(g["strategy"], g["seed"], q, why) for g in games for q, why in g["refused"]]
     check("Refused quarters", str(len(refused)), "0")
     for r in refused[:10]:

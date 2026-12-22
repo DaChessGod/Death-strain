@@ -21,7 +21,7 @@ LEDGER_NAMES = {
     "salaries_underwriter": "underwriter salaries", "salaries_operations": "operations salaries", "salaries_actuary": "actuary salaries",
     "medical_evidence": "medical checks", "outsourcing": "outsourced admin", "rent": "rent", "building_upkeep": "building upkeep",
     "head_office": "head office", "marketing": "marketing", "research": "research fees", "interest": "loan interest",
-    "one_offs": "one-off costs", "retention": "the retention programme", "programmes": "programme running costs",
+    "one_offs": "one-off costs", "retention": "the retention programme", "programmes": "programme running costs", "product_upkeep": "upkeep of extra products",
 }
 
 
@@ -129,6 +129,10 @@ def quarter_check(r, p, row: dict, prev_row: dict | None) -> list[dict]:
             out.append(_item("cover", "bad" if cover < 1.5 else "amber", "Solvency cover is below target" if cover < 1.5 else "Solvency cover fell",
                              why, [_look("decisions", "Reinsurance", "reinsurance"), _look("decisions", "Loans and financing", "financing")],
                              "Check whether growth is using capital faster than profit replaces it."))
+    for name in row.get("stopped", ()):
+        out.append(_item("launch_stopped", "bad", f"Work on {name.lower()} has stopped",
+                         "The actuary it needs has left, so the design is waiting. Nothing done so far is lost.",
+                         [_look("decisions", "Staffing", "staffing")], "Hire the actuary it needs."))
     if r.lost_sales > 0:
         use = r.capacity_use.get("underwriters")
         why = f"{_n(r.lost_sales)} people wanted a policy and there was no underwriter time to assess them"

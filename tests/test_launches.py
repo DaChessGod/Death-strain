@@ -1,6 +1,7 @@
 """The launch pipeline (stage 2B): every gate refuses with its reason, the fee is charged once in two halves and the
 product is not for sale early."""
 
+import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -147,6 +148,8 @@ def test_trust_in_a_new_product_builds_over_a_year():
 def test_a_start_up_rival_launches_funeral_cover_when_it_qualifies():
     m = new_market_game(GameConfig(n_lives=20_000, horizon_years=8), 3, game_api.inputs(game_api.DEFAULT_MARKET_ACTIVITY), (),
                         default_rivals(1, 4), warmup_years=1)
+    bot = m.bots["Marula Cover"]
+    bot.spec = dataclasses.replace(bot.spec, launch=("funeral",))  # what a start-up wants is drawn from the seed
     st = m.state
     marula = st.insurers["Marula Cover"]
     assert list(marula.products) == ["level_term"]
