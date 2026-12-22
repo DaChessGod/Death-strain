@@ -654,9 +654,11 @@ def quarter_report(n: int = 0) -> str:
         raise ValueError("no such quarter")
     at = lambda i: st.history[st.start_step + i - 1].reports[PLAYER]  # noqa: E731
     r, p = at(n), at(n - 1) if n > 1 else None
+    everyone = lambda i: st.history[st.start_step + i - 1].reports  # noqa: E731
+    news = quarter_notes.rival_news(everyone(n), everyone(n - 1), PLAYER, launches.PRODUCT_NAMES) if n > 1 else []
     report = {f.name: getattr(r, f.name) for f in dataclasses.fields(r) if f.name != "rival_premiums"}
     return _dumps({"n": n, "year": rows[n - 1]["year"], "q": rows[n - 1]["q"], "report": report,
-                   "worse": quarter_notes.quarter_check(r, p, rows[n - 1], rows[n - 2] if n > 1 else None)})
+                   "worse": quarter_notes.quarter_check(r, p, rows[n - 1], rows[n - 2] if n > 1 else None), "news": news})
 
 
 def last_report() -> str:
