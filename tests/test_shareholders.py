@@ -244,7 +244,7 @@ def test_bot_pays_40_percent_capped_by_cover_2():
 
 def test_bot_issues_shares_to_cover_1_8_when_below_1_3():
     bot = Bot(BotSpec("B"))
-    r = _bot_report(assets=16e6, reserves_end=10e6, scr=5e6, cover_ratio=1.2, free_assets_end=1e6)
+    r = _bot_report(assets=16e6, reserves_end=10e6, scr=5e6, cover_ratio=1.2, free_assets_end=1e6, shares=ShareReport(market_cap=60e6))
     # needs 1.8 x 5 - 6 = 3m of cash after 3% costs
     assert bot._capital(r, False) == {"issue_shares": pytest.approx(3e6 / 0.97)}
     assert bot._capital(r, True) == {}

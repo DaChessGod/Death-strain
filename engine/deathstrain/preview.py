@@ -73,7 +73,7 @@ def _share(state, name: str, player_prices: np.ndarray | None, code: str = "leve
     for n, ins in state.insurers.items():
         line = ins.products.get(code)
         pl = player_prices if (n == name and player_prices is not None) else (
-            line.price_list if (line is not None and line.status == "live" and ins.status != "ruined") else None)
+            line.price_list if (line is not None and line.status == "live" and ins.status not in ("ruined", "run_off")) else None)
         if pl is None:
             continue
         if n == name:

@@ -186,3 +186,15 @@ def test_rows_carry_what_the_help_beside_the_controls_needs():
     # policies on the books over the year, in policy-years: between the smallest and largest quarter-end book
     books = [r["in_force"] for r in out["rows"]]
     assert 0.8 * min(books) <= year["policy_years"] <= 1.2 * max(books)
+
+
+def test_a_rival_closed_to_new_business_no_longer_competes():
+    state = new(played=2)
+    with_rival = ask()["before"]["year"]["sales"]
+    for name, ins in state.insurers.items():
+        if name != game_api.PLAYER:
+            ins.status = "run_off"
+    game_api._baseline.clear()
+    out = ask()
+    assert out["before"]["year"]["sales"] > with_rival
+    assert json.loads(game_api.impact_preview("{}"))["share"]["after"] == pytest.approx(1.0)

@@ -36,7 +36,7 @@ if TYPE_CHECKING:  # world.py imports this module, so only the type is imported 
 # ---------------------------------------------------------------------------
 
 INSURER_KINDS = ("human", "naive_bot", "credibility_bot", "start_up_bot", "incumbent_bot")
-STATUSES = ("active", "supervision", "ruined")
+STATUSES = ("active", "supervision", "run_off", "ruined")  # run_off: closed to new business, still pays claims
 PRODUCT_STATUSES = ("ready", "live")  # ready: approved and being priced, not yet on sale (launches.py)
 MODEL_LEVELS = (0, 1, 2)  # products.md §5: none, profit test, advanced
 PROFIT_CRITERIA = ("margin", "npv", "irr", "payback")
@@ -513,6 +513,7 @@ class Decisions:
     dividend: float = 0.0  # rand, paid now; only in the first step of a year (after the year-end results)
     issue_shares: float = 0.0  # rand to raise (gross), at the market price less the issue discount
     note: str = ""  # the player's own reasons; kept in history, never read by the engine
+    close: bool = False  # close to new business for good (status run_off); rivals only, the web game does not offer it
 
     def __post_init__(self) -> None:
         _need(isinstance(self.note, str) and len(self.note) <= 2000, "note must be text up to 2,000 characters")

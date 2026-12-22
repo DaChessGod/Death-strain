@@ -9,8 +9,9 @@ import dataclasses
 import numpy as np
 import pytest
 
-from deathstrain.bots import Bot, BotSpec, default_rivals, make_pricer, new_market_game
-from deathstrain.game_state import BasisChoice, Decisions, Report, YearEnd
+from deathstrain.bots import Bot, BotSpec, default_rivals, make_pricer, new_market_game, vary_startups
+from deathstrain.overview import market_overview
+from deathstrain.game_state import BasisChoice, Decisions, Report, YearEnd, ShareReport
 from deathstrain.market import market_premium
 from deathstrain.sim import new_game
 from deathstrain.state import GameConfig
@@ -28,19 +29,20 @@ def year_end_report(m, step=3, **kw):
     return Report(step=step, insurer=0, year_end=YearEnd(suggested_m=m), **kw)
 
 
-def test_naive_bot_opens_once_and_never_reprices(pricer):
+def test_naive_bot_opens_once_and_keeps_its_basis(pricer):
     bot = Bot(BotSpec("N", "naive", margin=0.10))
     d0 = bot.decide(None, pricer)
     assert d0.pricing_basis == BasisChoice("SA85-90 light", 1.0)
     assert d0.products["level_term"].price_list.shape == (2, 48, 3)
     assert bot.decide(Report(step=0, insurer=0), pricer) == Decisions()
-    assert bot.decide(year_end_report(1.4), pricer) == Decisions()  # a bad A/E changes nothing
+    d = bot.decide(year_end_report(1.4), pricer)  # the yearly review refreshes prices, but a bad A/E does not move the basis
+    assert d.pricing_basis.multiplier == 1.0 and bot.m == 1.0 and "level_term" in d.products
 
 
 def test_credibility_bot_reprices_to_the_suggested_multiplier_only_past_its_band(pricer):
     bot = Bot(BotSpec("C", "credibility", margin=0.10, reprice_band=0.03))
     p0 = bot.decide(None, pricer).products["level_term"].price_list
-    assert bot.decide(year_end_report(1.02), pricer) == Decisions()  # inside the band
+    assert bot.decide(year_end_report(1.02), pricer).pricing_basis.multiplier == 1.0  # inside the band
     d = bot.decide(year_end_report(1.30), pricer)
     assert d.pricing_basis.multiplier == 1.30 and bot.m == 1.30
     assert (d.products["level_term"].price_list > p0).all()
@@ -143,3 +145,99 @@ def test_reviewable_bot_opens_reviewable_and_raises_premiums_only_after_a_loss(p
     assert bot.decide(profit, pricer).review == {}
     plain = Bot(BotSpec("P", "naive", "incumbent"))
     assert plain.decide(None, pricer).reviewable == {} and plain.decide(loss, pricer).review == {}
+
+
+# --- stage 5A: rivals with habits, that can fail ------------------------------------------------------------------
+
+def _quarter(step, sold=0.0, profit=None, cover=3.0, status="active", cap=60e6, lost=0):
+    ye = None if profit is None else YearEnd(suggested_m=1.0, profit_after_tax=profit)
+    return Report(step=step, insurer=0, new_business=np.array([sold, 0.0]), year_end=ye, cover_ratio=cover, status=status,
+                  lost_sales=lost, shares=ShareReport(market_cap=cap))
+
+
+def _year(bot, pricer, sold, profit=1e6, **kw):
+    """Four quarters selling `sold` in all; returns the decisions after the year-end report."""
+    n = len(bot.history)
+    for i in range(3):
+        bot.decide(_quarter(n + i, sold / 4, **kw), pricer)
+    return bot.decide(_quarter(n + 3, sold / 4, profit=profit, **kw), pricer)
+
+
+def _opened(pricer, **spec):
+    bot = Bot(BotSpec("X", **spec))
+    bot.decide(None, pricer)
+    return bot
+
+
+def test_a_rival_short_of_its_plan_pushes_in_its_own_style(pricer):
+    hawk = _opened(pricer, style="hawk", margin=0.10)
+    _year(hawk, pricer, 400)
+    assert hawk.margin == pytest.approx(0.07)
+    brand = _opened(pricer, style="brand", marketing_budget=2e6)
+    assert _year(brand, pricer, 400).marketing_budget == pytest.approx(2.6e6)
+    broker = _opened(pricer, style="broker", commission=0.55)
+    d = _year(broker, pricer, 400)
+    assert broker.commission == pytest.approx(0.63) and d.products["level_term"].assumptions.commission_initial == pytest.approx(0.63)
+    steady = _opened(pricer, margin=0.10)
+    _year(steady, pricer, 400)
+    assert steady.margin == pytest.approx(0.085) and steady.plan == pytest.approx(432)
+
+
+def test_low_cover_retrenches_and_a_good_year_harvests(pricer):
+    low = _opened(pricer, margin=0.10, marketing_budget=1e6)
+    _year(low, pricer, 2000, cover=1.2)
+    assert (low.margin, low.marketing, low.commission) == pytest.approx((0.14, 6e5, 0.45)) and low.plan == pytest.approx(1600)
+    good = _opened(pricer, margin=0.10)
+    _year(good, pricer, 2000)
+    assert good.margin == pytest.approx(0.115)
+
+
+def test_owners_rescue_at_most_twice_and_not_a_company_worth_little(pricer):
+    bot = _opened(pricer)
+    bot.history = []
+    short = dataclasses.replace(_quarter(0, cover=1.0, cap=60e6), scr=15e6, assets=20e6, reserves_end=5e6)
+    assert [bot.decide(dataclasses.replace(short, step=i), pricer).issue_shares > 0 for i in range(3)] == [True, True, False]
+    poor = _opened(pricer)
+    assert poor.decide(dataclasses.replace(short, shares=ShareReport(market_cap=29e6)), pricer).issue_shares == 0  # under 60% of R50m
+
+
+def test_four_weak_quarters_in_a_row_close_a_start_up_but_not_an_incumbent(pricer):
+    bot = _opened(pricer)
+    for i in range(3):
+        assert not bot.decide(_quarter(i, status="supervision"), pricer).close
+    bot.decide(_quarter(3), pricer)  # one good quarter starts the count again
+    closes = [bot.decide(_quarter(4 + i, status="supervision"), pricer) for i in range(4)]
+    assert [d.close for d in closes] == [False, False, False, True]
+    assert closes[-1].channels_on == {"broker": False, "direct": False} and closes[-1].marketing_budget == 0
+    assert bot.decide(_quarter(8, status="run_off"), pricer) == Decisions()
+    old = _opened(pricer, entry="incumbent")
+    assert not any(old.decide(_quarter(i, status="supervision"), pricer).close for i in range(8))
+
+
+def test_the_seed_sets_how_start_ups_differ():
+    a, b, c = (vary_startups(default_rivals(), s) for s in (3, 3, 4))
+    assert a == b and a != c
+    for base, got in zip(default_rivals(), a):
+        if base.entry == "incumbent":
+            assert got == base
+        else:
+            assert abs(got.margin - base.margin) <= 0.02 and abs(got.multiplier - base.multiplier) <= 0.05
+            assert abs(got.marketing_budget / base.marketing_budget - 1) <= 0.2
+
+
+def test_a_closed_rival_sells_nothing_still_pays_claims_and_is_left_out_of_published_prices():
+    m = new_market_game(GameConfig(n_lives=40_000, horizon_years=4), 7, INPUTS, ("You",), warmup_years=1)
+    for _ in range(4):
+        m.play()
+    name = "Protea Life"  # an incumbent: a book big enough to have deaths in six quarters
+    m.play({name: Decisions(close=True, channels_on={"broker": False, "direct": False}, marketing_budget=0.0)})
+    m.bots[name].closed = True
+    ins = m.state.insurers[name]
+    assert ins.status == "run_off" and (m.state.policies.in_force & (m.state.policies.insurer == ins.id)).any()
+    claims = 0.0
+    for _ in range(6):
+        r = m.play()
+        assert sum(r[name].new_business) == 0 and r[name].status == "run_off" and name not in r["You"].rival_premiums
+        claims += r[name].claims_paid
+    assert claims > 0
+    assert market_overview(m.state, "You")["rivals"][name]["products"] == []

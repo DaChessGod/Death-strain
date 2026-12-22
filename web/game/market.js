@@ -157,7 +157,7 @@ const RIVAL_HEAD = (m) => [
 function draw() {
   const m = data, f = (x) => P(x), n0 = N;
   const riv = Object.entries(m.rivals).sort((a, b) => b[1].in_force - a[1].in_force).map(([n, r]) =>
-    `<tr><td>${n}</td><td>${r.products.map(productName).join(", ")}</td><td>${Object.entries(r.channels).filter(([, on]) => on).map(([c]) => c).join(" + ") || "none"}</td>
+    `<tr><td>${n}${r.status === "run_off" ? ' <span class="note">(Closed)</span>' : ""}</td><td>${r.products.map(productName).join(", ") || "–"}</td><td>${Object.entries(r.channels).filter(([, on]) => on).map(([c]) => c).join(" + ") || "none"}</td>
      <td>${n0(r.in_force)}</td><td>${f(r.market_share)}</td><td>${Object.values(r.rates)[0]?.map((x) => x.toFixed(2)).join(" / ") ?? "–"}</td></tr>`).join("");
   $("mkt").innerHTML = `<div style="display:flex;justify-content:flex-end;margin:-.4rem 0 .5rem"><button class="ghost" data-tour style="padding:.25rem .8rem">🧭 Page tour</button></div><div class="row cols-main"><div class="card" id="m-heatcard">${heat()}</div><div style="display:flex;flex-direction:column;gap:1rem">${position()}${opportunity()}</div></div>
     <div class="row cols2">${trend()}${rates()}</div>
