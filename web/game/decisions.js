@@ -99,7 +99,7 @@ export async function loadDecisions(pyWorker, force = false) {
   const panel = (id, body) => `<div class="panel" data-sec="${id}" hidden><div class="hd"><h3>${SEC_TITLE[id]}</h3></div>${body}</div>`;
   const nav = (list) => list.map(([id, t]) => `<button class="subnav" data-sec="${id}">${t}</button>`).join("");
   $("decisions-form").innerHTML = `
-  ${v.first_set_up ? `<p class="info" style="margin-bottom:1rem"><b>Set-up quarter.</b> Price, basis and launch changes are free and immediate now. After this they are actuarial projects that wait for a free actuary. Running with no changes applies a starter plan.</p>` : ""}
+  ${v.first_set_up ? `<p class="info" style="margin-bottom:1rem"><b>Set-up quarter.</b> Price and basis changes are free and immediate now. After this they are actuarial projects that wait for a free actuary. Running with no changes applies a starter plan.</p>` : ""}
   ${firstProductPicker(v, firstProduct)}
   <div class="card levers" id="levers-card"><div class="hd"><h3>Key levers</h3><span class="note">the three that move results most</span>
     <button class="ghost" data-act="tour" style="margin-left:auto">Tour this page</button>
@@ -145,11 +145,14 @@ export async function loadDecisions(pyWorker, force = false) {
     <div id="lp-mini"></div>
     <button class="ghost" data-act="reset">Reset to current</button>
     <button data-act="run" id="run-btn">Run quarter →</button></div>`;
-  for (const el of document.querySelectorAll('[name="first-product"]')) el.onchange = async () => {
-    firstProduct = curProduct = el.value; drafts = {}; view = null;
-    await loadDecisions(py);
-    document.getElementById("first-product")?.querySelector("input:checked")?.dispatchEvent(new Event("input", { bubbles: true })); // refresh the change list and preview
-  };
+  for (const el of document.querySelectorAll('[name="first-product"]')) {
+    el.oninput = (e) => e.stopPropagation(); // the form's own handlers would read the new product from the old view
+    el.onchange = async (e) => {
+      e.stopPropagation();
+      firstProduct = curProduct = el.value; drafts = {}; clearTimeout(timer);
+      await loadDecisions(py, true);
+    };
+  }
   const f = $("decisions-form");
   setTreatyApi(py, view.step, view.findings); wireTreatyFindings(f, () => { syncHelp(); touched(); }); wireResearch(f);
   f.oninput = f.onchange = (e) => { if (e.target.id === "p-product") { if (e.type === "change") switchProduct(e.target.value); return; } syncScale(e); if (e.target.id === "p-scale" || e.target.id === "p-scale-r") rescaleLive(num("p-scale")); if (e.target.id === "preset") { if (e.target.value) { applyPreset(e.target.value); $("preset-info").innerHTML = presetCard(e.target.value); e.target.value = ""; } } syncHelp(); touched(); };

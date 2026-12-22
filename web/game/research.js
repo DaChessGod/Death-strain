@@ -114,7 +114,7 @@ function reportItems(v) {
 const STAGES = [["design", "Design"], ["filing", "Filing"], ["approval", "Regulator"], ["ready", "Ready"]];
 const have = (q) => (q.have == null ? "no capital needed yet" : q.key === "fee" ? R(q.have) : q.key === "cover" ? q.have.toFixed(2) : q.have);
 const needText = (q) => (q.key === "fee" ? R(q.need) : q.need);
-const requirement = (q) => (q.ok ? met : miss)(`${q.label}: needs ${needText(q)}, have ${have(q)}`);
+const requirement = (q) => (q.ok ? met : miss)(q.key === "status" || q.key === "one" ? q.label : `${q.label}: needs ${needText(q)}, have ${have(q)}`);
 const quarters = (n) => `${n} quarter${n === 1 ? "" : "s"}`;
 
 function launchItem(v, p) {
@@ -123,7 +123,7 @@ function launchItem(v, p) {
   const use = p.what.split(/(?<=\.)\s/)[0];
   if (!p.stage) {
     return { id, cost: p.fee / 2, jobs: repeat(p.design, "launch", id), after: p.approval + 1, kind: "launch", el: () => document.querySelector(`.pr-launch[value="${p.code}"]`),
-      blocked: p.ok ? "" : p.why, gateText: "All requirements met",
+      blocked: p.ok ? "" : p.why, listed: true, // the card already lists what is missing
       html: card(id, "projects", "products", tick(`class="pr-launch" value="${p.code}" ${p.ok ? "" : "disabled"}`, `Launch ${p.name}`), use, rules,
         `<div class="rx-extra">${p.requirements.map(requirement).join(" ")}<span class="note">On sale ${quarters(p.earliest + 1)} after you start, if your team is free.</span></div>`) };
   }
@@ -255,7 +255,7 @@ export function syncResearch(v, draft = {}) {
         short ||= !teamsFor(v, it.jobs[0].kind).some((t) => v.staffing.team_capacity[t] > 0);
       }
     }
-    if (blocked) chips.push(miss(blocked)); else if (it.gateText) chips.push(met(it.gateText));
+    if (blocked && !it.listed) chips.push(miss(blocked)); else if (it.gateText) chips.push(met(it.gateText));
     if (it.status) chips.push(req("done", "●", it.status));
     el.querySelector(".rx-req").innerHTML = chips.join("");
     el.classList.toggle("ticked", on);

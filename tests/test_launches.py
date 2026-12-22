@@ -108,6 +108,14 @@ def test_design_stops_without_the_actuary_and_cancelling_saves_the_second_half()
     assert not ins.launches and "launch" not in ins.operations.project_queue and "endowment" not in ins.products
 
 
+def test_an_actuary_resigning_as_the_quarter_starts_stops_the_design_instead_of_refusing_the_quarter():
+    st, ins = qualified("decreasing_term")
+    ins.operations.staff["actuary_product"] = 0
+    ins.operations.staff_events = {"left": {"actuary_product": 1}, "qualified": {}}
+    launches.validate(st, ins, ("decreasing_term",), (), (), st.step, ("level_term", "decreasing_term"))
+    assert "product actuary" in launches.why_not(st, ins, "decreasing_term", st.step)
+
+
 def test_the_first_product_can_be_funeral_cover_and_nothing_is_launched_at_set_up():
     game_api.new_game(CFG)
     with pytest.raises(ValueError, match="at set-up"):

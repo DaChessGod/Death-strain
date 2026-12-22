@@ -85,16 +85,17 @@ def requirements(state: State, ins: Insurer, code: str, k: int) -> list[dict]:
            {"key": "fee", "label": "First half of the fee", "need": fee, "have": money, "ok": money >= fee},
            {"key": "cover", "label": "SCR cover after paying it", "need": r.cover, "have": None if cover == float("inf") else cover, "ok": cover >= r.cover},
            {"key": "status", "label": "Not under supervision", "need": "active", "have": ins.status, "ok": ins.status == "active"},
-           {"key": "one", "label": "No other launch under way", "need": "none", "have": other or "none", "ok": other is None}]
+           {"key": "one", "label": "No other launch under way", "need": "none", "have": PRODUCT_NAMES[other] if other in PRODUCT_NAMES else other or "none", "ok": other is None}]
     return out
 
 
-def why_not(state: State, ins: Insurer, code: str, k: int) -> str:
-    """The plain reason a launch cannot start now; empty when it can."""
+def why_not(state: State, ins: Insurer, code: str, k: int, starting: bool = True) -> str:
+    """The plain reason a launch cannot start now; empty when it can. `starting=False` is the check made while the
+    quarter runs: an actuary who resigned as it began does not turn the whole quarter down (the design waits instead)."""
     for q in requirements(state, ins, code, k):
-        if q["ok"]:
-            continue
         key = q["key"]
+        if q["ok"] or (key in ROLE_NAMES and ins.operations.staff_events.get("left", {}).get(key) and not starting):
+            continue
         if key == "trading":
             return f"needs {q['need']} quarters of trading, you have {q['have']}"
         if key in ROLE_NAMES:
@@ -132,7 +133,7 @@ def validate(state: State, ins: Insurer, starts: tuple, cancels: tuple, sales: t
         busy = under_way(ins)
         if busy is not None and busy not in cancels:
             raise ValueError(f"{ins.name}: one product launch at a time")
-        why = why_not(state, ins, code, k) if busy is None else ""
+        why = why_not(state, ins, code, k, starting=False) if busy is None else ""
         if why:
             raise ValueError(f"{ins.name}: cannot launch {code.replace('_', ' ')}: {why}")
 
