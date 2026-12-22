@@ -4,12 +4,14 @@ import { showHistory } from "./postmortem.js";
 import { openProfit, runProfit, staleProfit } from "./profit.js";
 import { replayDecisionsTour } from "./decisions.js";
 import { replayMarketTour, showMarket } from "./market.js";
-import { resetTours, stopTour } from "./tour.js";
+import { afterTour, forgetTour, resetTours, stopTour } from "./tour.js";
 import { decisionsChangeTour, historyTour, quarterTour } from "./play-tour.js";
 import { profitTour } from "./profit-tour.js";
 import { initTips } from "./tip.js";
 import { showModel } from "./model.js";
-import { closeMaths, showReport } from "./report.js";
+import { closeMaths } from "./report.js";
+import { setCalendar } from "./findings.js";
+import { decisionFor, finishedNotice, markSeen, openReports, showReports, unseen, wireReports } from "./reports.js";
 import { openExplain, setExplainLoader } from "./explain.js";
 import { renderPlay, solvency } from "./play.js";
 import { debrief, guideCard, guideOff, setGuide } from "./guide.js";
@@ -18,10 +20,12 @@ import { offerUnlocks, pendingUnlocks } from "./unlock-tours.js";
 import { $, F2, HEART, ICON, N, P as pct, R as rand, Rm, delta, showError, toast } from "./ui.js";
 
 const AUTOSAVE = "deathstrain.autosave.v3";  // bumped with SAVE_VERSION: older saves would replay into a different game
-try { localStorage.removeItem("deathstrain.autosave.v1"); } catch {}
+const BACKUP = "deathstrain.backup.v3"; // the game that was replaced, so a restart by mistake can be undone
+const OLD_KEYS = ["deathstrain.autosave.v1", "deathstrain.autosave.v2", "deathstrain.backup.v2"]; // saves from earlier versions are dropped, not converted
 const SCREENS = {
   start: ["New game", "Set up the world and your rivals", "Start"],
   play: ["Your insurer at a glance", "How the company stands after the last quarter", "Play"],
+  reports: ["Reports", "Quarter reports, research findings and finished projects", "Reports"],
   decisions: ["Decisions", "Set your strategy for the coming quarter", "Decisions"],
   profit: ["Profit test", "See how a policy performs, and what it is worth", "Profit test"],
   market: ["Market", "Find your niche and grow your share", "Market"],
@@ -29,27 +33,58 @@ const SCREENS = {
   model: ["Model", "Where every number comes from: assumptions, sources and formulas", "Model"],
 };
 
-let py, summary = null, savedAt = null, current = "start", yearTourPending = false;
+let py, summary = null, savedAt = null, current = "start", yearTourPending = false, finishedPending = false;
 
-/** "Are you sure?" before any in-page button or link takes the player to another page (the sidebar tabs are the page switcher and do not ask).
- *  `dest` names where they are going; `run` does the move. Enter confirms, Esc or Stay cancels. */
-function confirmGo(dest, run) {
+/** An "are you sure?" box. Enter takes the focused button, Esc cancels. */
+function ask({ title, body, yes, no = "Cancel", focusNo = false }, run) {
   document.getElementById("nav-confirm")?.remove();
-  const from = SCREENS[current]?.[2] ?? "this page";
   const box = Object.assign(document.createElement("div"), { id: "nav-confirm" });
-  box.innerHTML = `<div class="nav-confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="nc-t"><h3 id="nc-t">Leave the ${from} page?</h3>
-    <p>This takes you to <b>${dest}</b>.</p><div class="tour-btns"><span style="flex:1"></span><button class="ghost" data-nc="stay">Stay here</button><button data-nc="go">Go to ${dest.split(" · ")[0]} →</button></div></div>`;
+  box.innerHTML = `<div class="nav-confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="nc-t"><h3 id="nc-t">${title}</h3>${body}
+    <div class="tour-btns"><span style="flex:1"></span><button class="ghost" data-nc="stay">${no}</button><button data-nc="go">${yes}</button></div></div>`;
   document.body.append(box);
   const close = () => { box.remove(); document.removeEventListener("keydown", key, true); };
   const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
   document.addEventListener("keydown", key, true);
   box.onclick = (e) => { const b = e.target.closest("[data-nc]"); if (!b && e.target !== box) return; close(); if (b?.dataset.nc === "go") run(); };
-  box.querySelector("[data-nc=go]").focus();
+  box.querySelector(focusNo ? "[data-nc=stay]" : "[data-nc=go]").focus();
 }
+
+/** Before any in-page button or link takes the player to another page (the sidebar tabs are the page switcher and do not ask).
+ *  `dest` names where they are going; `run` does the move. */
+function confirmGo(dest, run) {
+  ask({ title: `Leave the ${SCREENS[current]?.[2] ?? "this page"} page?`, body: `<p>This takes you to <b>${dest}</b>.</p>`, yes: `Go to ${dest.split(" · ")[0]} →`, no: "Stay here" }, run);
+}
+
+/** The stored autosave, if it holds at least one quarter played. */
+function playedSave(key = AUTOSAVE) {
+  try { const text = localStorage.getItem(key); return text && JSON.parse(text).history.length ? text : null; } catch { return null; }
+}
+
+/** Warn before another game takes the place of this one, and keep this one so it can be brought back. */
+function replaceGame(what, run) {
+  const save = playedSave();
+  if (!save && !summary?.played_steps) { run(); return; }
+  const at = summary?.played_steps ? `, now at <b>Year ${summary.year}, Q${summary.quarter}</b>` : "";
+  ask({ title: "Replace your current game?", yes: what, no: "Keep my game", focusNo: true,
+    body: `<p>You have a game in progress${at}. This replaces it.</p><p class="note">A copy is kept: <b>Restore previous game</b> on the New game page brings it back. It holds one game only, so replacing twice loses this one. Use <b>Download save</b> first if you want to keep it for good.</p>` },
+    () => { try { if (save) localStorage.setItem(BACKUP, save); } catch {} run(); });
+}
+
+/** The buttons under the New game form follow what there is to go back to. */
+function startButtons() {
+  const saved = !!localStorage.getItem(AUTOSAVE);
+  $("resume").hidden = !summary && !saved;
+  $("resume").textContent = summary ? "← Back to your game" : "Resume autosave";
+  $("resume").className = summary || saved ? "" : "ghost";
+  $("go").className = summary || saved ? "ghost" : "";
+  $("go").textContent = summary || saved ? "Start a new game…" : "Start game →";
+  $("restore").hidden = !playedSave(BACKUP);
+}
+
 const SECTION = { projects: "Research and projects", pricing: "Pricing", reserving: "Reserving basis", reinsurance: "Reinsurance", financing: "Loans and financing", office: "Office" };
 const where = (screen, section) => `${SCREENS[screen]?.[2] ?? screen}${section ? ` · ${SECTION[section] ?? section[0].toUpperCase() + section.slice(1).replaceAll("_", " ")} section` : ""}`;
 
-function show(screen) {
+function show(screen, opts = {}) {
   current = screen; stopTour();
   showError(null);
   for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== screen;
@@ -58,7 +93,10 @@ function show(screen) {
   $("title").textContent = SCREENS[screen][0];
   $("subtitle").textContent = SCREENS[screen][1];
   if (screen === "play") refreshPlay();
-  if (screen === "profit") openProfit(py).then(() => profitTour(true)).catch((e) => showError(e.message));
+  if (screen === "start") startButtons();
+  if (screen === "reports") showReports(py, summary).then((done) => { markSeen(done); refreshBadge(); }).catch((e) => showError(e.message));
+  // opts.tour: the Decisions tour sends the player here to carry on, so the page tour starts even if it has been seen
+  if (screen === "profit") openProfit(py).then(() => { if (current === "profit") profitTour(!opts.tour); }).catch((e) => showError(e.message));
   if (screen === "market") refreshMarket().catch((e) => { console.error(e.stack); showError(e.message); });
   if (screen === "model") showModel(py).catch((e) => showError(e.message));
   if (screen === "history") showHistory(py, summary).catch((e) => showError(e.message));
@@ -82,6 +120,14 @@ function updateTabs() {
   $("exportsave").disabled = !summary;
 }
 
+/** How many finished things the player has not opened yet, on the Reports tab. */
+async function refreshBadge() {
+  const b = document.querySelector('.nav[data-screen="reports"] em');
+  if (!b || !summary) return;
+  const n = unseen(await py.game("completions"), summary.seed);
+  b.textContent = n || "";
+}
+
 function autosavedText() {
   if (!savedAt) return "";
   const m = Math.floor((Date.now() - savedAt) / 60000);
@@ -99,7 +145,7 @@ async function refreshStrip() {
     const rows = await py.game("log"), v = await py.game("setup_view"), a = rows.at(-1), s = v.staff;
     const sv = solvency({ ...summary, status: v.status });
     const item = (k, val, x, cls = "") => `<div class="si"${x ? ` data-explain="${x}"` : ""}><span>${k}</span><b class="${cls}">${val}</b></div>`;
-    el.innerHTML = item("Market cap", Rm(a.market_cap), "market_cap") + item("Rank", `#${a.rank}/${a.n_ranked}`, "value_created") + item("Market share", pct(a.market_share), "market_share") +
+    el.innerHTML = item("Market cap", Rm(a.market_cap), "market_cap") + item(a.table === "startup" ? "Rank (start-ups)" : "Rank", a.rank == null ? "–" : `#${a.rank}/${a.n_ranked}`, "value_created") + item("Market share", pct(a.market_share), "market_share") +
       item("SCR cover", F2(a.cover_ratio), "scr_cover", { good: "up", amber: "amber", bad: "dn" }[sv.tone]) + item("Free assets", Rm(a.free_assets), "free_assets") +
       item("Staff", `${s.underwriter} UW · ${s.operations} ops · ${(s.actuary_valuation ?? 0) + (s.actuary_pricing ?? 0) + (s.actuary_product ?? 0)} act`) +
       item("A/E", a.ae_count == null ? "–" : F2(a.ae_count), "ae");
@@ -120,13 +166,16 @@ async function refreshGuide() {
 async function refreshPlay() {
   if (!summary) return;
   const rows = await py.game("log");
-  $("play-body").innerHTML = renderPlay(summary, rows);
+  $("play-body").innerHTML = renderPlay(summary, rows, await py.game("quarter_report", 0));
   if (rows.length) {
     const report = await py.game("last_report");
-    showReport(report);
     if (yearTourPending) { yearTourPending = false; await refreshGuide(); quarterTour(summary, rows, report, true); }
-    // something bought or built that now works: a short tour of it, after the quarter tour if one is open
-    pendingUnlocks(py, summary).then((list) => offerUnlocks(list, summary, jumpTo)).catch(() => {});
+    // after the quarter tour if one is open: first what finished, then a short tour of anything that now works
+    const unlocks = () => pendingUnlocks(py, summary).then((list) => offerUnlocks(list, summary, jumpTo)).catch(() => {});
+    const entry = finishedPending ? (await py.game("completions")).at(-1) : null;
+    finishedPending = false;
+    if (entry?.n === rows.length) afterTour(() => finishedNotice(entry, { see: () => { openReports("done"); show("reports"); }, later: unlocks }));
+    else unlocks();
   }
 }
 
@@ -134,7 +183,9 @@ function render() {
   updateTabs();
   if (!summary) return;
   const s = summary;
+  setCalendar(s.step - s.played_steps, s.steps_per_year);
   refreshStrip();
+  refreshBadge();
   $("clock").hidden = false;
   $("clock").textContent = s.game_over ? "Game over" : `Year ${s.year} · Q${s.quarter}`;
   $("autosaved").innerHTML = autosavedText();
@@ -167,7 +218,7 @@ async function newGame() {
   busy("Building the world and running the incumbents' warm-up years. A few seconds at 500,000 lives, longer on a slow computer…");
   try {
     summary = await py.game("new_game", JSON.stringify(cfg));
-    resetDraft(); staleProfit(); stripFor = null;
+    resetDraft(); staleProfit(); stripFor = null; forgetTour("profit");
     await autosave();
     busy(null); render(); show("market"); return;
   } catch (e) { busy(null); render(); showError(e.message, "Could not start the game"); return; }
@@ -175,7 +226,7 @@ async function newGame() {
 
 async function loadSave(text) {
   busy("Replaying the saved game…");
-  try { summary = await py.game("load_save", text); resetDraft(); staleProfit(); stripFor = null; busy(null); render(); show("play"); return; }
+  try { summary = await py.game("load_save", text); resetDraft(); staleProfit(); stripFor = null; await autosave(); busy(null); render(); show("play"); return; }
   catch (e) { busy(null); render(); showError(e.message, "Could not load that save"); return; }
 }
 
@@ -186,7 +237,7 @@ async function runQuarter() {
   try {
     const before = summary;
     const out = await py.game("step", JSON.stringify(dec));
-    summary = out.summary; resetDraft(); staleProfit(); stripFor = null;
+    summary = out.summary; resetDraft(); staleProfit(); stripFor = null; finishedPending = true; openReports("quarter");
     await autosave();
     busy(null); render();
     toast(`<b>Year ${before.year}, Q${before.quarter} done.</b><br>Premiums ${Rm(out.report.premiums)}, cover ${F2(out.report.cover_ratio)}, free assets ${Rm(out.report.free_assets_end)}.`);
@@ -199,6 +250,25 @@ async function runQuarter() {
 async function jumpTo(w) {
   show(w.screen);
   if (w.screen === "decisions") { await loadDecisions(py); openFeature(w.section, w.group, w.aid); }
+}
+
+/** From a report to the decision a finding supports, filling it in if the player pressed "Use it". */
+async function decide(key, use) {
+  const d = decisionFor(key);
+  if (d.screen === "market") { show("market"); return; }
+  await loadDecisions(py);
+  show("decisions");
+  const el = d.el ? $(d.el) : null, section = d.section ?? el?.closest(".panel")?.dataset.sec ?? "projects";
+  openFeature(section, null, d.aid);
+  for (let p = el; p; p = p.parentElement) if (p.tagName === "DETAILS") p.open = true;
+  if (use) { // press the same button inside the form, so the form's own handler fills it in and pins the finding
+    const b = Object.assign(document.createElement("button"), { type: "button", hidden: true });
+    Object.assign(b.dataset, { useFinding: use.prefill, decision: use.decision, key });
+    $("decisions-form").append(b); b.click(); b.remove();
+  }
+  const target = el?.closest("label, details, .grp, .card") ?? el ?? document.querySelector(`.panel[data-sec="${section}"]`);
+  target?.scrollIntoView({ block: "center" });
+  target?.classList.add("flash"); setTimeout(() => target?.classList.remove("flash"), 2500);
 }
 
 async function refreshMarket() {
@@ -230,7 +300,7 @@ async function main() {
   showBuild();
   document.querySelectorAll(".nav[data-screen]").forEach((t) => {
     const [, , label] = SCREENS[t.dataset.screen];
-    t.innerHTML = ICON[t.dataset.screen] + `<span>${label}</span>`;
+    t.innerHTML = ICON[t.dataset.screen] + `<span>${label}</span>` + (t.dataset.screen === "reports" ? `<em class="nav-badge"></em>` : "");
     t.addEventListener("click", () => show(t.dataset.screen));
   });
   $("logo-ico").innerHTML = HEART; $("exportsave").innerHTML = ICON.save + "<span>Download save</span>"; $("help").innerHTML = ICON.help + "<span>Guide</span>";
@@ -239,13 +309,21 @@ async function main() {
   $("decisions").addEventListener("click", (e) => { if (e.target.closest("[data-act=run]")) runQuarter(); });
   // Metric explainers link here: document.dispatchEvent(new CustomEvent("model", { detail: { section: "tax", tag: "A-TAX-CAP" } }))
   document.addEventListener("model", (e) => confirmGo("Model · the assumptions and formulas behind this number", async () => { closeMaths(); show("model"); await showModel(py, e.detail ?? {}); }));
-  document.addEventListener("goto", (e) => confirmGo(where(e.detail.screen, e.detail.section) + (e.detail.segment ? ` · pricing for ages ${e.detail.segment.age_band}` : ""), async () => { show(e.detail.screen); if (e.detail.screen !== "decisions") return; await loadDecisions(py); if (e.detail.section) openSection(e.detail.section); if (e.detail.segment) showSegment(e.detail.segment); }));
+  document.addEventListener("goto", (e) => {
+    if (e.detail.tour) { show(e.detail.screen, { tour: true }); return; } // the tour's own button: no second question
+    confirmGo(where(e.detail.screen, e.detail.section) + (e.detail.segment ? ` · pricing for ages ${e.detail.segment.age_band}` : ""), async () => { show(e.detail.screen); if (e.detail.screen !== "decisions") return; await loadDecisions(py); if (e.detail.section === "projects") openFeature("projects", e.detail.tab); else if (e.detail.section) openSection(e.detail.section); if (e.detail.segment) showSegment(e.detail.segment); });
+  });
   // sidebar: full or icon-only, remembered
   const side = (on) => { document.body.classList.toggle("collapsed", on); $("collapse").innerHTML = ICON.collapse + `<span>${on ? "Expand" : "Collapse"}</span>`; try { localStorage.setItem("deathstrain.side", on ? "1" : "0"); } catch {} };
   $("collapse").onclick = () => side(!document.body.classList.contains("collapsed"));
   side(localStorage.getItem("deathstrain.side") === "1");
   document.querySelectorAll(".nav[data-screen]").forEach((t) => (t.title = SCREENS[t.dataset.screen][2]));
-  $("play-body").addEventListener("click", async (e) => { if (e.target.closest("[data-year-tour]")) { const rows = await py.game("log"); quarterTour(summary, rows, await py.game("last_report"), false); return; } const b = e.target.closest("[data-goto-screen]"); if (b) confirmGo(where(b.dataset.gotoScreen), () => show(b.dataset.gotoScreen)); });
+  const lookAt = (l) => document.dispatchEvent(new CustomEvent("goto", { detail: l }));
+  wireReports($("reports-body"), {
+    onLook: lookAt,
+    onDecide: (key, use) => confirmGo(where(decisionFor(key).screen ?? "decisions"), () => decide(key, use).catch((e) => showError(e.message))),
+  });
+  $("play-body").addEventListener("click", async (e) => { if (e.target.closest("[data-open-report]")) { openReports("quarter"); show("reports"); return; } if (e.target.closest("[data-year-tour]")) { const rows = await py.game("log"); quarterTour(summary, rows, await py.game("last_report"), false); return; } const b = e.target.closest("[data-goto-screen]"); if (b) confirmGo(where(b.dataset.gotoScreen), () => show(b.dataset.gotoScreen)); });
   $("history-body").addEventListener("click", async (e) => { if (e.target.closest("[data-hist-hide]")) { $("hist-offer")?.remove(); return; } if (e.target.closest("[data-hist-tour]")) historyTour(await py.game("log"), false); });
   $("guide").addEventListener("click", (e) => {
     const g = e.target.closest("[data-guide]"); if (!g) return;
@@ -266,13 +344,20 @@ async function main() {
     const x = e.target.closest("[data-explain]"); if (x) { openExplain(x.dataset.explain); return; }
     const g = e.target.closest("#drawer [data-goto-screen]"); if (g) { e.preventDefault(); const to = g.dataset.gotoScreen; confirmGo(where(to), () => { closeMaths(); show(to); }); }
   });
-  $("go").onclick = newGame;
+  $("go").onclick = () => replaceGame("Start a new game", newGame);
   $("drawer-close").onclick = closeMaths;
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !document.getElementById("tour")) closeMaths(); });
   $("pt-run").onclick = () => runProfit(py);
   $("pt-tour").onclick = () => profitTour(false);
   $("n_lives").oninput = updateSizeNote; updateSizeNote();
   $("import").onclick = () => $("file").click();
-  $("file").onchange = async (e) => { const f = e.target.files[0]; if (f) await loadSave(await f.text()); };
+  $("file").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const text = await f.text(); e.target.value = "";
+    replaceGame("Load that save", () => loadSave(text));
+  };
+  $("resume").onclick = () => (summary ? show("play") : loadSave(localStorage.getItem(AUTOSAVE)));
+  $("restore").onclick = () => { const text = localStorage.getItem(BACKUP); replaceGame("Restore the previous game", () => loadSave(text)); };
   $("exportsave").onclick = async () => {
     const text = await py.call("game", { fn: "save", args: [] });
     const a = Object.assign(document.createElement("a"), {
@@ -281,8 +366,7 @@ async function main() {
     });
     a.click(); URL.revokeObjectURL(a.href);
   };
-  const saved = localStorage.getItem(AUTOSAVE);
-  if (saved) { $("resume").hidden = false; $("resume").onclick = () => loadSave(saved); }
+  try { OLD_KEYS.forEach((k) => localStorage.removeItem(k)); } catch {}
 
   py = new PyWorker({ onProgress: (m) => busy(m.message) });
   await py.init();

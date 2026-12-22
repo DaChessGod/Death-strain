@@ -26,7 +26,8 @@ def game(n=40_000, years=3, seed=3, names=("A", "B"), kappa=None):
     inp = INPUTS if kappa is None else dataclasses.replace(INPUTS, market=MarketAssumptions(kappa=kappa))
     s = new_game(GameConfig(n_lives=n, horizon_years=years), seed, inp, names)
     for ins in s.insurers.values():  # full reach and ample underwriters: these tests are about price and lapses
-        ins.marketing_budget = 2e6  # direct reach 1 - exp(-8) = 99.97%
+        ins.marketing_budget = ins.adstock = 1e7  # direct reach 1 - exp(-8) = 99.97%
+        ins.opened_step = -1000  # long established: fully trusted
         ins.assets = TEST_ASSETS
         ins.operations.uw_menu = {"none": 0.0}  # selection tests: no filter
     s.world.ops = dataclasses.replace(s.world.ops, uw_capacity=1e9)  # underwriters never run short here

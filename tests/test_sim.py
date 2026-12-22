@@ -26,7 +26,8 @@ TEST_ASSETS = 6e8  # plenty, so these tests never meet the regulator
 def game(n=20_000, years=3, seed=3, names=("You",)):
     s = new_game(GameConfig(n_lives=n, horizon_years=years), seed, INPUTS, names)
     for ins in s.insurers.values():  # full direct reach and ample underwriters (operations has its own tests)
-        ins.marketing_budget = 2e6  # direct reach 1 - exp(-8) = 99.97%
+        ins.marketing_budget = ins.adstock = 1e7  # direct reach 1 - exp(-8) = 99.97%
+        ins.opened_step = -1000  # long established: fully trusted
         ins.assets = TEST_ASSETS
     s.world.ops = dataclasses.replace(s.world.ops, uw_capacity=1e9)  # underwriters never run short here
     return s
@@ -104,7 +105,7 @@ def test_cash_account_balances(played):
 def test_selection_and_deaths_do_not_depend_on_decisions():
     a, b = game(n=8_000, years=1), game(n=8_000, years=1)
     ra = run(a)
-    rb = run(b, {0: Decisions(marketing_budget=3e6)})
+    rb = run(b, {0: Decisions(marketing_budget=3e7)})
     assert [r["You"].deaths.sum() for r in ra] == [r["You"].deaths.sum() for r in rb]
     assert ra[-1]["You"].assets > rb[-1]["You"].assets  # the marketing spend came out of assets
 

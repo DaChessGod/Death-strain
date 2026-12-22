@@ -1,6 +1,6 @@
 // Claude-written. Click-to-explain for the important metrics: what it measures, how it is calculated (with the live numbers),
 // why it matters, and what happens when it gets worse. Extends the old "show me the maths" drawer.
-import { $, F2, N, P, R, Rm } from "./ui.js";
+import { $, F2, N, P, R, Rm, place } from "./ui.js";
 
 const sum = (a) => (a ?? []).reduce((s, v) => s + v, 0);
 const f2 = (x) => (x == null || !isFinite(x) ? "not defined yet" : x.toFixed(2));
@@ -9,12 +9,13 @@ const f2 = (x) => (x == null || !isFinite(x) ? "not defined yet" : x.toFixed(2))
 const E = {
   market_cap: (c) => ({ title: "Market cap", measures: "What the market says your company is worth: share price × shares in issue. It is the headline score of the game.",
     how: ["Embedded value (EV) is your free assets plus the value of the policies already on the books.", "Each quarter the price moves halfway to a fair price: fair value = spare capital + business embedded value × P/EV, times a solvency factor, divided by shares.",
-      c.sh ? `Now: price ${F2(c.sh.price)} × ${N(c.sh.shares)} shares = ${R(c.sh.market_cap)}. Spare capital ${R(c.sh.spare_capital)}, business EV ${R(c.sh.business_ev)}, P/EV ${F2(c.sh.p_ev)} (limited to 0.5 to 2), solvency factor ${F2(c.sh.solvency_factor)}.` : "Live numbers appear after your first quarter."],
-    why: "Ranking is by value created (market cap + dividends paid − capital raised − starting capital), so growing the company's value is the goal, not size on its own.",
-    worse: "Lower embedded value, a return on EV below the 12% cost of equity (P/EV falls towards 0.5), or SCR cover below 1.5 (the solvency factor falls from 1 to 0.8, and to 0.5 under supervision). A ruined insurer is worth zero." }),
-  value_created: (c) => ({ title: "Value created and rank", measures: "How much shareholders are better off than at the start, including cash they received.",
-    how: ["Value created = market cap + dividends paid − capital raised − starting capital.", c.a ? `Now ${Rm(c.a.market_cap)} market cap, value created ${Rm(c.a.value_created)}, rank #${c.a.rank} of ${c.a.n_ranked}.` : ""],
-    why: "It is fair between insurers that pay dividends or raise capital: cash out counts, cash in does not.", worse: "Raising capital without earning a return on it lowers it; so do losses." }),
+      c.sh ? `Now: price ${F2(c.sh.price)} × ${N(c.sh.shares)} shares = ${R(c.sh.market_cap)}. Spare capital ${R(c.sh.spare_capital)}, business EV ${R(c.sh.business_ev)}, P/EV ${F2(c.sh.p_ev)} (starts at 1.0 and moves slowly within 0.7 to 1.4 as your returns build a record), solvency factor ${F2(c.sh.solvency_factor)}.` : "Live numbers appear after your first quarter."],
+    why: "Ranking is by shareholder value (market cap + dividends paid − capital raised), against the other start-ups for your first three years and against everyone after that.",
+    worse: "Lower embedded value, a return on EV below the 12% cost of equity (P/EV drifts down towards 0.7), or SCR cover below 1.5 (the solvency factor falls from 1 to 0.8, and to 0.5 under supervision). A ruined insurer is worth zero." }),
+  value_created: (c) => ({ title: "Shareholder value and rank", measures: "What your company is worth to its owners, counting cash they have received and putting aside cash they have put in.",
+    how: ["Shareholder value = market cap + dividends paid − capital raised.", "For your first three years the main rank is against the start-ups that opened with you. From year 4 it is against every insurer still trading. You need a first sale to be ranked.",
+      c.a ? (c.a.rank == null ? `Now ${Rm(c.a.score)}. Not ranked until your first sale.` : `Now ${Rm(c.a.score)}. Among start-ups: ${place(c.a, "startup")}. Whole market: ${place(c.a, "full")}.`) : ""],
+    why: "Paying a dividend never costs you a place, and issuing shares never buys one.", worse: "Losses lower it, and so does a falling share price." }),
   ev: (c) => ({ title: "Embedded value (EV)", measures: "Net worth today plus the present value of future profits on the policies already in force, less the cost of holding capital.",
     how: ["EV = net worth + VIF. Net worth = assets − reserves − mortgage − sub loan. VIF = (1 − tax) × (reserves held − best-estimate value of the book) − cost of reserves − cost of capital.",
       c.sh ? `Now: net worth ${R(c.sh.net_worth)} + VIF ${R(c.sh.vif)} = EV ${R(c.sh.ev)}. Cost of capital ${R(c.sh.cost_of_capital)}.` : ""],
@@ -100,12 +101,16 @@ export function setExplainLoader(fn) { loader = fn; }
 
 const sec = (h, t) => (t ? `<h4>${h}</h4>${Array.isArray(t) ? t.filter(Boolean).map((x) => `<p>${x}</p>`).join("") : `<p>${t}</p>`}` : "");
 
+let shown = null;
 export async function openExplain(key) {
   const f = E[key]; if (!f) return;
+  if (!$("drawer").hidden && shown === key) { $("drawer").hidden = true; return; } // a second click on the same thing closes it
+  shown = key;
   $("drawer").hidden = false;
   $("drawer-body").innerHTML = `<p class="note">Loading…</p>`;
   let c = {};
   try { c = (await loader?.()) ?? {}; } catch { c = {}; }
+  if (shown !== key) return; // another explainer was asked for while this one loaded
   const x = f(c);
   $("drawer-body").innerHTML = `<h3>${x.title}</h3>${sec("What it measures", x.measures)}${sec("How it is calculated", x.how)}${sec("Why it matters", x.why)}${sec("When it gets worse", x.worse)}
     <p class="note" style="margin-top:1rem">Where these numbers come from: <a href="#" id="to-model">Model documentation${MODEL[key]?.tag ? ` (${MODEL[key].tag})` : ""}</a>.</p>`;

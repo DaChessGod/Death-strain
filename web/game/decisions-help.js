@@ -180,7 +180,7 @@ export function startDecisionsTour(api) {
     { target: ".panel[data-sec=projects] .info", title: "Research and projects", body: tourText({
       look: `This is <b>how your company makes progress</b>.
         <ul><li><b>Research</b> costs money and buys knowledge: market statistics, rival costs, interest rates, why people lapse.</li><li><b>Projects</b> cost actuary time: repricing, model upgrades, new products.</li></ul>`,
-      note: "Hover any report for what it does and costs. More actuaries means more projects a quarter." }), before: () => openSection("projects") },
+      note: "Each card shows what it needs in colour, and <b>More</b> explains it. More actuaries means more projects a quarter." }), before: () => openSection("projects") },
     { target: ".panel[data-sec=reserving] .info", title: "Advanced: reserving basis", body: tourText({
       look: "<b>Reserves</b> are the money held back for policies already sold. You may reserve on different assumptions from your pricing ones.",
       note: "Prices can be hopeful to win business; reserves should be honest or cautious. Heavier assumptions cut profit today and cushion you later." }), before: () => { $("adv-list").hidden = false; openSection("reserving"); } },
@@ -202,6 +202,6 @@ export function startDecisionsTour(api) {
       note: "Expected values: the quarter still has random deaths." }), before: pricing },
     { target: null, title: "That is the Decisions page", body: tourText({
       look: "You have seen every tab and the preview.", act: ["Pick a preset or set your own numbers.", "Check the preview and add a note.", "Press <b>Run quarter</b>."], note: "Replay this tour from the button at the top of the page." }),
-      actions: [{ label: "Check prices: Profit test →", run: () => document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "profit" } })) }, { label: "Stay here", ghost: true }] },
+      actions: [{ label: "Check prices: Profit test →", run: () => document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "profit", tour: true } })) }, { label: "Stay here", ghost: true }] },
   ] });
 }

@@ -553,6 +553,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             ins.exp_last = Experience()
     one_offs: dict[int, float] = {}
     done_projects: dict[int, tuple] = {}
+    work: dict[int, dict] = {}  # who did which project
     flows: dict[int, tuple[float, float, float]] = {}
     for ins in insurers:  # dividends and share issues first: the dividend test uses last step's balance sheet
         d = decisions.get(ins.name, Decisions())
@@ -572,8 +573,9 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         one_offs[ins.id] = apply_decisions(state, ins, decisions.get(ins.name, Decisions()), k)
         ins.awareness = next_awareness(ins, dt, w.ops)
         ins.adstock = next_adstock(ins, k, dt, w.ops, rates.price_index(state, k))
+        work[ins.id] = {}
         done_projects[ins.id] = (
-            run_projects(ins, k, spy, lambda payload, ins=ins: _finish_project(state, ins, payload), w.ops)
+            run_projects(ins, k, spy, lambda payload, ins=ins: _finish_project(state, ins, payload), w.ops, work[ins.id])
             if ins.status != "ruined" else ([], []))
     for ins in insurers:  # products finish launching
         for line in ins.products.values():
@@ -828,6 +830,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         rep.rated = mn["nb"].get("rated", 0)
         rep.awareness = ins.awareness
         rep.projects_completed, rep.projects_waiting = done_projects[ins.id]
+        rep.project_work = work[ins.id]
         rep.reserves_start, rep.reserves_end = reserves_start[ins.id], new_reserves
         rep.free_assets_start = free_start[ins.id]
         notable = np.flatnonzero(died_m & (S >= w.sim.notable_claim))

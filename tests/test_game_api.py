@@ -173,6 +173,46 @@ def test_niche_price_and_marketing_aim():
     assert json.loads(game_api.setup_view())["marketing_age"] == [0.1, 0.1, 0.1, 0.7]
 
 
+def _run(quarters, decisions=None, **cfg):
+    game_api.new_game(json.dumps({"n_lives": 20_000, "seed": 1, **cfg}))
+    for i in range(quarters):
+        game_api.step(json.dumps((decisions or {}).get(i, {})))
+    return json.loads(game_api.log())
+
+
+def test_ranking_switches_table_once_at_quarter_13():
+    rows = _run(14)
+    assert [r["table"] for r in rows] == ["startup"] * 12 + ["full"] * 2
+    assert [r["n"] for r in rows if r["switch_soon"]] == [11, 12]
+    assert [r["n"] for r in rows if r["switched"]] == [13]
+    for r in rows:
+        assert r["rank"] == r[f"rank_{r['table']}"] and r["n_ranked"] == r[f"n_{r['table']}"]
+        assert 1 <= r["rank_startup"] <= r["n_startup"] <= r["n_full"]
+        assert r["score"] == pytest.approx(r["value_created"] + 50e6)  # the player's own opening capital
+
+
+def test_no_sales_means_no_rank():
+    rows = _run(1, {0: {"note": "open nothing"}})
+    assert not rows[0]["sold"] and rows[0]["rank"] is None and rows[0]["rank_full"] is None and not rows[0]["overtook"]
+
+
+def test_full_mode_is_one_constant(monkeypatch):
+    monkeypatch.setattr(game_api, "RANK_MODE", "full")
+    r = _run(1)[0]
+    assert r["table"] == "full" and not r["switch_soon"] and not r["switched"]
+
+
 def test_an_old_save_is_refused_with_a_plain_message():
     with pytest.raises(ValueError, match="older version of the game"):
         game_api.load_save(json.dumps({"version": 1, "config": {}, "history": []}))
+
+
+def test_setup_view_shows_team_workload_and_finished_projects():
+    game_api.new_game(json.dumps({"seed": 1, "n_lives": 20_000}))
+    assert json.loads(game_api.setup_view())["work"]["played"] is False
+    game_api.step("{}")
+    game_api.step(json.dumps({"projects": ["model_upgrade"], "buy_research": ["expense_survey"]}))
+    w = json.loads(game_api.setup_view())["work"]
+    assert w["played"] and w["teams"]["used"] == {"valuation": 1, "pricing": 0, "product": 0} and "underwriters" in w["use"]
+    assert [x["kind"] for x in w["done"][0]["items"]] == ["model_upgrade"]
+    assert [(x["kind"], x["name"], x["ahead"]) for x in w["queue"]] == [("report", "expense_survey", 0)]

@@ -15,6 +15,7 @@
     <nav id="tabs" style="display:contents">
       <button class="nav" data-screen="start"></button>
       <button class="nav" data-screen="play" disabled></button>
+      <button class="nav" data-screen="reports" disabled></button>
       <button class="nav" data-screen="decisions" disabled></button>
       <button class="nav" data-screen="profit" disabled></button>
       <button class="nav" data-screen="market" disabled></button>
@@ -59,13 +60,16 @@
       </div>
       <div class="card actions" style="display:flex;gap:.8rem;align-items:center;margin-top:1rem;position:sticky;bottom:.5rem;flex-wrap:wrap">
         <button class="ghost" id="import">Load save file…</button><input id="file" type="file" accept=".json" hidden>
-        <button id="resume" class="ghost" hidden>Resume autosave</button><span style="margin-left:auto"></span>
+        <button id="restore" class="ghost" hidden>Restore previous game</button><span style="margin-left:auto"></span>
+        <button id="resume" class="ghost" hidden>Resume autosave</button>
         <button id="go">Start game →</button></div>
     </section>
 
     <section id="play" class="screen" hidden>
       <div id="play-body"></div>
     </section>
+
+    <section id="reports" class="screen" hidden><div id="reports-body"></div></section>
 
     <section id="decisions" class="screen" hidden>
       <div id="decisions-form"></div>

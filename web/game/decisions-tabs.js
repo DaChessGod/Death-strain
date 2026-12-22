@@ -1,6 +1,7 @@
 // Claude-written. The Marketing, Distribution, Underwriting and Staffing tabs of Decisions: explanations, live read-outs from the
 // engine's own assumptions (setup_view.ops_info) and "unlocks later" markers. Facts: docs/growth.md §4.3 to §4.6 and §7, operations.py, market.py.
 // Rule (Devon, 13 Dec): wherever a feature will come through an upgrade, show it as locked with how it might be reached.
+import { teamBar, teamNext, workLists } from "./staff-work.js";
 import { INCOME } from "./market.js";
 import { COLORS, lineChart } from "./charts.js";
 import { $, N, P, R, Rm } from "./ui.js";
@@ -184,7 +185,7 @@ const staffRow = (v, r, label, note = "") => {
     <td>${n}${sf.founders[r] ? ` <span class="pill" data-tip="${tip("A founder is someone the company started with. Founders cannot be poached, so the company can never be left with nobody. If you let a founder go you give up that protection.")}">${sf.founders[r] === n ? "founder" : sf.founders[r] + " founder"}</span>` : ""}${arr ? ` <b class="up">(+${arr} arriving)</b>` : ""}
       ${n ? `<div class="note" style="font-size:.72rem">${sf.tenure_avg[r].toFixed(1)} yrs in the job, +${Math.round((sf.boost[r] - 1) * 100)}% output</div>` : ""}</td>
     <td><span class="inp"><input id="pay-${r}" type="number" min="50" max="200" step="5" value="${Math.round(sf.pay[r] * 100)}"><em>% of market</em></span><div class="note" style="font-size:.72rem">market ${Rm(sf.market_pay[r])} · you <span id="payabs-${r}">${Rm(sf.your_pay[r])}</span><br><span id="leave-${r}"></span></div></td>
-    <td><label class="inline">Hire <input id="hire-${r}" type="number" min="0" value="0"></label><br><label class="inline">Let go <input id="fire-${r}" type="number" min="0" value="0"></label></td>
+    <td><label class="inline">Hire <input id="hire-${r}" type="number" min="0" value="0"></label><div class="note" style="font-size:.72rem">joins ${v.hire_arrives}</div><label class="inline">Let go <input id="fire-${r}" type="number" min="0" value="0"></label></td>
   </tr>`;
 };
 const teamBlock = (v, t) => {
@@ -192,9 +193,9 @@ const teamBlock = (v, t) => {
   const levels = `<label class="inline">${actuarial ? "Exam support" : "Training support"} for ${actuarial ? "junior analysts" : "trainees"} <select id="study-${t}">${sf.study_levels.map((x) => `<option value="${x.level}" ${x.level === sf.study[t] ? "selected" : ""}>${x.level === "off" ? "None" : x.level === "standard" ? "Standard" : "Full"}</option>`).join("")}</select></label> <span class="note" id="study-info-${t}"></span>`;
   const name = TEAM_UNIT[t];
   return `<details class="team" ${v.staff[qr] + v.staff[gr] === 0 ? "" : ""}><summary><b>${TEAM_NAME[t]}</b>
-      <span class="chips"><span class="chip">${v.staff[qr]} ${name}${v.staff[qr] === 1 ? "" : "s"}</span><span class="chip">${v.staff[gr]} ${actuarial ? "junior analyst" : "trainee"}${v.staff[gr] === 1 ? "" : "s"}</span>
-      <span class="chip" id="cap-${t}"></span></span></summary>
-    <div class="team-body"><div class="team-study">${levels}</div>
+      <span class="chips"><span class="chip">${v.staff[qr]} ${v.staff[qr] === 1 ? name : name.replace(/actuary$/, "actuarie") + "s"}</span><span class="chip">${v.staff[gr]} ${actuarial ? "junior analyst" : "trainee"}${v.staff[gr] === 1 ? "" : "s"}</span>
+      <span class="chip" id="cap-${t}"></span></span>${teamBar(v, t)}</summary>
+    <div class="team-body">${teamNext(v, t)}<div class="team-study">${levels}</div>
     <table class="staff"><thead><tr><th>Role</th><th>Now</th><th>Pay</th><th>Change</th></tr></thead><tbody>
       ${staffRow(v, qr, name[0].toUpperCase() + name.slice(1))}${staffRow(v, gr, actuarial ? "Junior analyst" : `Trainee ${name}`, actuarial ? `adds ${o.grad_output ?? 0.4} of a project each, up to ${sf.grad_per_actuary} per qualified actuary` : `becomes a full ${name} with training`)}
     </tbody></table></div></details>`;
@@ -246,15 +247,17 @@ export function syncStudy(v) {
   }
 }
 export function staffingPanel(v) {
-  const o = v.ops_info, sf = v.staffing, queue = v.project_queue ?? [], arriving = Object.entries(v.hires_arriving).filter(([, n]) => n);
+  const o = v.ops_info, sf = v.staffing, arriving = Object.entries(v.hires_arriving).filter(([, n]) => n);
   const ev = sf.events, left = Object.entries(ev.left), qual = Object.entries(ev.qualified);
   const qb = sf.quit_by_pay, people = Object.values(v.staff).reduce((a, b) => a + b, 0);
   return `<p>Your people work in <b>teams</b>. Open a team to hire, set pay and choose exam or training support. <b>Qualified staff</b> do the work; <b>junior analysts and trainees</b> add capacity cheaply and can qualify. You <b>choose pay</b> as a % of the market rate, and anyone can be poached, except the <b>founders</b> you started with. People also get better with experience.</p>
     <div class="mkt-grid"><div class="card inner"><div class="note">People on the payroll</div><div class="big">${people}</div><div class="note">Your ${v.office.size.replace("_", " ")} office allows ${v.adv_info.offices.find((x) => x.size === v.office.size).leaders} leader${v.adv_info.offices.find((x) => x.size === v.office.size).leaders > 1 ? "s" : ""} and ${v.adv_info.offices.find((x) => x.size === v.office.size).juniors} juniors in each team. A bigger office (Advanced, Office) raises both.</div></div>
       <div class="card inner"><div class="note">Last quarter</div>${left.length || qual.length ? `${qual.map(([t, n]) => `<div><b>${n} qualified</b> in ${t}</div>`).join("")}${left.map(([r, n]) => `<div><b>${n} ${r.replaceAll("_", " ")}</b> left for another employer</div>`).join("")}` : `<div class="note">Nobody joined or left.</div>`}
-        ${arriving.length ? `<div class="note">Arriving: ${arriving.map(([r, n]) => `${n} ${r.replaceAll("_", " ")}`).join(", ")}</div>` : ""}${queue.length ? `<div class="note">Projects waiting: ${queue.map((x) => x.replaceAll("_", " ")).join(", ")}</div>` : ""}</div></div>
-    ${payRoundCard(v)}
+        ${arriving.length ? `<div class="note">Arriving: ${arriving.map(([r, n]) => `${n} ${r.replaceAll("_", " ")}`).join(", ")}</div>` : ""}</div></div>
+    <h4 style="margin:.8rem 0 .2rem">How busy is each team? <span class="note">open a team to hire or change pay</span></h4>
     ${staffRows(v)}
+    ${workLists(v)}
+    ${payRoundCard(v)}
     <details class="team"><summary><b>Market pay and who leaves</b> <span class="note">chance a person leaves in a year, by your pay against the market</span></summary><div class="team-body">
       <div class="scroll-x"><table class="cmp"><thead><tr><th>Pay as % of market</th>${qb.ratios.map((x) => `<th>${pct(x)}</th>`).join("")}</tr></thead><tbody>
       <tr><td>Qualified actuary</td>${qb.actuary.map((x) => `<td>${P(x, 0)}</td>`).join("")}</tr>

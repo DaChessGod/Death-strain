@@ -28,7 +28,7 @@ def test_overview_lists_rivals_their_products_channels_and_rate_cards(market):
     ov = market_overview(market.state, viewer="You")
     assert "You" not in ov["rivals"] and len(ov["rivals"]) == 12
     r = ov["rivals"]["Karoo Life"]
-    assert r["products"] == ["level_term"] and set(r["channels"]) == {"broker", "direct"}
+    assert sorted(r["products"]) == ["endowment", "level_term"] and set(r["channels"]) == {"broker", "direct"}
     assert r["rate_card"]["level_term"].shape == (2, 48, 3) and r["in_force"] > 0
     assert sum(x["market_share"] for x in ov["rivals"].values()) == pytest.approx(1.0)
 

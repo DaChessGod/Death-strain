@@ -13,13 +13,15 @@ export const MILESTONES = [
   { id: "share20", t: "20% market share", d: "A fifth of the market.", f: (r) => r.market_share >= 0.2 },
   { id: "cover2", t: "Strong capital: cover above 2", d: "SCR cover above 2 with a real book (over 100 policies).", f: (r) => r.cover_ratio != null && r.cover_ratio >= 2 && r.in_force > 100 },
   { id: "value", t: "Value created", d: "Market cap plus dividends, less capital raised, above your start.", f: (r) => r.value_created > 0 },
-  { id: "top3", t: "Top three by value created", d: "Among the leading insurers.", f: (r, i, all) => r.rank <= 3 && r.n_ranked > 3 },
-  { id: "first", t: "Number one", d: "The biggest value created of all insurers.", f: (r) => r.rank === 1 && r.n_ranked > 1 },
+  { id: "startup1", t: "Top start-up", d: "First among the start-ups at a year end.", f: (r) => r.year_end && r.rank_startup === 1 && r.n_startup > 1 },
+  { id: "overtook", t: "Overtook an established insurer", d: "Your shareholder value passed one that was ahead of you.", f: (r) => r.overtook },
+  { id: "top3", t: "Top three in the whole market", d: "Among the leading insurers, from year 4.", f: (r) => r.full_years && r.in_force > 0 && r.rank_full <= 3 && r.n_full > 3 },
+  { id: "first", t: "Number one", d: "The most shareholder value of all insurers, from year 4.", f: (r) => r.full_years && r.in_force > 0 && r.rank_full === 1 && r.n_full > 1 },
 ];
 
 export function milestonesCard(rows) {
   if (!rows.length) return "";
-  const got = MILESTONES.map((m) => ({ m, i: first(rows, (r, i) => m.f(r, i, rows)) }));
+  const got = MILESTONES.map((m) => ({ m, i: first(rows, (r, i) => r.sold && m.f(r, i)) }));
   const chip = ({ m, i }) => i >= 0
     ? `<span class="ms on" title="${m.d} Reached in Y${rows[i].year} Q${rows[i].q}."><b>✓</b> ${m.t} <em>Y${rows[i].year}Q${rows[i].q}</em></span>`
     : `<span class="ms" title="${m.d}">${m.t}</span>`;

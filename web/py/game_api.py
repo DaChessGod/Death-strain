@@ -23,11 +23,11 @@ from deathstrain.game_state import (
     OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, STUDY_TEAMS, TEAMS, TREATY_KINDS, UNDERWRITING_LEVELS,
     BasisChoice, Decisions, PricingAssumptions, ProductDecision, ProfitCriterion, Treaty,
 )
-from deathstrain.operations import UW_UNITS
+from deathstrain.operations import TEAMS_FOR, UW_UNITS
 from deathstrain.policies import EXIT_REASONS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
-from deathstrain import alm, programmes, factors, findings, lapse_studies, reinsurers, studies
+from deathstrain import alm, programmes, factors, findings, lapse_studies, quarter_notes, reinsurers, studies
 from deathstrain.operations import crowding, trust
 from deathstrain.reinsurers import retention_limit
 from deathstrain.sim import quote_book, starter_price_list
@@ -38,8 +38,10 @@ from deathstrain.state import GameConfig
 from loaders.world import load_world_inputs
 
 PLAYER = "You"
+SAVE_VERSION = 3  # raise it whenever a change makes old decisions replay differently; older saves are not converted
+# 2: new valuation and share price rules (22 Dec 2026)
 _inputs = None
-G = {"market": None, "cfg": None, "history": [], "log": []}
+G = {"market": None, "cfg": None, "history": [], "log": [], "done": []}
 
 
 def jsonable(o):
@@ -131,7 +133,7 @@ def new_game(cfg_json: str) -> str:
     else:
         market = _build(cfg)
     _pre.clear()  # a prebuilt world is used once: it moves on as the game
-    G["market"], G["cfg"], G["history"], G["log"] = market, cfg, [], []
+    G["market"], G["cfg"], G["history"], G["log"], G["done"] = market, cfg, [], [], []
     return summary()
 
 
@@ -263,6 +265,13 @@ def _launchable(st, ins) -> list:
     return out
 
 
+def _quarter_label(st, played: int) -> str:
+    """The name of the quarter that comes after `played` quarters of the player's game."""
+    spy = st.config.steps_per_year
+    year, q = played // spy + 1, played % spy + 1
+    return f"Year {year} Q{q}" if spy > 1 else f"Year {year}"
+
+
 def setup_view() -> str:
     """Everything the Decisions screen shows: the player's current set-up and the choices open to them."""
     st = G["market"].state
@@ -297,8 +306,9 @@ def setup_view() -> str:
         "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
         "products": pl, "launchable": _launchable(st, ins), "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "marketing_age": ins.marketing_age, "age_bands": AGE_BANDS, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
         "staffing": staffing_view(st, ins),
+        "work": work_view(st, ins),
         "uw_stats": uw_stats(st, ins),
-        "staff": ops.staff, "hires_arriving": ops.hires_arriving, "uw_menu": ops.uw_menu, "rating": ops.rating,
+        "staff": ops.staff, "hires_arriving": ops.hires_arriving, "hire_arrives": _quarter_label(st, st.step - st.start_step + 1), "uw_menu": ops.uw_menu, "rating": ops.rating,
         "office": {"size": ops.office_size, "owned": ops.office_owned, "moving_to": ops.office_move_to,
                    "building_value": ops.building_value},
         "loans": {"mortgage": ops.mortgage, "sub_loan": ops.sub_loan, "standby_limit": ops.standby_limit},
@@ -306,6 +316,7 @@ def setup_view() -> str:
         "research_bought": ops.research_bought, "project_queue": ops.project_queue,
         "queue_names": [p_.get("report") or k_ for k_, p_ in zip(ops.project_queue, ops.queue_payloads)],
         "reports_waiting": [p_["report"] for p_ in ops.queue_payloads if p_.get("report")],
+        "project_info": {"teams_for": TEAMS_FOR, "carry": ops.team_carry},
         "gates": {"alm_study": {"ok": "economic_scenarios" in ins.research_findings, "why": "" if "economic_scenarios" in ins.research_findings else "Buy the economic scenario report first: it shows whether the duration gap matters."}, "own_mortality_study": studies.mortality_gate(ins), "own_lapse_study": lapse_studies.lapse_gate(st, ins)},
         "cox": {"factors": {f: {"name": sp["name"], "how": sp["how"], "levels": [[val, lab] for val, lab in sp["levels"]], "terms": len(sp["levels"]) - (0 if f == "conditions" else 1)} for f, sp in factors.FACTORS.items()},
                 "min_deaths": factors.CA.min_deaths, "per_term": factors.CA.deaths_per_term, "have_deaths": float(((pol.insurer == ins.id) & (pol.exit_reason == EXIT_REASONS["death"])).sum()),
@@ -465,10 +476,69 @@ def rate_view() -> str:
     })
 
 
+def work_view(st, ins) -> dict:
+    """How busy each team was last quarter, the projects under way and the finished ones (Staffing tab)."""
+    from deathstrain.operations import forecast_projects, project_name
+    ops, spy = ins.operations, st.config.steps_per_year
+    r = G["market"].last_reports.get(PLAYER)
+    when = forecast_projects(ops, st.step, spy, st.world.ops)
+    return {
+        "played": r is not None,
+        "teams": r.project_work if r else {},
+        "use": {k: (None if v != v else v) for k, v in r.capacity_use.items()} if r else {},
+        "lost_sales": r.lost_sales if r else 0,
+        "next_year_end": (st.step + 1) % spy == 0,
+        "queue": [{"kind": k, "name": project_name(p), "waited": st.step - p["queued"], "ahead": ahead, "team": team}
+                  for k, p, (ahead, team) in zip(ops.project_queue, ops.queue_payloads, when)],
+        "launching": [{"code": c, "countdown": ln.launch_countdown} for c, ln in ins.products.items() if ln.status == "launching"],
+        "done": [{"year": row["year"], "q": row["q"], "items": row["projects_done"]} for row in G["log"] if row["projects_done"]],
+    }
+
+
 def profit_of(r) -> float:
     """Operating profit of one quarter before tax: cash result less the change in reserves (as at year end)."""
     return (r.premiums + r.investment_income - r.claims_paid - r.commission - r.expenses - r.overhead
             - r.reinsurance_premium + r.reinsurance_recoveries + r.reinsurance_commission - (r.reserves_end - r.reserves_start))
+
+
+# Ranking (stage 1): for the first years the player is ranked against the companies that opened when they did, then against
+# everyone. RANK_MODE = "full" ranks against the whole market from the first quarter instead.
+RANK_TABLE_YEARS = 3
+RANK_MODE = "startup_first"  # or "full"
+
+
+def _score(sh) -> float:
+    """Shareholder value: market cap + dividends paid - capital raised. A dividend or a share issue does not move it."""
+    return sh.market_cap + sh.dividends_paid - sh.capital_raised
+
+
+def _standing(reports, state, n: int) -> dict:
+    """Where the player stands this quarter, in both tables. A company that has not sold a policy is in neither."""
+    spy = state.config.steps_per_year
+    if not G["log"]:
+        G["sold"], G["ahead"] = set(), set()  # who has sold a policy; established insurers that have been above the player
+    G["sold"] |= {k for k in state.insurers if sum(reports[k].new_business) > 0 or sum(reports[k].in_force_end) > 0}
+    bots = G["market"].bots
+    entry = {k: bots[k].spec.entry for k in state.insurers if k in bots}
+    ranked = [k for k, i in state.insurers.items() if k != PLAYER and i.status != "ruined" and k in G["sold"]]
+    startups = [k for k in ranked if entry.get(k) == "startup"]
+    score = _score(reports[PLAYER].shares)
+    sold = PLAYER in G["sold"]
+    place = lambda others: 1 + sum(1 for k in others if _score(reports[k].shares) > score) if sold else None  # noqa: E731
+    incumbents = [k for k in ranked if entry.get(k) == "incumbent"]
+    overtook = sold and any(k in G["ahead"] and _score(reports[k].shares) < score for k in incumbents)
+    if sold:
+        G["ahead"] |= {k for k in incumbents if _score(reports[k].shares) > score}
+    last = RANK_TABLE_YEARS * spy  # the last quarter of the start-up table
+    table = "startup" if RANK_MODE == "startup_first" and n <= last else "full"
+    rank = {"startup": place(startups), "full": place(ranked)}
+    size = {"startup": len(startups) + sold, "full": len(ranked) + sold}
+    return {
+        "score": score, "sold": sold, "table": table, "rank": rank[table], "n_ranked": size[table],
+        "rank_startup": rank["startup"], "n_startup": size["startup"], "rank_full": rank["full"], "n_full": size["full"],
+        "year_end": n % spy == 0, "full_years": n > last, "overtook": overtook,
+        "switch_soon": table == "startup" and n > last - min(2, spy), "switched": RANK_MODE == "startup_first" and n == last + 1,
+    }
 
 
 def _log(reports, state) -> None:
@@ -480,7 +550,6 @@ def _log(reports, state) -> None:
     live = [k for k, i in state.insurers.items() if i.status != "ruined"]
     rivals = [k for k in live if k != PLAYER]
     mine = sh[PLAYER]
-    rank = 1 + sum(1 for k in live if k != PLAYER and sh[k].value_created > mine.value_created)  # ranked by value created
     avg = lambda f: float(np.mean([f(k) for k in rivals])) if rivals else None  # noqa: E731
     G["log"].append({
         "n": n, "year": (n - 1) // spy + 1, "q": (n - 1) % spy + 1, "assets": r.assets, "reserves": r.reserves_end,
@@ -488,14 +557,53 @@ def _log(reports, state) -> None:
         "claims": r.claims_paid, "expenses": r.expenses + r.overhead, "ae_count": r.ae_count, "status": r.status,
         "in_force": float(sum(r.in_force_end)), "market_share": r.market_share,
         "profit": profit_of(r), "asset_yield": _rates.asset_yield(state, state.step - 1), "prime": _rates.prime(state, state.step - 1), "ev": mine.ev, "market_cap": mine.market_cap, "share_price": mine.price,
-        "value_created": mine.value_created, "rank": rank, "n_ranked": len(live),
+        "value_created": mine.value_created, **_standing(reports, state, n),
         "industry_profit": avg(lambda k: profit_of(reports[k])), "industry_cap": avg(lambda k: sh[k].market_cap),
         "top_rival_cap": max((sh[k].market_cap for k in rivals), default=None),
         "top_rival_created": max((sh[k].value_created for k in rivals), default=None),
         "industry_share": float(np.mean([reports[k].market_share for k in rivals])) if rivals else None,
         "top_rival_share": max((reports[k].market_share for k in rivals), default=None),
         "new_business": float(sum(r.new_business)), "lost_sales": r.lost_sales,
+        "projects_done": [d for d in r.project_work.get("done", []) if d["final"]],
     })
+
+
+def _play(dec) -> dict:
+    """Run one quarter and record it: the log row, and what finished (projects, research, launches)."""
+    m = G["market"]
+    ins = m.state.insurers[PLAYER]
+    before = quarter_notes.snapshot(ins)
+    reports = m.play({PLAYER: dec})
+    ins = m.state.insurers[PLAYER]
+    after = quarter_notes.snapshot(ins)
+    _log(reports, m.state)
+    row = G["log"][-1]
+    row["rate40"] = float(ins.products["level_term"].price_list[0, 40 - 18, quarter_notes.TERM20]) if "level_term" in ins.products else None
+    items = quarter_notes.changes(before, after, reports[PLAYER].projects_completed) + quarter_notes.arrived(ins, reports[PLAYER].step)
+    if items:
+        G["done"].append({"n": row["n"], "year": row["year"], "q": row["q"], "items": items})
+    return reports
+
+
+def completions() -> str:
+    """Every quarter in which something finished, with what it changed (before and after)."""
+    return _dumps(G["done"])
+
+
+def quarter_report(n: int = 0) -> str:
+    """The report of played quarter n (1 = the first; 0 = the last), with what got worse and where to look."""
+    st = G["market"].state
+    rows = G["log"]
+    if not rows:
+        return "null"
+    n = int(n) or len(rows)
+    if not 1 <= n <= len(rows):
+        raise ValueError("no such quarter")
+    at = lambda i: st.history[st.start_step + i - 1].reports[PLAYER]  # noqa: E731
+    r, p = at(n), at(n - 1) if n > 1 else None
+    report = {f.name: getattr(r, f.name) for f in dataclasses.fields(r) if f.name != "rival_premiums"}
+    return _dumps({"n": n, "year": rows[n - 1]["year"], "q": rows[n - 1]["q"], "report": report,
+                   "worse": quarter_notes.quarter_check(r, p, rows[n - 1], rows[n - 2] if n > 1 else None)})
 
 
 def last_report() -> str:
@@ -520,14 +628,14 @@ def _with_starter_plan(raw: dict) -> dict:
     return raw
 
 
-def impact_preview(decisions_json: str = "{}") -> str:
+def impact_preview(decisions_json: str = "{}", code: str | None = None) -> str:
     """Expected effect of the draft decisions, from engine calculations on a copy (preview.py). Changes nothing."""
     raw = _with_starter_plan(json.loads(decisions_json or "{}"))
     try:
         dec = decisions_from(raw)
     except (ValueError, TypeError, KeyError) as e:
         return _dumps({"refused": str(e)})
-    return _dumps(preview(G["market"].state, PLAYER, dec, next(iter(dec.products), "level_term")))
+    return _dumps(preview(G["market"].state, PLAYER, dec, code or next(iter(dec.products), "level_term")))
 
 
 def new_business(code: str = "level_term") -> str:
@@ -543,11 +651,10 @@ def step(decisions_json: str = "{}") -> str:
     dec = decisions_from(raw)
     before = copy.deepcopy(m)  # about 30 ms: a refused quarter must leave no trace, or the save would replay differently
     try:
-        reports = m.play({PLAYER: dec})
+        reports = _play(dec)
     except Exception:
         G["market"] = before
         raise
-    _log(reports, m.state)
     G["history"].append(raw)
     return _dumps({"summary": json.loads(summary()), "report": reports[PLAYER]})
 
@@ -636,9 +743,6 @@ def market_view(top: int = 5) -> str:
     return _dumps(ov)
 
 
-SAVE_VERSION = 3  # 3: marketing memory, trust, the fuller SCR, endowments, rising cover (22 Dec 2026); older saves would replay into a different game
-
-
 def save() -> str:
     return json.dumps({"version": SAVE_VERSION, "config": G["cfg"], "history": G["history"]})
 
@@ -648,8 +752,8 @@ def load_save(save_json: str) -> str:
     sv = json.loads(save_json)
     if sv.get("version") != SAVE_VERSION:
         raise ValueError("This save is from an older version of the game and cannot be opened. Start a new game.")
-    G["market"], G["cfg"], G["history"], G["log"] = _build(sv["config"]), sv["config"], [], []
+    G["market"], G["cfg"], G["history"], G["log"], G["done"] = _build(sv["config"]), sv["config"], [], [], []
     for raw in sv["history"]:
-        _log(G["market"].play({PLAYER: decisions_from(raw)}), G["market"].state)
+        _play(decisions_from(raw))
         G["history"].append(raw)
     return summary()

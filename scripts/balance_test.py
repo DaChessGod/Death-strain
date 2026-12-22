@@ -210,8 +210,8 @@ def report(games: list[dict], quarters: int) -> str:
     for name, seeds in by.items():
         gs = list(seeds.values())
         closed = sum(g["status"] == "ruined" for g in gs)
-        ranks = [min(r["rank"] for r in g["rows"]) for g in gs]
-        top3 = [next((r["n"] for r in g["rows"] if r["rank"] <= 3), None) for g in gs]
+        ranks = [min((r["rank_full"] for r in g["rows"] if r["rank_full"] is not None), default=99) for g in gs]  # 99: never sold
+        top3 = [next((r["n"] for r in g["rows"] if r["rank_full"] is not None and r["rank_full"] <= 3), None) for g in gs]
         top3 = [t for t in top3 if t is not None]
         rises = [b["market_cap"] / a["market_cap"] for g in gs for a, b in zip(g["rows"], g["rows"][1:]) if a["market_cap"] > 1e6]
         out.append(f"{name:9} {len(gs):>5} {closed:>6} {rm(mean([value(g, quarters) for g in gs])):>18} {min(ranks):>9} "
@@ -234,10 +234,20 @@ def report(games: list[dict], quarters: int) -> str:
         check("Random player survives", f"{sum(g['status'] != 'ruined' for g in gs)} of {len(gs)}", "fewer than 1 in 5")
     if "starter" in by:
         gs = list(by["starter"].values())
-        check("Recommended start survives", f"{sum(g['status'] != 'ruined' for g in gs)} of {len(gs)}", "at least 9 in 10")
-    early = [r["rank"] for g in games for r in g["rows"] if r["n"] < 16]
+        alive = [g for g in gs if g["status"] != "ruined"]
+        check("Recommended start survives", f"{len(alive)} of {len(gs)}", "at least 9 in 10")
+        check("Recommended start ends in the top five", f"{sum((g['rows'][-1]['rank_full'] or 99) <= 5 for g in alive)} of {len(gs)}", "none")
+    early = [r["rank_full"] for g in games for r in g["rows"] if r["n"] < 16 and r.get("rank_full")]
     if early:
         check("Best full-market rank before year 4", str(min(early)), "no better than 5th")
+    if "steady" in by:
+        for launch in ("endow", "funeral", "dec_term"):
+            if launch in by:
+                both = sorted(set(by[launch]) & set(by["steady"]))
+                base = mean([value(by["steady"][s], quarters) for s in both])
+                got = mean([value(by[launch][s], quarters) for s in both])
+                check(f"Gain from launching {launch} on day one", f"{got / base:.1f}x" if base else "steady is worth nothing",
+                      "under 2x" if launch == "endow" else "under 1.5x")
     refused = [(g["strategy"], g["seed"], q, why) for g in games for q, why in g["refused"]]
     check("Refused quarters", str(len(refused)), "0")
     for r in refused[:10]:

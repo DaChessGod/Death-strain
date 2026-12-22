@@ -1,8 +1,9 @@
 // Claude-written. Decisions screen (docs/ui-plan.md, stage 4): Core/Advanced sections, change summary, a live impact preview
 // from engine calculations (game_api.impact_preview), key considerations, one "Run quarter" button. The draft is kept.
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
-import { RES_HELP, financingPanel, officePanel, projectsPanel, reinsurancePanel, reservingIntro, setTreatyApi, syncCox, syncTreaty, treatyDecision, wireTreatyFindings } from "./decisions-advanced.js";
-import { aidButton, fillAids, livePricePanel, rescaleLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
+import { RES_HELP, financingPanel, officePanel, reinsurancePanel, reservingIntro, setTreatyApi, syncTreaty, treatyDecision, wireTreatyFindings } from "./decisions-advanced.js";
+import { projectsPanel, showResearch, syncCox, syncResearch, wireResearch } from "./research.js";
+import { aidButton, fillAids, livePricePanel, rescaleLive, resetLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
 import { bandLabel, marketingAimBlock, marketingAim, nichePriceBlock, priceAgeScale, syncAim, syncNichePrice } from "./decisions-niche.js";
 import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncRaise, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
 import { INTEREST_HELP, LAPSE_HELP, REVIEWABLE_HELP, REVIEW_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
@@ -32,9 +33,50 @@ const SEC_TITLE = Object.fromEntries([...CORE, ...ADV]);
 
 let ctx = {}, view = null, py = null, section = "pricing", seq = 0, timer = null, curProduct = "level_term";
 const lineOf = (v) => v.products[curProduct] ?? v.products.level_term;
+/** Changes to products other than the one on screen: {code: {pd, reviewable, review, fields}}. Run with the quarter like the rest. */
+let drafts = {};
+let allChanges = false; // the change list is expanded
 
 /** Forget the draft: the next visit to Decisions rebuilds the form from the engine's current set-up. */
-export function resetDraft() { view = null; clearTimeout(timer); const f = $("decisions-form"); if (f) f.innerHTML = ""; }
+export function resetDraft() { view = null; drafts = {}; clearTimeout(timer); const f = $("decisions-form"); if (f) f.innerHTML = ""; }
+
+/** The Pricing tab for the product on screen. */
+function pricingBody() {
+  const v = view, ch = v.choices, line = lineOf(v);
+  const a = line.assumptions, c = line.criterion, pb = v.pricing_basis;
+  return `
+        ${Object.keys(v.products).length > 1 ? `<label class="inline" data-tip="${tip("<b>Which product you are pricing</b><p>Each product has its own price, assumptions, profit-test rule and lapse rates. Change as many products as you like: each keeps its own draft until you run the quarter.</p>")}"><span><b>Product</b></span> <select id="p-product">${Object.entries(v.products).map(([c, ln]) => `<option value="${c}" ${c === curProduct ? "selected" : ""}>${c.replaceAll("_", " ")}${ln.status === "launching" ? " (launching)" : ""}</option>`).join("")}</select></label>` : ""}
+        <div id="seg-banner"></div>
+        <p class="note" style="margin-top:0">${RATE_CARD}</p>
+        <div class="slider"><label for="p-scale-r" data-tip="${tip(SCALE_HELP)}">Premium level vs the rate card you would otherwise charge ${q(SCALE_HELP)}</label>
+          <div style="display:flex;gap:.8rem;align-items:center"><input id="p-scale-r" type="range" min="0.7" max="1.4" step="0.01" value="1" style="flex:1;padding:0">
+          ${U(`<input id="p-scale" type="number" step="0.01" value="1" style="width:5.5rem">`, "× rate card")}</div>
+          <div class="note">Current: 1.00 × rate card. Below 1 sells more; above 1 sells less. The margin (key levers above) sets the rate card itself.</div></div>
+        ${livePricePanel()}
+        ${aidButton("ratecard", "📊 Rivals' prices and where you stand")}
+        ${nichePriceBlock(v, line)}
+        <details class="grp" id="grp-expenses"><summary>Expenses and commission <span class="note">per-policy cost assumptions</span></summary><div class="grid">
+          <label data-tip="${tip(costTip("I"))}"><span>Initial expense per policy ${q(costTip("I"))}</span> ${U(`<input id="p-I" type="number" value="${a.initial_expense}">`, "R")}</label>
+          <label data-tip="${tip(costTip("e"))}"><span>Renewal expense per policy ${q(costTip("e"))}</span> ${U(`<input id="p-e" type="number" value="${a.renewal_expense}">`, "R a year")}</label>
+          <label data-tip="${tip(costTip("f"))}"><span>Claim expense ${q(costTip("f"))}</span> ${U(`<input id="p-f" type="number" value="${a.claim_expense}">`, "R per claim")}</label>
+          <label data-tip="${tip(costTip("c0"))}"><span>Initial commission ${q(costTip("c0"))}</span> ${U(`<input id="p-c0" type="number" step="0.01" value="${a.commission_initial}">`, "× premium")}</label>
+          <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label></div>${aidButton("costs", "📊 What do costs and commission really look like?")}</details>
+        <details class="grp" id="grp-basis"><summary>Pricing basis <span class="note">mortality table, multiplier, interest</span></summary><div id="tr-pins-pricing"></div><div class="grid">
+          <label><span>Pricing table ${q(tableHelp(pb.table))}</span> <select id="b-table">${opt(v.bases, pb.table)}</select></label>
+          <label data-tip="${tip(MULT_HELP)}"><span><button type="button" class="ghost linkbtn" data-aid="mult" aria-expanded="false">Multiplier m (scales mortality rates) ▾</button></span> ${U(`<input id="b-m" type="number" step="0.01" value="${pb.multiplier}">`, "× table")}</label>
+          <label data-tip="${tip(INTEREST_HELP)}"><span>Interest i ${q(INTEREST_HELP)} <button type="button" class="ghost linkbtn" data-aid="interest" aria-expanded="false">📈 rates and model ▾</button></span> ${U(`<input id="b-i" type="number" step="0.005" value="${pb.interest}">`, "a year")}</label></div><div class="aid card inner" id="aid-mult" hidden></div><div class="aid card inner" id="aid-interest" hidden></div><div class="note tbl-info" id="b-table-info"></div>${aidButton("basis", "📊 Compare tables and see my own experience")}</details>
+        <details class="grp" id="grp-profit"><summary>Profit-test rule <span class="note">the standard a price must meet</span></summary><div class="grid">
+          <label data-tip="${tip(RULE_HELP)}"><span>Rule ${q(RULE_HELP)}</span> <select id="c-kind">${ch.profit_criteria.map((k) => `<option value="${k}" ${k === c.kind ? "selected" : ""}>${RULE[k].label}</option>`).join("")}</select></label>
+          <label><span>Target <span id="c-target-q"></span></span> ${U(`<input id="c-target" type="number" step="0.01" value="${c.target}">`, "of premium")}</label>
+                    <label class="inline" data-tip="${tip(LAPSE_HELP)}"><input id="p-lapses" type="checkbox" ${line.lapses_in_pricing ? "checked" : ""}> Allow for lapses in pricing ${q(LAPSE_HELP)}</label></div>
+          <div id="tr-pins-lapses"></div><div class="grid" id="p-lw-box" data-tip="${tip("<b>Lapse rates in your profit test</b><p>The share of policies you assume lapse in policy year 1, year 2 and year 3 onwards. Used only when 'Allow for lapses in pricing' is ticked. Buy the lapse study to see what the market and your own book show.</p>")}">
+            ${[0, 1, 2].map((i) => `<label><span>Lapse rate, year ${i + 1}${i === 2 ? "+" : ""}</span> ${U(`<input id="p-lw${i}" type="number" step="0.01" min="0" max="0.95" value="${line.lapse_w[i]}">`, "a year")}</label>`).join("")}</div>
+          <div class="note tbl-info" id="c-info"></div>${aidButton("profit", "📊 Where my policy stands against this rule")}</details>
+        <details class="grp" id="grp-review"><summary>Reviewable premiums <span class="note">start cheaper, raise later</span></summary><div style="display:flex;flex-direction:column;gap:.6rem;margin:.5rem 0">
+          <label class="inline" data-tip="${tip(REVIEWABLE_HELP)}"><input id="p-reviewable" type="checkbox" ${line.reviewable ? "checked" : ""}> Sell new policies on reviewable terms ${q(REVIEWABLE_HELP)}</label>
+          <label data-tip="${tip(REVIEW_HELP)}"><span>Raise in-force premiums ${q(REVIEW_HELP)}</span> ${U(`<input id="p-review" type="number" min="0" max="${v.ops_info.review_max * 100}" step="1" value="0" style="width:5rem" ${line.review_ok_now ? "" : "disabled"}>`, "% (once a year)")}</label></div>
+          <div class="note" id="review-info">Reviewable policies keep their premium for ${v.ops_info.review_guarantee_years} years from the start, then you can raise them by up to ${Math.round(v.ops_info.review_max * 100)}%, once a year. ${line.review_ok_now ? "A review is allowed now." : "You reviewed premiums less than a year ago, so the next review has to wait."} <b>Lapse risk:</b> a raise pushes some policyholders to leave, healthiest first, and rivals' cheaper prices win them. Only policies sold after you switch this on are reviewable.</div></details>`;
+}
 
 /** Builds the form once per quarter. Visiting other tabs and coming back keeps what was typed. */
 export async function loadDecisions(pyWorker, force = false) {
@@ -46,8 +88,9 @@ export async function loadDecisions(pyWorker, force = false) {
   let mk = null, tbl = null; try { rs = await py.game("research_view"); } catch {}
   try { mk = await py.game("market_view", 5); } catch {}
   try { tbl = await py.game("table_stats"); } catch {}
-  ctx = { v: view, rep, rv, rs, mk, tbl, preview: null, py };
+  ctx = { v: view, rep, rv, rs, mk, tbl, preview: null, py, product: curProduct };
   if (!view.products[curProduct]) curProduct = "level_term";
+  ctx.product = curProduct;
   const v = view, ch = v.choices, line = lineOf(v);
   const a = line.assumptions, c = line.criterion, pb = v.pricing_basis, rb = v.reserving_basis, sh = v.shares;
   const panel = (id, body) => `<div class="panel" data-sec="${id}" hidden><div class="hd"><h3>${SEC_TITLE[id]}</h3></div>${body}</div>`;
@@ -72,38 +115,7 @@ export async function loadDecisions(pyWorker, force = false) {
       <div id="adv-list" hidden>${nav(ADV)}</div>
     </nav>
     <div class="dec-main card">
-      ${panel("pricing", `
-        ${Object.keys(v.products).length > 1 ? `<label class="inline" data-tip="${tip("<b>Which product you are pricing</b><p>Each product has its own price, assumptions, profit-test rule and lapse rates. Switching rebuilds this form, so run or drop what you have changed first.</p>")}"><span><b>Product</b></span> <select id="p-product">${Object.entries(v.products).map(([c, ln]) => `<option value="${c}" ${c === curProduct ? "selected" : ""}>${c.replaceAll("_", " ")}${ln.status === "launching" ? " (launching)" : ""}</option>`).join("")}</select></label>` : ""}
-        <div id="seg-banner"></div>
-        <p class="note" style="margin-top:0">${RATE_CARD}</p>
-        <div class="slider"><label for="p-scale-r" data-tip="${tip(SCALE_HELP)}">Premium level vs the rate card you would otherwise charge ${q(SCALE_HELP)}</label>
-          <div style="display:flex;gap:.8rem;align-items:center"><input id="p-scale-r" type="range" min="0.7" max="1.4" step="0.01" value="1" style="flex:1;padding:0">
-          ${U(`<input id="p-scale" type="number" step="0.01" value="1" style="width:5.5rem">`, "× rate card")}</div>
-          <div class="note">Current: 1.00 × rate card. Below 1 sells more; above 1 sells less. The margin (key levers above) sets the rate card itself.</div></div>
-        ${livePricePanel()}
-        ${aidButton("ratecard", "📊 Rivals' prices and where you stand")}
-        ${nichePriceBlock(v)}
-        <details class="grp" id="grp-expenses"><summary>Expenses and commission <span class="note">per-policy cost assumptions</span></summary><div class="grid">
-          <label data-tip="${tip(costTip("I"))}"><span>Initial expense per policy ${q(costTip("I"))}</span> ${U(`<input id="p-I" type="number" value="${a.initial_expense}">`, "R")}</label>
-          <label data-tip="${tip(costTip("e"))}"><span>Renewal expense per policy ${q(costTip("e"))}</span> ${U(`<input id="p-e" type="number" value="${a.renewal_expense}">`, "R a year")}</label>
-          <label data-tip="${tip(costTip("f"))}"><span>Claim expense ${q(costTip("f"))}</span> ${U(`<input id="p-f" type="number" value="${a.claim_expense}">`, "R per claim")}</label>
-          <label data-tip="${tip(costTip("c0"))}"><span>Initial commission ${q(costTip("c0"))}</span> ${U(`<input id="p-c0" type="number" step="0.01" value="${a.commission_initial}">`, "× premium")}</label>
-          <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label></div>${aidButton("costs", "📊 What do costs and commission really look like?")}</details>
-        <details class="grp" id="grp-basis"><summary>Pricing basis <span class="note">mortality table, multiplier, interest</span></summary><div id="tr-pins-pricing"></div><div class="grid">
-          <label><span>Pricing table ${q(tableHelp(pb.table))}</span> <select id="b-table">${opt(v.bases, pb.table)}</select></label>
-          <label data-tip="${tip(MULT_HELP)}"><span><button type="button" class="ghost linkbtn" data-aid="mult" aria-expanded="false">Multiplier m (scales mortality rates) ▾</button></span> ${U(`<input id="b-m" type="number" step="0.01" value="${pb.multiplier}">`, "× table")}</label>
-          <label data-tip="${tip(INTEREST_HELP)}"><span>Interest i ${q(INTEREST_HELP)} <button type="button" class="ghost linkbtn" data-aid="interest" aria-expanded="false">📈 rates and model ▾</button></span> ${U(`<input id="b-i" type="number" step="0.005" value="${pb.interest}">`, "a year")}</label></div><div class="aid card inner" id="aid-mult" hidden></div><div class="aid card inner" id="aid-interest" hidden></div><div class="note tbl-info" id="b-table-info"></div>${aidButton("basis", "📊 Compare tables and see my own experience")}</details>
-        <details class="grp" id="grp-profit"><summary>Profit-test rule <span class="note">the standard a price must meet</span></summary><div class="grid">
-          <label data-tip="${tip(RULE_HELP)}"><span>Rule ${q(RULE_HELP)}</span> <select id="c-kind">${ch.profit_criteria.map((k) => `<option value="${k}" ${k === c.kind ? "selected" : ""}>${RULE[k].label}</option>`).join("")}</select></label>
-          <label><span>Target <span id="c-target-q"></span></span> ${U(`<input id="c-target" type="number" step="0.01" value="${c.target}">`, "of premium")}</label>
-                    <label class="inline" data-tip="${tip(LAPSE_HELP)}"><input id="p-lapses" type="checkbox" ${line.lapses_in_pricing ? "checked" : ""}> Allow for lapses in pricing ${q(LAPSE_HELP)}</label></div>
-          <div id="tr-pins-lapses"></div><div class="grid" id="p-lw-box" data-tip="${tip("<b>Lapse rates in your profit test</b><p>The share of policies you assume lapse in policy year 1, year 2 and year 3 onwards. Used only when 'Allow for lapses in pricing' is ticked. Buy the lapse study to see what the market and your own book show.</p>")}">
-            ${[0, 1, 2].map((i) => `<label><span>Lapse rate, year ${i + 1}${i === 2 ? "+" : ""}</span> ${U(`<input id="p-lw${i}" type="number" step="0.01" min="0" max="0.95" value="${line.lapse_w[i]}">`, "a year")}</label>`).join("")}</div>
-          <div class="note tbl-info" id="c-info"></div>${aidButton("profit", "📊 Where my policy stands against this rule")}</details>
-        <details class="grp" id="grp-review"><summary>Reviewable premiums <span class="note">start cheaper, raise later</span></summary><div style="display:flex;flex-direction:column;gap:.6rem;margin:.5rem 0">
-          <label class="inline" data-tip="${tip(REVIEWABLE_HELP)}"><input id="p-reviewable" type="checkbox" ${line.reviewable ? "checked" : ""}> Sell new policies on reviewable terms ${q(REVIEWABLE_HELP)}</label>
-          <label data-tip="${tip(REVIEW_HELP)}"><span>Raise in-force premiums ${q(REVIEW_HELP)}</span> ${U(`<input id="p-review" type="number" min="0" max="${v.ops_info.review_max * 100}" step="1" value="0" style="width:5rem" ${line.review_ok_now ? "" : "disabled"}>`, "% (once a year)")}</label></div>
-          <div class="note" id="review-info">Reviewable policies keep their premium for ${v.ops_info.review_guarantee_years} years from the start, then you can raise them by up to ${Math.round(v.ops_info.review_max * 100)}%, once a year. ${line.review_ok_now ? "A review is allowed now." : "You reviewed premiums less than a year ago, so the next review has to wait."} <b>Lapse risk:</b> a raise pushes some policyholders to leave, healthiest first, and rivals' cheaper prices win them. Only policies sold after you switch this on are reviewable.</div></details>`)}
+      ${panel("pricing", `<div id="pricing-body">${pricingBody()}</div>`)}
       ${panel("marketing", marketingPanel(v, rep) + marketingAimBlock(v))}
       ${panel("distribution", distributionPanel(v))}
       ${panel("underwriting", underwritingPanel(v, rep))}
@@ -125,18 +137,16 @@ export async function loadDecisions(pyWorker, force = false) {
   </div>
   <div class="card actions" style="display:flex;gap:1rem;align-items:center;margin-top:1rem;position:sticky;bottom:.5rem">
     <div style="min-width:0"><div id="change-sum" style="font-weight:600"></div><div class="note" id="change-list"></div></div><span style="margin-left:auto"></span>
+    <div id="lp-mini"></div>
     <button class="ghost" data-act="reset">Reset to current</button>
     <button data-act="run" id="run-btn">Run quarter →</button></div>`;
   const f = $("decisions-form");
-  $("p-product")?.addEventListener("change", async (e) => {
-    if (Object.keys(collectDecisions()).length && !confirm("Switching product rebuilds the form and drops the changes you have not run yet. Continue?")) { e.target.value = curProduct; return; }
-    curProduct = e.target.value; await loadDecisions(py, true);
-  });
-  setTreatyApi(py, view.step, view.findings); wireTreatyFindings(f, () => { syncHelp(); touched(); });
-  f.oninput = f.onchange = (e) => { syncScale(e); if (e.target.id === "p-scale" || e.target.id === "p-scale-r") rescaleLive(num("p-scale")); if (e.target.id === "preset") { if (e.target.value) { applyPreset(e.target.value); $("preset-info").innerHTML = presetCard(e.target.value); e.target.value = ""; } } syncHelp(); touched(); };
+  setTreatyApi(py, view.step, view.findings); wireTreatyFindings(f, () => { syncHelp(); touched(); }); wireResearch(f);
+  f.oninput = f.onchange = (e) => { if (e.target.id === "p-product") { if (e.type === "change") switchProduct(e.target.value); return; } syncScale(e); if (e.target.id === "p-scale" || e.target.id === "p-scale-r") rescaleLive(num("p-scale")); if (e.target.id === "preset") { if (e.target.value) { applyPreset(e.target.value); $("preset-info").innerHTML = presetCard(e.target.value); e.target.value = ""; } } syncHelp(); touched(); };
   f.onclick = (e) => {
-    if (e.target.closest("[data-act=reset]")) { loadDecisions(py, true); return; }
+    if (e.target.closest("[data-act=reset]")) { drafts = {}; loadDecisions(py, true); return; }
     if (e.target.closest("[data-act=tour]")) { replayDecisionsTour(); return; }
+    if (e.target.closest("[data-act=more]")) { allChanges = !allChanges; touched(); return; }
     const on = e.target.closest("[data-open-niche]"); if (on) { $("grp-niche").open = true; $("grp-niche").scrollIntoView({ block: "center" }); $(`p-age-${on.dataset.openNiche}`).focus(); return; }
     const ab = e.target.closest("[data-aim-band]"); if (ab) { openSection("marketing"); $("aim-band").value = ab.dataset.aimBand; if (!(num("aim-share") >= 25)) $("aim-share").value = 60; syncHelp(); touched(); $("aim-card").scrollIntoView({ block: "center" }); return; }
     const aid = e.target.closest("[data-aid]"); if (aid) { toggleAid(aid.dataset.aid, ctx); return; }
@@ -152,12 +162,36 @@ export async function loadDecisions(pyWorker, force = false) {
   syncScale();
   syncHelp();
   touched();
+  showResearch();
+}
+
+// inside the Pricing tab but company-wide (basis), or not a decision at all (example picker, product picker)
+const NOT_PRODUCT = ["p-product", "b-table", "b-m", "b-i", "lp-age", "lp-cover"];
+const productFields = () => [$("p-margin"), $("p-margin-r"), ...$("pricing-body").querySelectorAll("input[id], select[id]")].filter((el) => !NOT_PRODUCT.includes(el.id));
+const valueOf = (el) => (el.type === "checkbox" ? el.checked : el.value);
+const setValue = (el, x) => { if (el.type === "checkbox") el.checked = x; else el.value = x; };
+
+/** Show another product's pricing. What was typed for this one is kept and still runs with the quarter. */
+function switchProduct(code) {
+  const mine = productChanges();
+  if (mine.pd || mine.reviewable !== undefined || mine.review !== undefined) drafts[curProduct] = { ...mine, fields: Object.fromEntries(productFields().map((el) => [el.id, valueOf(el)])) };
+  else delete drafts[curProduct];
+  const open = [...$("pricing-body").querySelectorAll("details.grp[open]")].map((g) => g.id);
+  const basis = ["b-table", "b-m", "b-i"].map((id) => $(id).value);
+  curProduct = code; ctx.product = code; ctx.preview = null; resetLive();
+  $("pricing-body").innerHTML = pricingBody();
+  ["b-table", "b-m", "b-i"].forEach((id, i) => ($(id).value = basis[i]));
+  open.forEach((id) => { if ($(id)) $(id).open = true; });
+  const draft = drafts[code]; delete drafts[code];
+  $("p-margin").value = $("p-margin-r").value = lineOf(view).assumptions.margin;
+  if (draft) for (const el of productFields()) if (el.id in draft.fields) setValue(el, draft.fields[el.id]);
+  wireLive(); syncScale(); rescaleLive(num("p-scale")); syncHelp(); touched();
 }
 
 /** Table descriptions and the profit-rule hint follow what is selected. */
 function syncHelp() {
   for (const [sel, box] of [["b-table", "b-table-info"], ["r-table", "r-table-info"]]) if ($(sel)) $(box).innerHTML = tableHelp($(sel).value);
-  syncMarketing(view); syncAim(view); syncNichePrice(view, ctx?.mk); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty(); syncCox();
+  syncMarketing(view); syncAim(view); syncNichePrice(view, ctx?.mk, curProduct); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty(); syncCox();
   if ($("c-kind")) { $("c-info").innerHTML = ruleHint($("c-kind").value); $("c-target-q").innerHTML = q(ruleHint($("c-kind").value)); const u = { margin: "of premium", npv: "rand", irr: "a year", payback: "years" }[$("c-kind").value]; $("c-target").nextElementSibling.textContent = u; $("c-target").step = $("c-kind").value === "npv" ? "1000" : $("c-kind").value === "payback" ? "1" : "0.01"; }
 }
 
@@ -221,14 +255,18 @@ const basisOf = (t, m, i) => ({ table: $(t).value, multiplier: num(m), interest:
 
 /** One readable line per change, for the summary under the form. */
 function describe(d) {
-  const out = [], line = lineOf(view), pd = d.products?.[curProduct];
-  if (pd?.assumptions) for (const [k, val] of Object.entries(pd.assumptions)) if (val !== line.assumptions[k]) out.push(`${k.replaceAll("_", " ")} ${line.assumptions[k]} → ${val}`);
-  if (pd?.price_scale) out.push(`premium level ${(pd.price_scale * 100).toFixed(0)}%`);
-  if (pd?.price_age_scale) out.push(`age-band prices ${pd.price_age_scale.map((x) => "×" + x.toFixed(2)).join(" / ")}`);
+  const out = [], label = (c) => (Object.keys(view.products).length > 1 ? `${c.replaceAll("_", " ")}: ` : "");
+  for (const [code, pd] of Object.entries(d.products ?? {})) {
+    const line = view.products[code], p = label(code);
+    if (pd.assumptions) for (const [k, val] of Object.entries(pd.assumptions)) if (val !== line.assumptions[k]) out.push(`${p}${k.replaceAll("_", " ")} ${line.assumptions[k]} → ${val}`);
+    if (pd.price_scale) out.push(`${p}premium level ${(pd.price_scale * 100).toFixed(0)}%`);
+    if (pd.price_age_scale) out.push(`${p}age-band prices ${pd.price_age_scale.map((x) => "×" + x.toFixed(2)).join(" / ")}`);
+    if (pd.criterion) out.push(`${p}profit test rule`);
+    if (pd.lapses_in_pricing !== undefined) out.push(`${p}lapses in pricing`);
+    if (pd.lapse_w !== undefined) out.push(`${p}lapse rates`);
+  }
+  for (const code of d.launches ?? []) out.push(`launch ${code.replaceAll("_", " ")}`);
   if (d.marketing_age) out.push(`marketing aim ${d.marketing_age.map((x) => Math.round(x * 100) + "%").join(" / ")}`);
-  if (pd?.criterion) out.push("profit test rule");
-  if (pd?.lapses_in_pricing !== undefined) out.push("lapses in pricing");
-  if (pd?.lapse_w !== undefined) out.push("lapse rates");
   if (d.pricing_basis) out.push(`pricing basis ${d.pricing_basis.table} ×${d.pricing_basis.multiplier} @ ${d.pricing_basis.interest}`);
   if (d.reserving_basis) out.push(`reserving basis ${d.reserving_basis.table} ×${d.reserving_basis.multiplier} @ ${d.reserving_basis.interest}`);
   if (d.marketing_budget !== undefined) out.push(`marketing ${R(view.marketing_budget)} → ${R(d.marketing_budget)}`);
@@ -247,10 +285,15 @@ function describe(d) {
   if (d.borrow_mortgage) out.push(`mortgage ${R(d.borrow_mortgage)}`); if (d.borrow_sub_loan) out.push(`sub loan ${R(d.borrow_sub_loan)}`);
   if (d.standby_limit !== undefined) out.push(`standby limit ${R(d.standby_limit)}`);
   if (d.dividend) out.push(`dividend ${R(d.dividend)}`); if (d.issue_shares) out.push(`issue shares ${R(d.issue_shares)}`);
-  if (d.projects) out.push("model upgrade project"); if (d.buy_research) out.push(`buy ${d.buy_research.join(", ")}`);
+  if (d.projects) out.push(...d.projects.map((x) => x.replaceAll("_", " "))); if (d.buy_research) out.push(`buy ${d.buy_research.join(", ")}`);
   if (d.reinsure) out.push(`reinsurance: ${d.reinsure[0].kind}`);
-  if (d.reviewable) out.push(Object.values(d.reviewable)[0] ? "sell on reviewable terms" : "stop selling reviewable policies");
-  if (d.review) out.push(`raise reviewable premiums ${Math.round(Object.values(d.review)[0] * 100)}%`);
+  for (const [c, on] of Object.entries(d.reviewable ?? {})) out.push(label(c) + (on ? "sell on reviewable terms" : "stop selling reviewable policies"));
+  for (const [c, x] of Object.entries(d.review ?? {})) out.push(`${label(c)}raise reviewable premiums ${Math.round(x * 100)}%`);
+  if (d.retention_programme !== undefined) out.push(`retention programme ${d.retention_programme ? "on" : "off"}`);
+  if (d.asset_strategy) out.push(`asset strategy: ${d.asset_strategy}`);
+  if (d.brand_campaign) out.push(`brand campaign ${R(d.brand_campaign)}`);
+  if (d.cox_factors) out.push(`Cox model: ${d.cox_factors.join(", ")}`);
+  if (d.factor_loadings) out.push(Object.keys(d.factor_loadings).length ? "price by factor" : "stop pricing by factor");
   return out;
 }
 
@@ -258,8 +301,20 @@ function touched() {
   let d = {}, err = null;
   try { d = collectDecisions(); } catch (e) { err = e.message; }
   const lines = describe(d), n = Object.keys(d).filter((k) => k !== "note").length;
+  syncResearch(view, d);
   $("change-sum").textContent = n ? `${n} change${n > 1 ? "s" : ""}` : view.first_set_up ? "No changes: the starter plan will be applied" : "No changes: carry on as you are";
-  $("change-list").textContent = lines.slice(0, 6).join(" · ") + (lines.length > 6 ? ` · +${lines.length - 6} more` : "");
+  const list = $("change-list"), hidden = lines.length - 6;
+  const key = JSON.stringify([lines, allChanges]);
+  if (list.dataset.key !== key) { // rebuilding on every event would swap the button out from under the click that follows typing
+    list.dataset.key = key;
+    list.title = lines.join("\n");
+    list.textContent = allChanges && hidden > 0 ? "" : lines.slice(0, 6).join(" · ");
+    if (hidden > 0) {
+      if (allChanges) { const ul = document.createElement("ul"); ul.append(...lines.map((t) => Object.assign(document.createElement("li"), { textContent: t }))); list.append(ul); }
+      list.append(" ", Object.assign(document.createElement("button"), { type: "button", className: "ghost linkbtn", textContent: allChanges ? "Show less" : `+${hidden} more`, ariaExpanded: String(allChanges) }));
+      list.lastChild.dataset.act = "more";
+    }
+  }
   $("run-btn").textContent = n ? `Run quarter (${n}) →` : "Run quarter →";
   clearTimeout(timer);
   timer = setTimeout(() => refreshImpact(d, err), 200);
@@ -277,7 +332,7 @@ async function refreshImpact(d, err) {
   const my = ++seq, body = $("impact-body");
   if (err) { body.innerHTML = `<div class="error">${err}</div>`; return; }
   let r;
-  try { r = await py.game("impact_preview", JSON.stringify(d)); }
+  try { r = await py.game("impact_preview", JSON.stringify(d), curProduct); }
   catch (e) { if (my === seq) body.innerHTML = `<div class="error">Preview failed: ${e.message}</div>`; return; }
   if (my !== seq || !body.isConnected) return;
   if (r.refused) { body.innerHTML = `<div class="error"><b>The engine would refuse this.</b><br>${r.refused.replace(/</g, "&lt;")}</div>`; return; }
@@ -304,14 +359,9 @@ async function refreshImpact(d, err) {
     ${(r.notes ?? []).map((n) => `<p class="note">${n}</p>`).join("")}`;
 }
 
-// Only what differs from the current set-up goes to the engine.
-export function collectDecisions() {
-  if (!view) return {};
-  const v = view, d = {}, line = lineOf(v);
-  const pbNew = basisOf("b-table", "b-m", "b-i"), rbNew = basisOf("r-table", "r-m", "r-i");
-  if (!same(pbNew, v.pricing_basis)) d.pricing_basis = pbNew;
-  if (!same(rbNew, v.reserving_basis)) d.reserving_basis = rbNew;
-  const pd = {};
+/** What differs for the product on screen. */
+function productChanges() {
+  const v = view, line = lineOf(v), pd = {}, out = {};
   const an = assumptionsNow();
   if (!same(an, line.assumptions)) pd.assumptions = an;
   const crit = { kind: $("c-kind").value, target: num("c-target"), rdr: line.criterion.rdr };
@@ -321,10 +371,26 @@ export function collectDecisions() {
   if (lw.some((x, i) => Math.abs(x - line.lapse_w[i]) > 1e-9)) pd.lapse_w = lw;
   if (num("p-scale") !== 1) pd.price_scale = num("p-scale");
   const byAge = priceAgeScale(v); if (byAge) pd.price_age_scale = byAge;
+  if (Object.keys(pd).length) out.pd = pd;
+  if ($("p-reviewable").checked !== !!line.reviewable) out.reviewable = $("p-reviewable").checked;
+  if (num("p-review") > 0) out.review = num("p-review") / 100;
+  return out;
+}
+
+// Only what differs from the current set-up goes to the engine.
+export function collectDecisions() {
+  if (!view) return {};
+  const v = view, d = {};
+  const pbNew = basisOf("b-table", "b-m", "b-i"), rbNew = basisOf("r-table", "r-m", "r-i");
+  if (!same(pbNew, v.pricing_basis)) d.pricing_basis = pbNew;
+  if (!same(rbNew, v.reserving_basis)) d.reserving_basis = rbNew;
   const aim = marketingAim(v); if (aim) d.marketing_age = aim;
-  if ($("p-reviewable").checked !== !!line.reviewable) d.reviewable = { [curProduct]: $("p-reviewable").checked };
-  if (num("p-review") > 0) d.review = { [curProduct]: num("p-review") / 100 };
-  if (Object.keys(pd).length) d.products = { [curProduct]: pd };
+  const all = { ...drafts, [curProduct]: productChanges() };
+  for (const [code, x] of Object.entries(all)) {
+    if (x.pd) (d.products ??= {})[code] = x.pd;
+    if (x.reviewable !== undefined) (d.reviewable ??= {})[code] = x.reviewable;
+    if (x.review !== undefined) (d.review ??= {})[code] = x.review;
+  }
   const ln = [...document.querySelectorAll(".pr-launch:checked")].map((x) => x.value);
   if (ln.length) d.launches = ln;
   if (num("m-budget") !== v.marketing_budget) d.marketing_budget = num("m-budget");
@@ -372,7 +438,8 @@ export function collectDecisions() {
     document.querySelectorAll(".fl-in").forEach((el) => { (fl[el.dataset.f] ??= {})[el.dataset.v] = parseFloat(el.value); });
     d.factor_loadings = fl;
   }
-  const research = [...document.querySelectorAll(".research:checked")].map((x) => x.value);
+  const picked = new Set([...document.querySelectorAll(".research:checked")].map((x) => x.value));
+  const research = v.choices.research.filter((x) => picked.has(x)); // the engine's order, however the cards are sorted
   if (research.length) d.buy_research = research;
   if ($("t-kind").value) d.reinsure = treatyDecision();
   if ($("d-note").value.trim()) d.note = $("d-note").value.trim();
@@ -383,5 +450,6 @@ export function collectDecisions() {
 export function openFeature(section, group, aid) {
   openSection(section);
   if (group && $(group)) $(group).open = true;
+  if (section === "projects") showResearch(group ?? "reports");
   if (aid && $("aid-" + aid)?.hidden) toggleAid(aid, ctx);
 }

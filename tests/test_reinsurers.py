@@ -11,10 +11,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from deathstrain.capital import scr_proxy
 from deathstrain.game_state import Decisions, Insurer, Treaty
 from deathstrain.reinsurance import apply_treaties
-from deathstrain.reinsurers import RA, Book, best_quote, kept_fraction, net_scr, quote, quotes, retained_amount, retention_limit, view_of
+from deathstrain.reinsurers import RA, Book, best_quote, kept_fraction, life_scr, net_scr, quote, quotes, retained_amount, retention_limit, view_of
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web" / "py"))
 import game_api  # noqa: E402
@@ -117,7 +116,7 @@ def test_a_quota_share_scales_the_scr_by_the_share_kept_plus_a_counterparty_char
 def test_surplus_caps_what_is_kept_at_the_line():
     a = arrays()
     r = net_scr([Treaty("surplus", retention=1_000_000)], 0, a["q_next"], a["S"], a["dsar"], a["product"], CODES, 4)
-    capped = scr_proxy(a["q_next"], a["dsar"] * np.minimum(1.0, 1_000_000 / a["S"]))
+    capped = life_scr(a["q_next"], a["dsar"] * np.minimum(1.0, 1_000_000 / a["S"]), 4)
     assert r["net"] == pytest.approx(capped)
 
 
@@ -125,7 +124,7 @@ def test_per_risk_xol_takes_the_layer_off_the_big_lives_only():
     a = arrays()
     r = net_scr([Treaty("xol_per_risk", retention=2_000_000, limit=4_000_000)], 0, a["q_next"], a["S"], a["dsar"], a["product"], CODES, 4)
     dn = np.maximum(a["dsar"] - np.minimum(np.maximum(a["S"] - 2_000_000, 0), 4_000_000), 0)
-    assert r["net"] == pytest.approx(scr_proxy(a["q_next"], dn)) and r["net"] < r["gross"]
+    assert r["net"] == pytest.approx(life_scr(a["q_next"], dn, 4)) and r["net"] < r["gross"]
 
 
 def test_aggregate_xol_gives_credit_and_a_treaty_not_yet_started_gives_none():
