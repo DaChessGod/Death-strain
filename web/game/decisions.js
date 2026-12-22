@@ -1,7 +1,8 @@
 // Claude-written. Decisions screen (docs/ui-plan.md, stage 4): Core/Advanced sections, change summary, a live impact preview
 // from engine calculations (game_api.impact_preview), key considerations, one "Run quarter" button. The draft is kept.
 import { $, F2, N, P, R, Rm, showError } from "./ui.js";
-import { RES_HELP, financingPanel, officePanel, projectsPanel, reinsurancePanel, reservingIntro, setTreatyApi, syncCox, syncTreaty, treatyDecision, wireTreatyFindings } from "./decisions-advanced.js";
+import { RES_HELP, financingPanel, officePanel, reinsurancePanel, reservingIntro, setTreatyApi, syncTreaty, treatyDecision, wireTreatyFindings } from "./decisions-advanced.js";
+import { projectsPanel, showResearch, syncCox, syncResearch, wireResearch } from "./research.js";
 import { aidButton, fillAids, livePricePanel, rescaleLive, resetLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
 import { bandLabel, marketingAimBlock, marketingAim, nichePriceBlock, priceAgeScale, syncAim, syncNichePrice } from "./decisions-niche.js";
 import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncRaise, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
@@ -140,7 +141,7 @@ export async function loadDecisions(pyWorker, force = false) {
     <button class="ghost" data-act="reset">Reset to current</button>
     <button data-act="run" id="run-btn">Run quarter →</button></div>`;
   const f = $("decisions-form");
-  setTreatyApi(py, view.step, view.findings); wireTreatyFindings(f, () => { syncHelp(); touched(); });
+  setTreatyApi(py, view.step, view.findings); wireTreatyFindings(f, () => { syncHelp(); touched(); }); wireResearch(f);
   f.oninput = f.onchange = (e) => { if (e.target.id === "p-product") { if (e.type === "change") switchProduct(e.target.value); return; } syncScale(e); if (e.target.id === "p-scale" || e.target.id === "p-scale-r") rescaleLive(num("p-scale")); if (e.target.id === "preset") { if (e.target.value) { applyPreset(e.target.value); $("preset-info").innerHTML = presetCard(e.target.value); e.target.value = ""; } } syncHelp(); touched(); };
   f.onclick = (e) => {
     if (e.target.closest("[data-act=reset]")) { drafts = {}; loadDecisions(py, true); return; }
@@ -161,6 +162,7 @@ export async function loadDecisions(pyWorker, force = false) {
   syncScale();
   syncHelp();
   touched();
+  showResearch();
 }
 
 // inside the Pricing tab but company-wide (basis), or not a decision at all (example picker, product picker)
@@ -283,7 +285,7 @@ function describe(d) {
   if (d.borrow_mortgage) out.push(`mortgage ${R(d.borrow_mortgage)}`); if (d.borrow_sub_loan) out.push(`sub loan ${R(d.borrow_sub_loan)}`);
   if (d.standby_limit !== undefined) out.push(`standby limit ${R(d.standby_limit)}`);
   if (d.dividend) out.push(`dividend ${R(d.dividend)}`); if (d.issue_shares) out.push(`issue shares ${R(d.issue_shares)}`);
-  if (d.projects) out.push("model upgrade project"); if (d.buy_research) out.push(`buy ${d.buy_research.join(", ")}`);
+  if (d.projects) out.push(...d.projects.map((x) => x.replaceAll("_", " "))); if (d.buy_research) out.push(`buy ${d.buy_research.join(", ")}`);
   if (d.reinsure) out.push(`reinsurance: ${d.reinsure[0].kind}`);
   for (const [c, on] of Object.entries(d.reviewable ?? {})) out.push(label(c) + (on ? "sell on reviewable terms" : "stop selling reviewable policies"));
   for (const [c, x] of Object.entries(d.review ?? {})) out.push(`${label(c)}raise reviewable premiums ${Math.round(x * 100)}%`);
@@ -299,6 +301,7 @@ function touched() {
   let d = {}, err = null;
   try { d = collectDecisions(); } catch (e) { err = e.message; }
   const lines = describe(d), n = Object.keys(d).filter((k) => k !== "note").length;
+  syncResearch(view, d);
   $("change-sum").textContent = n ? `${n} change${n > 1 ? "s" : ""}` : view.first_set_up ? "No changes: the starter plan will be applied" : "No changes: carry on as you are";
   const list = $("change-list"), hidden = lines.length - 6;
   const key = JSON.stringify([lines, allChanges]);
@@ -435,7 +438,8 @@ export function collectDecisions() {
     document.querySelectorAll(".fl-in").forEach((el) => { (fl[el.dataset.f] ??= {})[el.dataset.v] = parseFloat(el.value); });
     d.factor_loadings = fl;
   }
-  const research = [...document.querySelectorAll(".research:checked")].map((x) => x.value);
+  const picked = new Set([...document.querySelectorAll(".research:checked")].map((x) => x.value));
+  const research = v.choices.research.filter((x) => picked.has(x)); // the engine's order, however the cards are sorted
   if (research.length) d.buy_research = research;
   if ($("t-kind").value) d.reinsure = treatyDecision();
   if ($("d-note").value.trim()) d.note = $("d-note").value.trim();
@@ -446,5 +450,6 @@ export function collectDecisions() {
 export function openFeature(section, group, aid) {
   openSection(section);
   if (group && $(group)) $(group).open = true;
+  if (section === "projects") showResearch(group ?? "reports");
   if (aid && $("aid-" + aid)?.hidden) toggleAid(aid, ctx);
 }

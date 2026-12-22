@@ -23,7 +23,7 @@ from deathstrain.game_state import (
     OFFICE_SIZES, PROJECT_KINDS, RESEARCH_REPORTS, ROLES, STUDY_TEAMS, TEAMS, TREATY_KINDS, UNDERWRITING_LEVELS,
     BasisChoice, Decisions, PricingAssumptions, ProductDecision, ProfitCriterion, Treaty,
 )
-from deathstrain.operations import UW_UNITS
+from deathstrain.operations import TEAMS_FOR, UW_UNITS
 from deathstrain.policies import EXIT_REASONS
 from deathstrain.products import PRODUCTS
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
@@ -314,6 +314,7 @@ def setup_view() -> str:
         "research_bought": ops.research_bought, "project_queue": ops.project_queue,
         "queue_names": [p_.get("report") or k_ for k_, p_ in zip(ops.project_queue, ops.queue_payloads)],
         "reports_waiting": [p_["report"] for p_ in ops.queue_payloads if p_.get("report")],
+        "project_info": {"teams_for": TEAMS_FOR, "carry": ops.team_carry},
         "gates": {"alm_study": {"ok": "economic_scenarios" in ins.research_findings, "why": "" if "economic_scenarios" in ins.research_findings else "Buy the economic scenario report first: it shows whether the duration gap matters."}, "own_mortality_study": studies.mortality_gate(ins), "own_lapse_study": lapse_studies.lapse_gate(st, ins)},
         "cox": {"factors": {f: {"name": sp["name"], "how": sp["how"], "levels": [[val, lab] for val, lab in sp["levels"]], "terms": len(sp["levels"]) - (0 if f == "conditions" else 1)} for f, sp in factors.FACTORS.items()},
                 "min_deaths": factors.CA.min_deaths, "per_term": factors.CA.deaths_per_term, "have_deaths": float(((pol.insurer == ins.id) & (pol.exit_reason == EXIT_REASONS["death"])).sum()),
