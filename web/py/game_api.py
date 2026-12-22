@@ -30,7 +30,7 @@ from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insu
 from deathstrain import alm, programmes, factors, findings, lapse_studies, quarter_notes, reinsurers, studies
 from deathstrain.operations import crowding, trust
 from deathstrain.reinsurers import retention_limit
-from deathstrain.sim import quote_book, starter_price_list
+from deathstrain.sim import quote_book, savings_return, starter_price_list
 from deathstrain.shareholders import issue_price, max_dividend
 from deathstrain.overview import market_overview
 from deathstrain.preview import new_business_value, preview
@@ -362,7 +362,9 @@ def setup_view() -> str:
             "sub_spreads": list(oa.sub_spreads), "sub_cap": oa.sub_cap, "sub_years": oa.sub_years, "standby_fee": oa.standby_fee, "standby_min_cover": oa.standby_min_cover,
             "maintenance": oa.maintenance, "property_growth": oa.property_growth, "sell_cost": oa.sell_cost, "launch_cover": oa.launch_cover,
             "scr": ins.scr, "year_start": st.step % st.config.steps_per_year == 0},
-        "ops_info": {"adstock": ins.adstock, "adstock_keep": oa.adstock_keep, "price_index": _rates.price_index(st), "trust": trust(ins, st.step, st.config.dt, oa),
+        "capital": capital_view(st, ins),
+        "endowment": {"savings_return": savings_return(st, st.step), "pricing_interest": w.sim.end_interest, "savings_fee": w.sim.savings_fee, "savings_tax": w.sim.savings_tax},
+        "ops_info": {"trust_next_year": trust(ins, st.step + st.config.steps_per_year, st.config.dt, oa), "crowd_norm": oa.crowd_norm, "adstock": ins.adstock, "adstock_keep": oa.adstock_keep, "price_index": _rates.price_index(st), "trust": trust(ins, st.step, st.config.dt, oa),
                      "crowding": crowding(ins, [i for i in st.insurers.values() if i.status == "active"], oa), "review_guarantee_years": oa.review_guarantee_years, "review_max": oa.review_max, "pool": pool, "marketing_m0": oa.marketing_m0, "brand_b0": oa.brand_b0, "brand_build": oa.brand_build, "brand_decay": oa.brand_decay, "brand_lift_direct": oa.brand_lift_direct, "brand_lift_broker": oa.brand_lift_broker, "reach_broker": list(w.market.reach_broker), "reach_direct": list(w.market.reach_direct),
                      "direct_old_age": w.market.direct_old_age, "direct_old_factor": w.market.direct_old_factor, "broker_pref": w.market.broker_pref,
                      "grad_output": oa.grad_output, "inflation": oa.inflation, "uw_capacity": oa.uw_capacity, "ops_capacity": oa.ops_capacity, "outsource_fee": oa.outsource_fee,
@@ -373,6 +375,22 @@ def setup_view() -> str:
         "shares": {"price": ins.shareholding.price, "shares": ins.shareholding.shares, "max_dividend": max_dividend(ins),
                    "issue_price": issue_price(ins), "dividend_allowed_now": st.step % st.config.steps_per_year == 0 and len(ins.shareholding.ev_history) >= 2},
     })
+
+
+def capital_view(st, ins) -> dict:
+    """What makes up the SCR after the last quarter and which rule sets it (empty parts before the first quarter)."""
+    s = st.world.sim
+    p = ins.scr_parts
+    out = {"scr": ins.scr, "floor": s.scr_floor, "expense_share": s.scr_expense_floor, "parts": {}, "rule": "floor"}
+    if not p:
+        return out
+    risks = math.sqrt(p.get("scr", 0.0) ** 2 + p.get("interest", 0.0) ** 2 + p.get("expense", 0.0) ** 2) + p.get("operational", 0.0)
+    minimum = p.get("minimum", 0.0)
+    out["parts"] = {"claims": p.get("scr", 0.0), "interest": p.get("interest", 0.0), "expense": p.get("expense", 0.0), "operational": p.get("operational", 0.0),
+                    "gross_claims": p.get("gross", 0.0), "counterparty": p.get("counterparty", 0.0)}
+    out["risks"], out["minimum"] = risks, minimum
+    out["rule"] = "risks" if risks >= minimum else "floor" if minimum <= s.scr_floor else "expenses"
+    return out
 
 
 def uw_stats(st, ins) -> dict:

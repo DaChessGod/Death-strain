@@ -5,7 +5,12 @@ Claude-assisted (22 Dec 2026). Logged in docs/AUTHORSHIP.md.
 """
 
 import dataclasses
+import json
 import math
+import sys
+from pathlib import Path
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -134,3 +139,19 @@ def test_players_see_year_on_year_inflation():
     s = game()
     assert rates.inflation_yoy(s, 2) == rates.inflation(s, 2)
     assert rates.inflation_yoy(s, 8) == pytest.approx(rates.price_index(s, 8) / rates.price_index(s, 4) - 1)
+
+
+def test_decisions_page_gets_the_capital_and_endowment_facts():
+    """Stage 2D: setup_view says what makes up the SCR, which rule sets it, and what savings pay an endowment buyer."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web" / "py"))
+    import game_api
+
+    game_api.new_game(json.dumps({"n_lives": 20_000, "seed": 1}))
+    v = json.loads(game_api.setup_view())
+    assert v["capital"]["parts"] == {} and v["capital"]["rule"] == "floor"
+    assert v["endowment"]["savings_return"] * 200 == pytest.approx(round(v["endowment"]["savings_return"] * 200))
+    assert v["ops_info"]["trust_next_year"] > v["ops_info"]["trust"]
+    game_api.step("{}")
+    c = json.loads(game_api.setup_view())["capital"]
+    assert c["rule"] in ("risks", "floor", "expenses")
+    assert c["scr"] == pytest.approx(max(c["risks"], c["minimum"]))

@@ -6,6 +6,7 @@ import { projectsPanel, showResearch, syncCox, syncResearch, wireResearch } from
 import { aidButton, fillAids, livePricePanel, rescaleLive, resetLive, toggleAid, updateLive, wireLive } from "./decisions-aids.js";
 import { bandLabel, marketingAimBlock, marketingAim, nichePriceBlock, priceAgeScale, syncAim, syncNichePrice } from "./decisions-niche.js";
 import { distributionPanel, marketingPanel, staffingPanel, syncMarketing, syncRaise, syncStudy, syncUnderwriting, underwritingPanel } from "./decisions-tabs.js";
+import { capitalCard, coverRisesBlock, endowmentInterestField, leverReach } from "./decisions-growth.js";
 import { INTEREST_HELP, LAPSE_HELP, REVIEWABLE_HELP, REVIEW_HELP, MULT_HELP, NOTE_HELP, RATE_CARD, RULE, RULE_HELP, SCALE_HELP, TIP, costTip, presetCard, presetHelp, q, ruleHint, startDecisionsTour, tableHelp, tip } from "./decisions-help.js";
 
 const num = (id) => parseFloat($(id).value);
@@ -19,7 +20,7 @@ const ADV = [["reserving", "Reserving basis"], ["reinsurance", "Reinsurance"], [
 const HINTS = {
   pricing: ["A higher price or margin raises profit on each policy but sells less: the share preview shows the market's reaction if rivals keep their rates.",
     "Policies keep the premium they were sold at. After set-up a price change is a project that waits for a free actuary.", "Cheaper than rivals fills the book fast, and thin margins can lose money on every policy. Check the NPV."],
-  marketing: ["Marketing reaches more shoppers on the direct channel; it is a cost every quarter whether or not it sells.", "Spending far beyond what your underwriters can process just turns buyers away."],
+  marketing: ["Marketing builds up: steady spending reaches more than one big quarter, and it is a cost every quarter whether or not it sells.", "Spending far beyond what your underwriters can process just turns buyers away."],
   distribution: ["Brokers reach more of the market but take commission. Direct is cheaper per policy but reaches fewer people.", "A broker agreement costs a one-off fee."],
   underwriting: ["Full underwriting screens out bad risks but takes underwriter time and costs for medical evidence.", "Simplified is fast and cheap, but you will see more claims than your table expects: watch A/E."],
   staffing: ["Underwriters and operations staff set how many applications you can process. Actuaries run your pricing, reserving and product projects.", "Hires arrive next quarter and cost a recruitment fee. Letting people go costs severance."],
@@ -60,7 +61,7 @@ function pricingBody() {
           <label data-tip="${tip(costTip("e"))}"><span>Renewal expense per policy ${q(costTip("e"))}</span> ${U(`<input id="p-e" type="number" value="${a.renewal_expense}">`, "R a year")}</label>
           <label data-tip="${tip(costTip("f"))}"><span>Claim expense ${q(costTip("f"))}</span> ${U(`<input id="p-f" type="number" value="${a.claim_expense}">`, "R per claim")}</label>
           <label data-tip="${tip(costTip("c0"))}"><span>Initial commission ${q(costTip("c0"))}</span> ${U(`<input id="p-c0" type="number" step="0.01" value="${a.commission_initial}">`, "× premium")}</label>
-          <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label></div>${aidButton("costs", "📊 What do costs and commission really look like?")}</details>
+          <label data-tip="${tip(costTip("cr"))}"><span>Renewal commission ${q(costTip("cr"))}</span> ${U(`<input id="p-cr" type="number" step="0.01" value="${a.commission_renewal}">`, "× premium")}</label>${endowmentInterestField(v, a, curProduct)}</div>${aidButton("costs", "📊 What do costs and commission really look like?")}</details>
         <details class="grp" id="grp-basis"><summary>Pricing basis <span class="note">mortality table, multiplier, interest</span></summary><div id="tr-pins-pricing"></div><div class="grid">
           <label><span>Pricing table ${q(tableHelp(pb.table))}</span> <select id="b-table">${opt(v.bases, pb.table)}</select></label>
           <label data-tip="${tip(MULT_HELP)}"><span><button type="button" class="ghost linkbtn" data-aid="mult" aria-expanded="false">Multiplier m (scales mortality rates) ▾</button></span> ${U(`<input id="b-m" type="number" step="0.01" value="${pb.multiplier}">`, "× table")}</label>
@@ -72,6 +73,7 @@ function pricingBody() {
           <div id="tr-pins-lapses"></div><div class="grid" id="p-lw-box" data-tip="${tip("<b>Lapse rates in your profit test</b><p>The share of policies you assume lapse in policy year 1, year 2 and year 3 onwards. Used only when 'Allow for lapses in pricing' is ticked. Buy the lapse study to see what the market and your own book show.</p>")}">
             ${[0, 1, 2].map((i) => `<label><span>Lapse rate, year ${i + 1}${i === 2 ? "+" : ""}</span> ${U(`<input id="p-lw${i}" type="number" step="0.01" min="0" max="0.95" value="${line.lapse_w[i]}">`, "a year")}</label>`).join("")}</div>
           <div class="note tbl-info" id="c-info"></div>${aidButton("profit", "📊 Where my policy stands against this rule")}</details>
+        ${coverRisesBlock(v, line, curProduct)}
         <details class="grp" id="grp-review"><summary>Reviewable premiums <span class="note">start cheaper, raise later</span></summary><div style="display:flex;flex-direction:column;gap:.6rem;margin:.5rem 0">
           <label class="inline" data-tip="${tip(REVIEWABLE_HELP)}"><input id="p-reviewable" type="checkbox" ${line.reviewable ? "checked" : ""}> Sell new policies on reviewable terms ${q(REVIEWABLE_HELP)}</label>
           <label data-tip="${tip(REVIEW_HELP)}"><span>Raise in-force premiums ${q(REVIEW_HELP)}</span> ${U(`<input id="p-review" type="number" min="0" max="${v.ops_info.review_max * 100}" step="1" value="0" style="width:5rem" ${line.review_ok_now ? "" : "disabled"}>`, "% (once a year)")}</label></div>
@@ -103,7 +105,7 @@ export async function loadDecisions(pyWorker, force = false) {
     <div class="lev-grid">
       <div class="lev"><label for="p-margin-r" data-explain="margin" data-tip="${tip(TIP.margin)}">Margin (loading) ${q(TIP.margin)}</label><div class="lev-row"><input id="p-margin-r" type="range" min="0" max="0.5" step="0.01" value="${a.margin}">
         ${U(`<input id="p-margin" type="number" step="0.01" value="${a.margin}" style="width:5rem">`, "× premium")}</div><div class="note" id="margin-pct"></div></div>
-      <div class="lev"><label for="m-budget" data-explain="marketing" data-tip="${tip(TIP.marketing)}">Marketing budget ${q(TIP.marketing)}</label><div class="lev-row">${U(`<input id="m-budget" type="number" step="100000" value="${v.marketing_budget}" style="width:9rem">`, "R a quarter")}</div></div>
+      <div class="lev"><label for="m-budget" data-explain="marketing" data-tip="${tip(TIP.marketing)}">Marketing budget ${q(TIP.marketing)}</label><div class="lev-row">${U(`<input id="m-budget" type="number" step="100000" value="${v.marketing_budget}" style="width:9rem">`, "R a quarter")}</div><div class="note" id="lever-reach"></div></div>
       <div class="lev"><label data-tip="${tip(TIP.channels)}">Distribution channels ${q(TIP.channels)}</label><div class="lev-row">
         <label class="inline" data-tip="${tip(TIP.broker)}"><input id="ch-broker" type="checkbox" ${v.channels_on.broker ? "checked" : ""}> Broker ${v.broker_agreement_step < 0 ? "(needs agreement)" : ""}</label>
         <label class="inline" data-tip="${tip(TIP.direct)}"><input id="ch-direct" type="checkbox" ${v.channels_on.direct ? "checked" : ""}> Direct</label></div></div>
@@ -133,6 +135,7 @@ export async function loadDecisions(pyWorker, force = false) {
     <aside class="dec-side">
       <div class="card" id="considerations"></div>
       <div class="card" id="impact"><div class="hd"><h3>Impact preview</h3><span class="note">expected</span></div><div id="impact-body" class="note">Calculating…</div></div>
+      ${capitalCard(v)}
     </aside>
   </div>
   <div class="card actions" style="display:flex;gap:1rem;align-items:center;margin-top:1rem;position:sticky;bottom:.5rem">
@@ -174,7 +177,7 @@ const setValue = (el, x) => { if (el.type === "checkbox") el.checked = x; else e
 /** Show another product's pricing. What was typed for this one is kept and still runs with the quarter. */
 function switchProduct(code) {
   const mine = productChanges();
-  if (mine.pd || mine.reviewable !== undefined || mine.review !== undefined) drafts[curProduct] = { ...mine, fields: Object.fromEntries(productFields().map((el) => [el.id, valueOf(el)])) };
+  if (mine.pd || mine.reviewable !== undefined || mine.review !== undefined || mine.escalate !== undefined) drafts[curProduct] = { ...mine, fields: Object.fromEntries(productFields().map((el) => [el.id, valueOf(el)])) };
   else delete drafts[curProduct];
   const open = [...$("pricing-body").querySelectorAll("details.grp[open]")].map((g) => g.id);
   const basis = ["b-table", "b-m", "b-i"].map((id) => $(id).value);
@@ -191,7 +194,7 @@ function switchProduct(code) {
 /** Table descriptions and the profit-rule hint follow what is selected. */
 function syncHelp() {
   for (const [sel, box] of [["b-table", "b-table-info"], ["r-table", "r-table-info"]]) if ($(sel)) $(box).innerHTML = tableHelp($(sel).value);
-  syncMarketing(view); syncAim(view); syncNichePrice(view, ctx?.mk, curProduct); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty(); syncCox();
+  leverReach(view); syncMarketing(view); syncAim(view); syncNichePrice(view, ctx?.mk, curProduct); syncUnderwriting(view); syncStudy(view); syncRaise(view); syncTreaty(); syncCox();
   if ($("c-kind")) { $("c-info").innerHTML = ruleHint($("c-kind").value); $("c-target-q").innerHTML = q(ruleHint($("c-kind").value)); const u = { margin: "of premium", npv: "rand", irr: "a year", payback: "years" }[$("c-kind").value]; $("c-target").nextElementSibling.textContent = u; $("c-target").step = $("c-kind").value === "npv" ? "1000" : $("c-kind").value === "payback" ? "1" : "0.01"; }
 }
 
@@ -250,7 +253,7 @@ export function openSection(id) {
 }
 
 const assumptionsNow = () => ({ initial_expense: num("p-I"), renewal_expense: num("p-e"), claim_expense: num("p-f"),
-  commission_initial: num("p-c0"), commission_renewal: num("p-cr"), margin: num("p-margin") });
+  commission_initial: num("p-c0"), commission_renewal: num("p-cr"), margin: num("p-margin"), interest: $("p-end-i") ? num("p-end-i") / 100 : lineOf(view).assumptions.interest });
 const basisOf = (t, m, i) => ({ table: $(t).value, multiplier: num(m), interest: num(i) });
 
 /** One readable line per change, for the summary under the form. */
@@ -289,6 +292,7 @@ function describe(d) {
   if (d.reinsure) out.push(`reinsurance: ${d.reinsure[0].kind}`);
   for (const [c, on] of Object.entries(d.reviewable ?? {})) out.push(label(c) + (on ? "sell on reviewable terms" : "stop selling reviewable policies"));
   for (const [c, x] of Object.entries(d.review ?? {})) out.push(`${label(c)}raise reviewable premiums ${Math.round(x * 100)}%`);
+  for (const [c, on] of Object.entries(d.escalate ?? {})) out.push(label(c) + (on ? "new cover rises with inflation" : "new cover stays fixed"));
   if (d.retention_programme !== undefined) out.push(`retention programme ${d.retention_programme ? "on" : "off"}`);
   if (d.asset_strategy) out.push(`asset strategy: ${d.asset_strategy}`);
   if (d.brand_campaign) out.push(`brand campaign ${R(d.brand_campaign)}`);
@@ -363,6 +367,7 @@ async function refreshImpact(d, err) {
 function productChanges() {
   const v = view, line = lineOf(v), pd = {}, out = {};
   const an = assumptionsNow();
+  if ($("p-end-i") && Math.abs(an.interest - (line.assumptions.interest ?? v.endowment.pricing_interest)) < 1e-9) an.interest = line.assumptions.interest; // unchanged
   if (!same(an, line.assumptions)) pd.assumptions = an;
   const crit = { kind: $("c-kind").value, target: num("c-target"), rdr: line.criterion.rdr };
   if (!same(crit, line.criterion)) pd.criterion = crit;
@@ -374,6 +379,7 @@ function productChanges() {
   if (Object.keys(pd).length) out.pd = pd;
   if ($("p-reviewable").checked !== !!line.reviewable) out.reviewable = $("p-reviewable").checked;
   if (num("p-review") > 0) out.review = num("p-review") / 100;
+  if ($("p-escalate") && $("p-escalate").checked !== !!line.escalate) out.escalate = $("p-escalate").checked;
   return out;
 }
 
@@ -390,6 +396,7 @@ export function collectDecisions() {
     if (x.pd) (d.products ??= {})[code] = x.pd;
     if (x.reviewable !== undefined) (d.reviewable ??= {})[code] = x.reviewable;
     if (x.review !== undefined) (d.review ??= {})[code] = x.review;
+    if (x.escalate !== undefined) (d.escalate ??= {})[code] = x.escalate;
   }
   const ln = [...document.querySelectorAll(".pr-launch:checked")].map((x) => x.value);
   if (ln.length) d.launches = ln;
