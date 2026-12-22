@@ -205,3 +205,14 @@ def test_full_mode_is_one_constant(monkeypatch):
 def test_an_old_save_is_refused_with_a_plain_message():
     with pytest.raises(ValueError, match="older version of the game"):
         game_api.load_save(json.dumps({"version": 1, "config": {}, "history": []}))
+
+
+def test_setup_view_shows_team_workload_and_finished_projects():
+    game_api.new_game(json.dumps({"seed": 1, "n_lives": 20_000}))
+    assert json.loads(game_api.setup_view())["work"]["played"] is False
+    game_api.step("{}")
+    game_api.step(json.dumps({"projects": ["model_upgrade"], "buy_research": ["expense_survey"]}))
+    w = json.loads(game_api.setup_view())["work"]
+    assert w["played"] and w["teams"]["used"] == {"valuation": 1, "pricing": 0, "product": 0} and "underwriters" in w["use"]
+    assert [x["kind"] for x in w["done"][0]["items"]] == ["model_upgrade"]
+    assert [(x["kind"], x["name"], x["ahead"]) for x in w["queue"]] == [("report", "expense_survey", 0)]

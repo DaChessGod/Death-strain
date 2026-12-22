@@ -377,3 +377,12 @@ details.team .chips { display: flex; gap: .4rem; flex-wrap: wrap; } .chip { font
 .rx-req { display: flex; flex-wrap: wrap; gap: .3rem; }
 .rx details { font-size: .8rem; color: var(--muted); } .rx summary { cursor: pointer; } .rx details p { margin: .35rem 0; }
 .rx-extra { display: flex; flex-wrap: wrap; gap: .3rem .7rem; align-items: center; font-size: .8rem; color: var(--muted); } .rx-extra.grid { display: grid; } .rx-extra input[type=number] { max-width: 9rem; }
+
+/* Staffing: team workload bars and project lists */
+.teamload { flex-basis: 100%; display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; font-size: .8rem; color: var(--muted); }
+.teamload-track { width: 14rem; max-width: 40%; height: .55rem; border-radius: 99px; background: var(--line); overflow: hidden; }
+.teamload-track i { display: block; height: 100%; background: var(--teal); }
+.teamload.load-warn .teamload-track i { background: var(--warn); } .teamload.load-bad .teamload-track i { background: var(--bad); } .teamload.load-bad { color: var(--fg); }
+.team-next { margin: .2rem 0 .6rem; }
+details.worklist { border: 1px solid var(--line2); border-radius: 8px; margin: .5rem 0; padding: .55rem .8rem; }
+details.worklist > summary { cursor: pointer; font-weight: 600; }

@@ -305,6 +305,7 @@ def setup_view() -> str:
         "pricing_basis": ins.pricing_basis, "reserving_basis": ins.reserving_basis, "bases": list(w.bases),
         "products": pl, "launchable": _launchable(st, ins), "channels_on": ins.channels_on, "marketing_budget": ins.marketing_budget, "marketing_age": ins.marketing_age, "age_bands": AGE_BANDS, "brand_budget": ins.brand_budget, "awareness": ins.awareness,
         "staffing": staffing_view(st, ins),
+        "work": work_view(st, ins),
         "uw_stats": uw_stats(st, ins),
         "staff": ops.staff, "hires_arriving": ops.hires_arriving, "hire_arrives": _quarter_label(st, st.step - st.start_step + 1), "uw_menu": ops.uw_menu, "rating": ops.rating,
         "office": {"size": ops.office_size, "owned": ops.office_owned, "moving_to": ops.office_move_to,
@@ -473,6 +474,25 @@ def rate_view() -> str:
     })
 
 
+def work_view(st, ins) -> dict:
+    """How busy each team was last quarter, the projects under way and the finished ones (Staffing tab)."""
+    from deathstrain.operations import forecast_projects, project_name
+    ops, spy = ins.operations, st.config.steps_per_year
+    r = G["market"].last_reports.get(PLAYER)
+    when = forecast_projects(ops, st.step, spy, st.world.ops)
+    return {
+        "played": r is not None,
+        "teams": r.project_work if r else {},
+        "use": {k: (None if v != v else v) for k, v in r.capacity_use.items()} if r else {},
+        "lost_sales": r.lost_sales if r else 0,
+        "next_year_end": (st.step + 1) % spy == 0,
+        "queue": [{"kind": k, "name": project_name(p), "waited": st.step - p["queued"], "ahead": ahead, "team": team}
+                  for k, p, (ahead, team) in zip(ops.project_queue, ops.queue_payloads, when)],
+        "launching": [{"code": c, "countdown": ln.launch_countdown} for c, ln in ins.products.items() if ln.status == "launching"],
+        "done": [{"year": row["year"], "q": row["q"], "items": row["projects_done"]} for row in G["log"] if row["projects_done"]],
+    }
+
+
 def profit_of(r) -> float:
     """Operating profit of one quarter before tax: cash result less the change in reserves (as at year end)."""
     return (r.premiums + r.investment_income - r.claims_paid - r.commission - r.expenses - r.overhead
@@ -542,6 +562,7 @@ def _log(reports, state) -> None:
         "industry_share": float(np.mean([reports[k].market_share for k in rivals])) if rivals else None,
         "top_rival_share": max((reports[k].market_share for k in rivals), default=None),
         "new_business": float(sum(r.new_business)), "lost_sales": r.lost_sales,
+        "projects_done": [d for d in r.project_work.get("done", []) if d["final"]],
     })
 
 

@@ -660,6 +660,7 @@ class Report:
     capacity_use: dict[str, float] = field(default_factory=dict)  # underwriter and operations use, 0..
     projects_completed: list[str] = field(default_factory=list)
     projects_waiting: list[tuple[str, int]] = field(default_factory=list)  # (kind, steps waited)
+    project_work: dict = field(default_factory=dict)  # actuarial teams: slots, used, year_end, done (operations.run_projects)
     reserves_start: float = 0.0
     reserves_end: float = 0.0
     free_assets_start: float = 0.0

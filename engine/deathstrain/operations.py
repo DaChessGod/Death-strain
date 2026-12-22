@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from deathstrain.game_state import (
@@ -509,33 +511,74 @@ def queue_project(ins: Insurer, kind: str, payload: dict, k: int) -> None:
 TEAMS_FOR = {"default": ("pricing", "valuation"), "reserving_basis": ("valuation",), "own_mortality_study": ("valuation",), "own_lapse_study": ("pricing",), "cox_model": ("pricing", "valuation"), "factor_pricing": ("pricing",), "alm_study": ("valuation",), "automated_uw": ("product", "pricing", "valuation"), "claims_management": ("product", "pricing", "valuation"), "digital_platform": ("product", "pricing", "valuation"), "brand_campaign": ("product", "pricing", "valuation"), "treaty_renegotiation": ("pricing", "valuation"), "launch": ("product", "valuation")}
 
 
-def run_projects(ins: Insurer, k: int, spy: int, apply, oa: OpsAssumptions) -> tuple[list[str], list[tuple[str, int]]]:
-    """Give each actuary one project this step, first come first served. Valuation actuaries are
-    generalists except in Q4, when the year-end valuation takes them. `apply(payload)` carries out a
-    finished project. Returns (finished kinds, waiting (kind, steps waited))."""
-    ops = ins.operations
+def project_name(payload: dict) -> str:
+    """What a queued project is about, where the kind alone does not say: the report, or the product(s)."""
+    return payload.get("report") or payload.get("code") or ", ".join(payload.get("products") or ())
+
+
+def _assign(ops, k: int, spy: int, oa: OpsAssumptions) -> tuple[list[str | None], dict[str, int], dict[str, float]]:
+    """Share this step's actuary time over the queue, first come first served, without changing anything. Returns the team
+    that takes each queued project (None: it waits), the whole projects each team can do, and the part-projects carried."""
     year_end = (k + 1) % spy == 0
-    free = {}
+    slots, carry = {}, {}
     for team in TEAMS:
         if team == "valuation" and year_end:
-            free[team] = 0  # the year-end valuation takes the team's quarter
+            slots[team], carry[team] = 0, ops.team_carry[team]  # the year-end valuation takes the team's quarter
             continue
         total = ops.team_carry[team] + team_capacity(ops, oa, team)
-        free[team] = int(total + 1e-9)
-        ops.team_carry[team] = total - free[team] if ops.staff[f"actuary_{team}"] >= 1 else 0.0
-    done, keep_kinds, keep_payloads = [], [], []
-    for kind, payload in zip(ops.project_queue, ops.queue_payloads):
+        slots[team] = int(total + 1e-9)
+        carry[team] = total - slots[team] if ops.staff[f"actuary_{team}"] >= 1 else 0.0
+    free, taken = dict(slots), []
+    for kind in ops.project_queue:
         team = next((t for t in TEAMS_FOR.get(kind, TEAMS_FOR["default"]) if free[t] > 0), None)
+        if team is not None:
+            free[team] -= 1
+        taken.append(team)
+    return taken, slots, carry
+
+
+def run_projects(ins: Insurer, k: int, spy: int, apply, oa: OpsAssumptions, work: dict | None = None) -> tuple[list[str], list[tuple[str, int]]]:
+    """Give each actuary one project this step, first come first served. Valuation actuaries are
+    generalists except in Q4, when the year-end valuation takes them. `apply(payload)` carries out a
+    finished project. Returns (finished kinds, waiting (kind, steps waited)). `work`, if given, is
+    filled with who did what (for the Staffing page)."""
+    ops = ins.operations
+    taken, slots, ops.team_carry = _assign(ops, k, spy, oa)
+    if work is not None:
+        work.update(slots=slots, used={t: taken.count(t) for t in TEAMS}, year_end=(k + 1) % spy == 0,
+                    done=[{"kind": kind, "name": project_name(p), "team": t, "final": bool(p.get("final", True))}
+                          for kind, p, t in zip(ops.project_queue, ops.queue_payloads, taken) if t is not None])
+    done, keep_kinds, keep_payloads = [], [], []
+    for kind, payload, team in zip(ops.project_queue, ops.queue_payloads, taken):
         if team is None:
             keep_kinds.append(kind)
             keep_payloads.append(payload)
             continue
-        free[team] -= 1
         done.append(kind)
         if payload.get("final", True):
             apply(payload)
     ops.project_queue, ops.queue_payloads = keep_kinds, keep_payloads
     return done, [(kd, k - p["queued"]) for kd, p in zip(keep_kinds, keep_payloads)]
+
+
+def forecast_projects(ops, k: int, spy: int, oa: OpsAssumptions, horizon: int = 12) -> list[tuple[int | None, str | None]]:
+    """When each queued project should be worked on, if nobody leaves or qualifies and people already hired arrive:
+    (quarters from now, 0 = the next one run, team), in queue order; (None, None) beyond the horizon."""
+    staff = {r: ops.staff[r] + ops.hires_arriving.get(r, 0) for r in ops.staff}
+    sim = SimpleNamespace(staff=staff, study=ops.study, tenure=ops.tenure, office_size=ops.office_size,
+                          team_carry=dict(ops.team_carry), project_queue=list(ops.project_queue))
+    left = list(range(len(ops.project_queue)))
+    out: list[tuple[int | None, str | None]] = [(None, None)] * len(left)
+    for ahead in range(horizon):
+        if not left:
+            break
+        taken, _, sim.team_carry = _assign(sim, k + ahead, spy, oa)
+        for i, t in zip(left, taken):
+            if t is not None:
+                out[i] = (ahead, t)
+        left = [i for i, t in zip(left, taken) if t is None]
+        sim.project_queue = [ops.project_queue[i] for i in left]
+    return out
 
 
 # ---------------------------------------------------------------------------

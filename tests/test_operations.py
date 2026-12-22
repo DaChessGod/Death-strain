@@ -621,3 +621,17 @@ def test_marketing_aim_must_add_to_one():
     from deathstrain.game_state import Decisions
     with pytest.raises(ValueError):
         Decisions(marketing_age=(0.5, 0.5, 0.5, 0)).check()
+
+
+def test_project_forecast_matches_what_the_team_then_does():
+    from deathstrain.operations import forecast_projects
+    s = game()
+    go(s)
+    ins = s.insurers["You"]
+    r = go(s, Decisions(products={"level_term": _new_prices(s, 1.1)}, reserving_basis=BasisChoice("SA85-90 light", 1.1)))
+    assert r.project_work["used"] == {"valuation": 1, "pricing": 0, "product": 0}  # the only actuary takes the reprice
+    assert r.project_work["done"] == [{"kind": "reprice", "name": "level_term", "team": "valuation", "final": True}]
+    queue = list(ins.operations.project_queue)
+    assert forecast_projects(ins.operations, s.step, 4, s.world.ops) == [(0, "valuation")]
+    assert ins.operations.project_queue == queue  # the forecast changes nothing
+    assert go(s).project_work["done"][0]["team"] == "valuation"
