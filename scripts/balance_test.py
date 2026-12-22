@@ -10,12 +10,12 @@ The strategies are scripted, so they show direction: real players will find tric
   starter   never touches a setting after the recommended start
   steady    10% margin, hires to match demand, never reprices
   skilled   prices on real expenses, reprices yearly from its own deaths, buys excess-of-loss reinsurance,
-            launches an endowment once it has two years behind it and a cover ratio of 2
+            launches an endowment as soon as it qualifies
   reckless  steady, plus every launch as early as it is allowed
   random    changes price, marketing and staff at random
-  endow     steady, plus an endowment launched on day one
-  funeral   steady, plus funeral cover launched on day one
-  dec_term  steady, plus decreasing term launched on day one
+  endow     steady, plus an endowment launched as early as it is allowed
+  funeral   steady, plus funeral cover launched as early as it is allowed
+  dec_term  steady, plus decreasing term launched as early as it is allowed
 
 Claude-assisted (22 Dec 2026). Logged in docs/AUTHORSHIP.md.
 """
@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "engine"), str(ROOT), str(ROOT / "web" / "py")]
 
 import game_api as api  # noqa: E402
+from deathstrain import launches  # noqa: E402
 from deathstrain import rates  # noqa: E402
 
 PLAYER = api.PLAYER
@@ -72,16 +73,43 @@ def hires(market) -> dict:
     return out
 
 
+def pursue(d: dict, market, wanted: tuple) -> None:
+    """Launch the next wanted product as soon as its rules allow (hiring the actuaries it needs), and sell it once approved."""
+    st = market.state
+    ins = st.insurers[PLAYER]
+    ready = [c for c, line in ins.products.items() if line.status == "ready"]
+    if ready:
+        d["start_sales"] = ready
+    code = next((c for c in wanted if c not in ins.products and c not in ins.launches), None)
+    if code is None or launches.under_way(ins):
+        return
+    missing = [q for q in launches.requirements(st, ins, code, st.step) if not q["ok"]]
+    if not missing:
+        d["launches"] = [code]
+    elif all(q["key"] in launches.ROLE_NAMES for q in missing):
+        need = {q["key"]: 1 for q in missing if not ins.operations.hires_arriving[q["key"]]}
+        if need:
+            d["hire"] = {**d.get("hire", {}), **need}
+            d.pop("move_office_to", None)
+
+
 def steady(launch: tuple = ()):
     def play(i, market):
         if i:
             return hires(market)
         d = {"products": {"level_term": {"assumptions": ASSUMPTIONS}}, "marketing_budget": 1_000_000, "sign_broker": True,
              "channels_on": {"broker": True, "direct": True}, "move_office_to": "large"}
-        if launch:
-            d["launches"] = list(launch)
         return d
-    return play
+
+    if not launch:
+        return play
+
+    def with_launches(i, market):
+        d = play(i, market)
+        if i:
+            pursue(d, market, launch)
+        return d
+    return with_launches
 
 
 def skilled():
@@ -106,9 +134,7 @@ def skilled():
             d["pricing_basis"] = basis(memory["m"])
             d["products"] = {c: {"assumptions": assumptions} for c, line in ins.products.items()
                              if line.status == "live" and c in ("level_term", "decreasing_term")}
-        if ("endowment" not in ins.products and i >= 8 and ins.status == "active" and ins.cover_ratio >= 2.0
-                and "launch" not in ins.operations.project_queue):  # only once it can afford it (launch gates: stage 2B)
-            d["launches"] = ["endowment"]
+        pursue(d, market, ("endowment",))  # only once it qualifies: the launch rules ask for two years' trading and a cover ratio of 2
         return d
     return play
 
@@ -140,12 +166,9 @@ def reckless():
     base = steady()
 
     def play(i, market):
-        ins = market.state.insurers[PLAYER]
         d = base(i, market)
-        wanted = [c for c in ("funeral", "decreasing_term", "endowment") if c not in ins.products]
-        busy = "launch" in ins.operations.project_queue or any(ln.status == "launching" for ln in ins.products.values())
-        if wanted and not busy and ins.status == "active" and ins.cover_ratio >= market.state.world.ops.launch_cover:
-            d["launches"] = wanted[:1]
+        if i:
+            pursue(d, market, ("funeral", "decreasing_term", "endowment"))
         return d
     return play
 
@@ -246,7 +269,7 @@ def report(games: list[dict], quarters: int) -> str:
                 both = sorted(set(by[launch]) & set(by["steady"]))
                 base = mean([value(by["steady"][s], quarters) for s in both])
                 got = mean([value(by[launch][s], quarters) for s in both])
-                check(f"Gain from launching {launch} on day one", f"{got / base:.1f}x" if base else "steady is worth nothing",
+                check(f"Gain from launching {launch} early", f"{got / base:.1f}x" if base else "steady is worth nothing",
                       "under 2x" if launch == "endow" else "under 1.5x")
     refused = [(g["strategy"], g["seed"], q, why) for g in games for q, why in g["refused"]]
     check("Refused quarters", str(len(refused)), "0")

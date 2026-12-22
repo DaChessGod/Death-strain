@@ -60,7 +60,6 @@ class SimAssumptions:
     scr_op_premium: float = assumption(0.04, "A-SCR-OPPREM", "Operational risk SCR as a share of yearly premiums (not endowments)")
     scr_op_endow: float = assumption(0.0045, "A-SCR-OPEND", "Operational risk SCR as a share of endowment reserves")
     scr_expense_floor: float = assumption(0.25, "A-SCR-EXPFLOOR", "The SCR is never below this share of a year's expenses (the South African minimum capital requirement)")
-    launch_steps: int = assumption(2, "A-SIM-LAUNCH", "Steps from launching a product to selling it, until operations.py")
     starter_margin: float = assumption(0.10, "A-SIM-MARGIN", "Loading in the starter price list")
 
     def __post_init__(self) -> None:

@@ -6,7 +6,7 @@ docs/AUTHORSHIP.md.
 
 `step(state, decisions)` changes the State in place (use State.copy() to keep a copy) and returns
 (state, reports). One step is dt years (a quarter). Order in a step:
-  A  apply decisions (reinsurance, price lists, launches, bases, channels, marketing)
+  A  apply decisions (reinsurance, price lists, launches, bases, channels, marketing); designed products are filed
   B  new business (market.py), premiums, commission, expenses, reinsurance premium,
      interest on assets
   C  deaths for everyone alive, claims, reinsurance recoveries, experience (A and E)
@@ -21,7 +21,7 @@ player prices with; the ledger is what is paid. A change of price list, assumpti
 basis or a launch is an actuarial PROJECT: each actuary gives one a quarter (valuation actuaries are
 generalists except in Q4), so with one actuary a second change waits in the queue. An insurer's first
 decisions (its set-up step) apply at once and free.
-Loans, buying and selling an office, the standby facility and the launch gate (cover ratio 1.5) are in. Not applied yet: consumer_research,
+Loans, buying and selling an office, the standby facility and the product launch pipeline (launches.py) are in. Not applied yet: consumer_research,
 marketing_split. Research findings: lapse survey and lapse study (industry lapse rates), industry statistics (market_overview), expense survey; the mortality study is paid for but its findings are not built yet.
 `projects` accepts "model_upgrade" (raises the lowest model level among live products); the other kinds
 are queued automatically by the changes above.
@@ -59,7 +59,7 @@ from deathstrain.mortality import clear_trait_cache
 from deathstrain.progression import progress_traits
 from deathstrain.reinsurance import apply_treaties
 from deathstrain.reinsurers import Book, net_scr, settle
-from deathstrain import commission as broker_rules, programmes
+from deathstrain import commission as broker_rules, launches, programmes
 from deathstrain.alm import alm_study, interest_scr, reserve_duration, scenario_report, AA as ALM
 from deathstrain.intel import broker_survey, competitor_intel, price_sensitivity
 from deathstrain.factors import cox_gate, cox_study, neutral_norm
@@ -116,14 +116,14 @@ def starter_price_list(world: World, basis: BasisChoice, pa: PricingAssumptions,
 
 
 def new_product_line(state: State, ins: Insurer, code: str) -> ProductLine:
-    """A product being launched: priced at the starter rates on the insurer's own basis and assumptions (the player reprices from there)."""
+    """A product approved for sale but not yet on sale: priced at the starter rates on the insurer's own basis and assumptions (the player reprices from there)."""
     w, dt = state.world, state.config.dt
     base = next(iter(ins.products.values()))
     ax = base.assumptions
     if code == "endowment":
         ax = dataclasses.replace(ax, commission_initial=w.sim.end_commission_initial, commission_renewal=w.sim.end_commission_renewal,
                                  margin=w.sim.end_margin, interest=w.sim.end_interest)
-    line = ProductLine(code, status="launching", launch_countdown=w.sim.launch_steps, assumptions=ax, criterion=base.criterion)
+    line = ProductLine(code, status="ready", assumptions=ax, criterion=base.criterion)
     line.price_list = starter_price_list(w, ins.pricing_basis, ax, dt, code)
     return line
 
@@ -145,6 +145,18 @@ def _new_insurer(world: World, dt: float, ident: int, name: str, kind: str, defa
     ins.shareholding = Shareholding(price=s.start_capital / START_SHARES, ev_history=[s.start_capital],
                                     spare_history=[s.start_capital])
     return ins
+
+
+def open_with(state: State, ins: Insurer, code: str) -> None:
+    """Make `code` the one product a new insurer opens with (before it has sold anything)."""
+    if code not in launches.FIRST_PRODUCTS:
+        raise ValueError(f"the first product is one of {launches.FIRST_PRODUCTS}, not {code!r}")
+    old = next(iter(ins.products.values()))
+    if old.code == code:
+        return
+    line = ProductLine(code, marketing_share=1.0, assumptions=old.assumptions, criterion=old.criterion)
+    line.price_list = starter_price_list(state.world, ins.pricing_basis, line.assumptions, state.config.dt, code)
+    ins.products = {code: line}
 
 
 def book_lapse_rate(w: World, pol: Policies, sel: np.ndarray, elapsed_end: np.ndarray, spy: int) -> float:
@@ -264,9 +276,7 @@ def _finish_project(state: State, ins: Insurer, payload: dict) -> None:
     elif what == "reserving_basis":
         ins.reserving_basis = payload["basis"]
     elif what == "launch":
-        code = payload["code"]
-        if code not in ins.products:
-            ins.products[code] = new_product_line(state, ins, code)
+        launches.design_done(ins, payload["code"])
     elif what == "report":  # an analyst has digested the report: the findings open in this step's results
         ins.operations.digest_done[payload["report"]] = state.step
     elif what == "own_mortality_study":
@@ -305,21 +315,20 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
         return 0.0
     w, dt = state.world, state.config.dt
     setup = ins.decisions is None  # the first decisions set the insurer up: no project needed
+    if d.first_product is not None:
+        if not setup:
+            raise ValueError(f"{ins.name}: the first product is chosen in the set-up quarter; launch any other product")
+        open_with(state, ins, d.first_product)
+    if setup and d.launches:
+        raise ValueError(f"{ins.name}: nothing can be launched at set-up; you open with one product and earn the others")
     queued_products: dict[str, object] = {}
+    ready_products: dict[str, object] = {}  # not on sale yet: their prices change at once
     for code, pd in d.products.items():
         if code not in ins.products:
             raise ValueError(f"{ins.name} has no product {code!r}")
         if any(getattr(pd, a) is not None for a in ("price_list", "assumptions", "criterion", "lapses_in_pricing", "lapse_w")):
-            queued_products[code] = pd
-    for code in d.launches:
-        if code not in PRODUCT_CODES:
-            raise ValueError(f"unknown product {code!r}; known: {PRODUCT_CODES}")
-        if code in ins.products or any(p.get("code") == code for p in ins.operations.queue_payloads):
-            raise ValueError(f"{ins.name} already has {code!r}")
-        if ins.decisions is not None and (any(ln.status == "launching" for ln in ins.products.values()) or "launch" in ins.operations.project_queue):
-            raise ValueError(f"{ins.name}: one product launch at a time")
-        if ins.decisions is not None and (ins.status != "active" or ins.cover_ratio < w.ops.launch_cover):
-            raise ValueError(f"{ins.name}: launching needs a cover ratio of at least {w.ops.launch_cover} and no supervision")
+            (ready_products if ins.products[code].status == "ready" else queued_products)[code] = pd
+    launches.validate(state, ins, d.launches, d.cancel_launch, d.start_sales, k, PRODUCT_CODES)
     for basis in (d.pricing_basis, d.reserving_basis):
         if basis is not None:
             basis_tables(w, basis, dt)  # fails early on an unknown table
@@ -383,9 +392,14 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
         _finish_project(state, ins, pay)
         if d.reserving_basis is not None:
             ins.reserving_basis = d.reserving_basis
-        for code in d.launches:
-            ins.products[code] = new_product_line(state, ins, code)
     else:
+        for code in d.cancel_launch:
+            launches.cancel(ins, code)
+        if ready_products:
+            _finish_project(state, ins, {"what": "reprice", "products": ready_products, "basis": None})
+        for code in d.start_sales:
+            ins.products[code].status, ins.products[code].on_sale_step = "live", k
+            ins.launches.pop(code, None)
         if queued_products:  # one reprice project per product; the basis rides on the first
             for i, (code, pd) in enumerate(queued_products.items()):
                 queue_project(ins, "reprice", {"what": "reprice", "products": {code: pd},
@@ -394,9 +408,8 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
             queue_project(ins, "pricing_basis", {"what": "pricing_basis", "basis": d.pricing_basis}, k)
         if d.reserving_basis is not None:
             queue_project(ins, "reserving_basis", {"what": "reserving_basis", "basis": d.reserving_basis}, k)
-        for code in d.launches:  # a launch is two product projects
-            queue_project(ins, "launch", {"what": "launch", "code": code, "final": False}, k)
-            queue_project(ins, "launch", {"what": "launch", "code": code}, k)
+        for code in d.launches:  # design work is queued and the first half of the fee paid
+            one_offs += launches.start(state, ins, code, k)
     spy = state.config.steps_per_year
     for code, flag in d.reviewable.items():
         if code not in ins.products:
@@ -493,11 +506,17 @@ def quote_book(state: State, ins: Insurer, k: int) -> Book:
     return Book(pol.sum_insured[mine].astype(float), pol.premium[mine].astype(float), np.minimum(q, 1.0), pol.product[mine].astype(int), codes)
 
 
+def savings_return(state, k) -> float:
+    """What ordinary savings pay a year after charges and tax, from the asset yield over the last year (nearest 0.5%)."""
+    s = state.world.sim
+    y = np.mean([rates.asset_yield(state, max(k - j, 0)) for j in range(state.config.steps_per_year)])
+    return round((y - s.savings_fee) * (1 - s.savings_tax) * 200) / 200
+
+
 def savings_reference(state, k):
     """Premium per R1,000 that would buy the same benefits if the money earned the after-tax return on ordinary savings."""
     w, dt = state.world, state.config.dt
-    y = np.mean([rates.asset_yield(state, max(k - j, 0)) for j in range(state.config.steps_per_year)])
-    alt = round((y - w.sim.savings_fee) * (1 - w.sim.savings_tax) * 200) / 200  # nearest 0.5%
+    alt = savings_return(state, k)
     key = ("sav", alt)
     if key not in w.table_cache:
         t = "SA85-90 light" if "SA85-90 light" in w.bases else next(iter(w.bases))
@@ -595,12 +614,8 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         done_projects[ins.id] = (
             run_projects(ins, k, spy, lambda payload, ins=ins: _finish_project(state, ins, payload), w.ops, work[ins.id])
             if ins.status != "ruined" else ([], []))
-    for ins in insurers:  # products finish launching
-        for line in ins.products.values():
-            if line.status == "launching":
-                line.launch_countdown -= 1
-                if line.launch_countdown == 0:
-                    line.status = "live"
+        if ins.status != "ruined":
+            one_offs[ins.id] += launches.file_waiting(state, ins, k)
     reserves_start = {ins.id: ins.reserves for ins in insurers}
     free_start = {ins.id: ins.free_assets for ins in insurers}
 
@@ -906,6 +921,12 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
                  for i in insurers if i.status != "ruined"}
     for name, rep in reports.items():
         rep.rival_premiums = {n: lists for n, lists in published.items() if n != name}
+
+    for ins in insurers:  # the regulator approves: the product can be priced, and put on sale, from next quarter
+        for code, x in ins.launches.items():
+            if x["stage"] == "approval" and k >= x["ready_step"] and ins.status != "ruined":
+                x["stage"] = "ready"
+                ins.products[code] = new_product_line(state, ins, code)
 
     # --- F: clock --------------------------------------------------------
     debug = {}

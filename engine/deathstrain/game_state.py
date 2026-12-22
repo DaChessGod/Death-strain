@@ -37,7 +37,7 @@ if TYPE_CHECKING:  # world.py imports this module, so only the type is imported 
 
 INSURER_KINDS = ("human", "naive_bot", "credibility_bot", "start_up_bot", "incumbent_bot")
 STATUSES = ("active", "supervision", "ruined")
-PRODUCT_STATUSES = ("launching", "live")
+PRODUCT_STATUSES = ("ready", "live")  # ready: approved and being priced, not yet on sale (launches.py)
 MODEL_LEVELS = (0, 1, 2)  # products.md §5: none, profit test, advanced
 PROFIT_CRITERIA = ("margin", "npv", "irr", "payback")
 UNDERWRITING_LEVELS = ("full", "simplified", "none")
@@ -157,7 +157,7 @@ class ProductLine:
 
     code: str
     status: str = "live"
-    launch_countdown: int = 0  # steps until live
+    on_sale_step: int = -1000  # step a launched product went on sale: trust in it builds from here (-1000 = long established)
     model_level: int = 0
     marketing_share: float = 0.0
     consumer_research_step: int = -1  # step bought, -1 = never (products.md §5.1)
@@ -173,8 +173,6 @@ class ProductLine:
     def check(self) -> None:
         _need(self.status in PRODUCT_STATUSES, f"{self.code}: bad status {self.status!r}")
         _need(self.model_level in MODEL_LEVELS, f"{self.code}: bad model level")
-        _need((self.status == "launching") == (self.launch_countdown > 0),
-              f"{self.code}: launch_countdown > 0 exactly while launching")
         _need(0 <= self.marketing_share <= 1, f"{self.code}: marketing share must be in [0, 1]")
         _need(self.price_list.shape == empty_price_list().shape,
               f"{self.code}: price list must have shape {empty_price_list().shape}")
@@ -402,6 +400,7 @@ class Insurer:
     factor_pricing: dict | None = None  # {"loadings": {factor: {level: x}}, "norm": mean loading when adopted, "step": k}: premium loadings by declared trait
     treaty_acct: dict[int, float] = field(default_factory=dict)  # financing treaties: unrecouped allowance per treaty index
     scr_cache: dict = field(default_factory=dict)  # the player's book at the last SCR (arrays), for what-if reinsurance quotes
+    launches: dict = field(default_factory=dict)  # code -> {stage, started, ready_step, paid}: products on their way to being sold (launches.py)
     scr_parts: dict = field(default_factory=dict)  # what makes up the SCR (sim.step: life, interest, expense, operational, minimum)
     # results of bought research, filled in by sim.py (e.g. {"lapse_survey": {...}})
     research_findings: dict[str, object] = field(default_factory=dict)
@@ -472,7 +471,10 @@ class Decisions:
     """Everything an insurer can change in one step. All fields default to 'no change'."""
 
     products: dict[str, ProductDecision] = field(default_factory=dict)
+    first_product: str | None = None  # set-up quarter only: "level_term" or "funeral"
     launches: tuple[str, ...] = ()  # product codes to start launching
+    cancel_launch: tuple[str, ...] = ()  # launches to drop before they are filed
+    start_sales: tuple[str, ...] = ()  # approved products to put on sale
     pricing_basis: BasisChoice | None = None  # a Pricing project
     reserving_basis: BasisChoice | None = None  # a Valuation project
     channels_on: dict[str, bool] | None = None

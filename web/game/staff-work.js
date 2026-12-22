@@ -69,7 +69,7 @@ export function workLists(v) {
     groups.set(key, g);
   }
   const rows = [...groups.values()].map((g) => `<tr><td><b>${projectLabel(g.kind, g.name)}</b></td><td>${[...g.teams].join(", ") || "–"}</td><td>${g.parts > 1 ? `${g.parts} team-quarters left` : "1 team-quarter left"}</td><td>${when(g.ahead)}</td></tr>`)
-    .concat(w.launching.map((x) => `<tr><td><b>Launch ${product(x.code)}</b></td><td>built</td><td>waiting to go on sale</td><td>sells in ${plural(x.countdown, "quarter")}</td></tr>`));
+    .concat(w.launching.filter((x) => x.stage !== "design").map((x) => `<tr><td><b>Launch ${product(x.code)}</b></td><td>designed</td><td>${{ filing: "waiting to be filed", approval: "with the regulator", ready: "approved: ready to sell" }[x.stage]}</td><td>see Research and projects</td></tr>`));
   const done = [...w.done].reverse().map((q) => `<tr><td>Year ${q.year}, Q${q.q}</td><td>${q.items.map((x) => `<b>${projectLabel(x.kind, x.name)}</b> <span class="note">${TEAM[x.team] ?? ""}</span>`).join("<br>")}</td></tr>`);
   const finished = w.done.reduce((n, q) => n + q.items.length, 0);
   return `<details class="worklist"><summary>Projects in progress (${rows.length})</summary>

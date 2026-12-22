@@ -23,7 +23,7 @@ export function costLines(ledger) {
 
 export function costBreakdown(c) {
   const rep = c.rep, dt = c.v.ops_info?.dt ?? 0.25, yr = 1 / dt;
-  const e = num("p-e", c.v.products.level_term.assumptions.renewal_expense), c0 = num("p-c0"), cr = num("p-cr");
+  const e = num("p-e", (c.v.products.level_term ?? Object.values(c.v.products)[0]).assumptions.renewal_expense), c0 = num("p-c0"), cr = num("p-cr");
   if (!rep?.ledger || !Object.keys(rep.ledger).length) {
     return `<div class="card inner" style="margin-top:.6rem"><div class="hd"><h3>Your running costs against premium</h3></div>
       <p class="note">This fills in after your first quarter: it splits what you really spend (salaries, rent, commission, medical and the rest) and sets it against the premiums you take. Your pricing has to cover all of it. At your renewal expense of <b>${R(e)}</b> a policy a year, every policy in force pays <b>${R(e)}</b> towards fixed costs.</p></div>`;

@@ -31,6 +31,7 @@ import numpy as np
 from deathstrain.commission import paid_by_term
 from deathstrain.factors import loading_factor
 from deathstrain.game_state import PRICE_TERMS, Insurer, State
+from deathstrain.launches import product_trust
 from deathstrain.operations import UW_CODE, broker_open, choose_levels, marketing_factor_by_age, crowding, scale_factor, trust, underwrite
 from deathstrain.policies import CHANNELS
 from deathstrain import programmes, rates
@@ -207,11 +208,12 @@ def new_business(state: State, open_ins: list[Insurer], k: int, ref_rates: "np.n
             if line.status != "live":
                 continue
             m = prod_code == code
+            trj = tr[j] * product_trust(line.on_sale_step, k)  # a newly launched product has its own trust to earn
             paid = paid_by_term(line.assumptions.commission_initial, code)
             pull = np.asarray([commission_factor(ma, c, r) for c, r in zip(paid, comm_ref[code])])[ti]  # per shopper: the term they want
-            ch_b = m & (u["reach_b"][who] < np.minimum(1.0, tr[j] * reach_b * (1 + w.ops.brand_lift_broker * ins.awareness) * pull)) & broker_open(ins, k)
+            ch_b = m & (u["reach_b"][who] < np.minimum(1.0, trj * reach_b * (1 + w.ops.brand_lift_broker * ins.awareness) * pull)) & broker_open(ins, k)
             dig = np.where(a < programmes.PA.digital_age, 1.0 + programmes.PA.digital_reach, 1.0) if programmes.live(ins, "digital_platform") else 1.0
-            ch_d = m & (u["reach_d"][who] < np.minimum(1.0, tr[j] * reach_d * dig * mkt[j] * (1 + w.ops.brand_lift_direct * ins.awareness))) & ins.channels_on["direct"]
+            ch_d = m & (u["reach_d"][who] < np.minimum(1.0, trj * reach_d * dig * mkt[j] * (1 + w.ops.brand_lift_direct * ins.awareness))) & ins.channels_on["direct"]
             rate = line.price_list[sex, ai, ti] * (fmul if fmul is not None else 1.0)
             ok = (ch_b | ch_d) & ~np.isnan(rate)
             price[ok, j] = rate[ok]

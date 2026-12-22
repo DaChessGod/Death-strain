@@ -308,26 +308,14 @@ def test_with_one_actuary_two_changes_in_a_quarter_make_the_second_wait_and_q4_b
     assert r.projects_completed == ["pricing_basis"] and ins.pricing_basis.multiplier == 1.2
 
 
-def test_a_pricing_actuary_does_pricing_in_q4_and_a_launch_needs_two_product_projects():
-    from deathstrain import sim
+def test_a_pricing_actuary_does_pricing_in_q4():
     s = game()
     go(s)
     ins = s.insurers["You"]
     go(s, Decisions(move_office_to="medium"))
-    go(s, Decisions(hire={"actuary_pricing": 1, "actuary_product": 1}))  # step 2; they arrive at step 3 (Q4)
+    go(s, Decisions(hire={"actuary_pricing": 1}))  # step 2; they arrive at step 3 (Q4)
     r = go(s, Decisions(pricing_basis=BasisChoice("SA85-90 light", 1.3)))  # Q4: the pricing actuary still works
     assert r.projects_completed == ["pricing_basis"] and ins.pricing_basis.multiplier == 1.3
-    for _ in range(3):
-        go(s)  # steps 4 to 6
-    orig_codes = sim.PRODUCT_CODES
-    sim.PRODUCT_CODES = ("level_term", "other")
-    try:
-        r = go(s, Decisions(launches=("other",)))  # step 7 is Q4: only the product actuary is free
-        assert r.projects_completed == ["launch"] and "other" not in ins.products
-        r = go(s)
-        assert r.projects_completed == ["launch"] and ins.products["other"].status == "launching"
-    finally:
-        sim.PRODUCT_CODES = orig_codes
 
 
 def test_a_model_upgrade_is_one_pricing_project_for_level_1_and_two_more_for_level_2():
@@ -481,23 +469,6 @@ def test_a_standby_facility_costs_a_fee_and_draws_itself_when_free_assets_go_neg
     go(s)
     assert ins.operations.sub_loan > 0 and ins.operations.standby_limit < 4e6
     assert ins.operations.sub_loan + ins.operations.standby_limit == pytest.approx(4e6)
-
-
-def test_a_launch_needs_cover_ratio_1_5():
-    from deathstrain import sim
-    s = game()
-    go(s)
-    ins = s.insurers["You"]
-    ins.scr, ins.reserves, ins.assets = 10e6, 0.0, 14e6  # cover 1.4
-    orig_codes = sim.PRODUCT_CODES
-    sim.PRODUCT_CODES = ("level_term", "other")
-    try:
-        with pytest.raises(ValueError, match="cover ratio"):
-            go(s, Decisions(launches=("other",)))
-        ins.assets = 16e6
-        go(s, Decisions(launches=("other",)))  # queued
-    finally:
-        sim.PRODUCT_CODES = orig_codes
 
 
 def test_selling_the_building_repays_the_mortgage_costs_5_percent_and_brings_rent_back():

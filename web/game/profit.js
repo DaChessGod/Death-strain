@@ -17,9 +17,14 @@ const lock = (lvl, what) => `<div class="card"><h3>🔒 Locked: needs model leve
 
 export async function runProfit(pyWorker) {
   py = pyWorker;
-  const args = ["level_term", +$("pt-sex").value, +$("pt-age").value, +$("pt-term").value, +$("pt-sum").value];
+  const inputs = [+$("pt-sex").value, +$("pt-age").value, +$("pt-term").value, +$("pt-sum").value];
   $("pt-out").innerHTML = `<p class="note">Running…</p>`;
-  try { single = await py.game("profit_test", ...args); nb = await py.game("new_business"); queue = (await py.game("setup_view")).project_queue; }
+  try {
+    const v = await py.game("setup_view");
+    queue = v.project_queue;
+    single = await py.game("profit_test", Object.keys(v.products)[0], ...inputs); // your first product
+    nb = await py.game("new_business");
+  }
   catch (e) { $("pt-out").innerHTML = `<div class="error">Cannot run: ${e.message}</div>`; return; }
   draw();
 }

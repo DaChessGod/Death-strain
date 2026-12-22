@@ -110,6 +110,37 @@ function reportItems(v) {
   });
 }
 
+// ---------- product launches (engine/deathstrain/launches.py) ----------
+const STAGES = [["design", "Design"], ["filing", "Filing"], ["approval", "Regulator"], ["ready", "Ready"]];
+const have = (q) => (q.have == null ? "no capital needed yet" : q.key === "fee" ? R(q.have) : q.key === "cover" ? q.have.toFixed(2) : q.have);
+const needText = (q) => (q.key === "fee" ? R(q.need) : q.need);
+const requirement = (q) => (q.ok ? met : miss)(q.key === "status" || q.key === "one" ? q.label : `${q.label}: needs ${needText(q)}, have ${have(q)}`);
+const quarters = (n) => `${n} quarter${n === 1 ? "" : "s"}`;
+
+function launchItem(v, p) {
+  const id = `launch-${p.code}`, staff = p.staff.length > 1 ? "a product and a valuation actuary" : "a product actuary";
+  const rules = `<p>${p.what}</p><p><b>Fee</b> ${R(p.fee)}, half when you start and half when it is filed. <b>Design</b> ${p.design} actuary-quarters, with ${staff} on the staff. <b>Regulator</b> ${quarters(p.approval)}. <b>Capital</b> a cover ratio of ${p.cover} after each half of the fee. One launch at a time. A new product is trusted less than your company for its first year.</p>`;
+  const use = p.what.split(/(?<=\.)\s/)[0];
+  if (!p.stage) {
+    return { id, cost: p.fee / 2, jobs: repeat(p.design, "launch", id), after: p.approval + 1, kind: "launch", el: () => document.querySelector(`.pr-launch[value="${p.code}"]`),
+      blocked: p.ok ? "" : p.why, listed: true, // the card already lists what is missing
+      html: card(id, "projects", "products", tick(`class="pr-launch" value="${p.code}" ${p.ok ? "" : "disabled"}`, `Launch ${p.name}`), use, rules,
+        `<div class="rx-extra">${p.requirements.map(requirement).join(" ")}<span class="note">On sale ${quarters(p.earliest + 1)} after you start, if your team is free.</span></div>`) };
+  }
+  const at = STAGES.findIndex(([s]) => s === p.stage);
+  const line = STAGES.map(([, name], i) => (i < at ? met(name) : i === at ? warn(`${name}: now`) : req("done", "○", name))).join(" ");
+  const when = p.stage === "ready" ? "Approved. Set its prices on the Pricing tab, then put it on sale." : `Can be on sale from <b>${p.ready_label}</b>${p.stage === "approval" ? "" : " if nothing holds it up"}.`;
+  const progress = p.stage === "design" ? ` ${p.design - p.design_left} of ${p.design} actuary-quarters done.` : "";
+  const extra = `<div class="rx-extra">${line}<span class="note">${when}${progress} Fees paid: ${R(p.paid)}.</span>${p.hold ? miss(p.hold) : ""}
+    ${p.can_cancel ? `<label class="inline"><input class="pr-cancel" type="checkbox" value="${p.code}"> Cancel this launch (what you paid is lost; the rest of the fee is saved)</label>` : ""}</div>`;
+  const ready = p.stage === "ready";
+  return { id, inflight: true, el: () => document.querySelector(ready ? `.pr-sell[value="${p.code}"]` : `.pr-cancel[value="${p.code}"]`),
+    html: card(id, "projects", "products", ready ? tick(`class="pr-sell" value="${p.code}"`, `Start selling ${p.name}`) : `<b>${p.name}: being launched</b>`, use, rules, extra) };
+}
+document.addEventListener("change", (e) => { // one launch at a time
+  if (e.target.matches?.(".pr-launch") && e.target.checked) for (const x of document.querySelectorAll(".pr-launch:checked")) if (x !== e.target) x.checked = false;
+}, true);
+
 function projectItems(v) {
   const g = v.programmes, c = g.campaign, rn = g.renegotiation, m = v.alm, gates = v.gates ?? {}, q = new Set(v.project_queue);
   const out = [];
@@ -138,11 +169,7 @@ function projectItems(v) {
     html: card("factor", "projects", "pricing", tick(`id="pr-factor" ${v.cox.pricing_queued ? "disabled" : ""}`, "Price by factor"), "Charge each group what it costs: smokers more, non-smokers less.",
       `<p>One pricing actuary-quarter for each live product. Loadings are a multiple of the standard premium (1.00 is no change), made neutral on your current book, so the average price does not rise. Rivals that do not load smokers will win them.</p>`,
       `<div class="rx-extra grid">${loadingRows(v)}</div>${v.cox.active ? `<label class="inline"><input id="pr-factor-off" type="checkbox"> Stop pricing by factor</label>` : ""}`) });
-  const launching = q.has("launch");
-  for (const p of v.launchable ?? []) out.push({ id: `launch-${p.code}`, jobs: v.first_set_up ? [] : repeat(p.projects, "launch", `launch-${p.code}`), after: v.first_set_up ? 0 : p.steps, kind: "launch", el: () => document.querySelector(`.pr-launch[value="${p.code}"]`),
-    blocked: p.ok ? "" : p.why, gateText: `Cover ratio of ${v.costs.launch_cover} met`,
-    html: card(`launch-${p.code}`, "projects", "products", tick(`class="pr-launch" value="${p.code}" ${p.ok ? "" : "disabled"}`, `Launch ${p.name}`), p.what.split(/(?<=\.)\s/)[0],
-      `<p>${p.what}</p><p>${v.first_set_up ? "Free and immediate in the set-up quarter." : `Two actuary-quarters from the product or valuation team, then ${p.steps} quarters before it sells.`} Needs a cover ratio of ${v.costs.launch_cover} and no other launch under way. A new line starts at starter prices on your basis; reprice it from the Pricing tab.</p>`) });
+  for (const p of v.launchable ?? []) out.push(launchItem(v, p));
   out.push({ id: "alm", jobs: [{ kind: "alm_study", id: "alm" }], el: () => $("pr-alm"), blocked: m.queued ? "Already waiting for an analyst" : gates.alm_study?.ok ? "" : gates.alm_study?.why ?? "", gateText: "Scenario report in hand", status: m.have_study ? "Done before: run again to update" : "",
     html: card("alm", "projects", "costs", tick(`id="pr-alm" ${gates.alm_study?.ok && !m.queued ? "" : "disabled"}`, "Asset-liability matching study"), "Compares cash and matched assets on capital, yield and a rate fall.",
       `<p>Your reserves are long promises (about ${m.duration.toFixed(1)} years${m.measured ? "" : ", a default until your first year end"}) but your assets are cash-like. If rates fall, the reserves grow and the assets do not. A <b>matched</b> strategy hedges about ${P(m.hedge, 0)} of that gap, which cuts the interest-rate part of your SCR (now ${R(m.interest_scr)}), and costs about ${P(m.giveup, 1)} a year of yield.</p>`,
@@ -217,7 +244,7 @@ export function syncResearch(v, draft = {}) {
     const blocked = typeof it.blocked === "function" ? it.blocked() : it.blocked;
     const on = ticked(it), cost = costNow(it), others = spent - (on ? cost : 0), chips = [];
     let eta = 0, short = false;
-    if (!it.live) {
+    if (!it.live && !it.inflight) {
       if (it.amount && !cost) chips.push(met("Choose a spend below"));
       else { chips.push(moneyChip(v, cost, others)); short = cost > v.assets - others; }
       if (it.running) chips.push(req("wait", "↻", `then ${R(it.running)} a year`));
@@ -228,7 +255,7 @@ export function syncResearch(v, draft = {}) {
         short ||= !teamsFor(v, it.jobs[0].kind).some((t) => v.staffing.team_capacity[t] > 0);
       }
     }
-    if (blocked) chips.push(miss(blocked)); else if (it.gateText) chips.push(met(it.gateText));
+    if (blocked && !it.listed) chips.push(miss(blocked)); else if (it.gateText) chips.push(met(it.gateText));
     if (it.status) chips.push(req("done", "●", it.status));
     el.querySelector(".rx-req").innerHTML = chips.join("");
     el.classList.toggle("ticked", on);

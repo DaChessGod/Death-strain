@@ -24,7 +24,7 @@ import math
 
 import numpy as np
 
-from deathstrain import commission as broker_rules, programmes, rates
+from deathstrain import commission as broker_rules, launches, programmes, rates
 from deathstrain.alm import AA as ALM
 from deathstrain.capital import TRUSTEE_TAX_RATE, status_for, tax_due
 from deathstrain.factors import neutral_norm
@@ -211,11 +211,7 @@ def _run(state: State, name: str, d: Decisions, quarters: int, people: People) -
                 ins.factor_pricing["norm"] = neutral_norm(state, ins, ins.factor_pricing["loadings"])
 
         run_projects(ins, k, spy, land, oa)
-        for line in ins.products.values():
-            if line.status == "launching":
-                line.launch_countdown -= 1
-                if line.launch_countdown <= 0:
-                    line.status = "live"
+        one_off += launches.file_waiting(own, ins, k, idx)  # the second half of a launch fee
         for o in rivals.values():
             o.adstock = next_adstock(o, k, dt, oa, idx)
 
@@ -431,7 +427,7 @@ def why(before: dict, after: dict, d: Decisions, top: int = 3) -> list[dict]:
     one_off = [text for on, text in (
         (d.hire, "recruitment"), (d.fire, "severance"), (d.move_office_to, "the office move"), (d.sell_office, "selling the office"),
         (d.sign_broker, "the broker agreement"), (d.brand_campaign, "the brand campaign"), (d.projects, "new programmes"),
-        (d.launches, "the launch")) if on]
+        (d.launches, "the launch fee")) if on]
     g = lambda r, side, x: r[side][x]  # noqa: E731
     diff = lambda side, x: g(after, side, x) - g(before, side, x)  # noqa: E731
     changes = []

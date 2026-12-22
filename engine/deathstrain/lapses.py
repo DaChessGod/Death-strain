@@ -61,7 +61,7 @@ def best_market_rates(insurers, code: str = "level_term") -> np.ndarray:
     lists = [line.price_list for ins in insurers if ins.status == "active"
              for line in ins.products.values() if line.status == "live" and line.code == code]
     if not lists:
-        return np.full_like(next(iter(insurers)).products["level_term"].price_list, np.nan)
+        return np.full_like(next(iter(next(iter(insurers)).products.values())).price_list, np.nan)
     with np.errstate(all="ignore"):
         return np.nanmin(np.stack(lists), axis=0)
 

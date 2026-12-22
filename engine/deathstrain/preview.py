@@ -17,13 +17,14 @@ import copy
 import numpy as np
 
 from deathstrain import rates
+from deathstrain.launches import FIRST_PRODUCTS
 from deathstrain.game_state import CHANNELS, Decisions
 from deathstrain.market import choice_probabilities, risk_index
 from deathstrain.products import PRODUCTS
 from deathstrain.shareholders import apply_shareholder_levers
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
 from deathstrain.operations import crowding, marketing_factor_by_age, next_adstock
-from deathstrain.sim import _finish_project, apply_decisions, reference_rates, savings_reference
+from deathstrain.sim import open_with, _finish_project, apply_decisions, reference_rates, savings_reference
 from deathstrain.valuation import age_index, term_index
 
 POINT = {"sex": 0, "age": 40, "term": 20, "sum_insured": 500_000.0}
@@ -100,6 +101,10 @@ def preview(state, name: str, d: Decisions, code: str = "level_term") -> dict:
         state = copy.copy(state)
         state.policies = copy.copy(state.policies)
         state.policies.premium = state.policies.premium.copy()
+    if setup and d.first_product in FIRST_PRODUCTS:  # compare with that product as it would open
+        ins0 = copy.copy(ins0)
+        open_with(state, ins0, d.first_product)
+        ins = copy.deepcopy(ins0)
     try:
         one_offs = apply_decisions(state, ins, d, k)
         if d.dividend or d.issue_shares:
@@ -129,7 +134,7 @@ def preview(state, name: str, d: Decisions, code: str = "level_term") -> dict:
         ages = [a - 18 for a in SAMPLE_AGES]
         out["rates"] = {"ages": SAMPLE_AGES, "before": [float(p0[0, a, 2]) for a in ages], "after": [float(p1[0, a, 2]) for a in ages]}
         out["profit_point"] = {"point": POINT, "before": _profit_point(state, ins0, code), "after": _profit_point(state, ins, code)}
-        out["share"] = {"before": _share(state, name, None, code), "after": _share(state, name, p1, code),
+        out["share"] = {"before": _share(state, name, p0, code), "after": _share(state, name, p1, code),
                         "assumption": "rivals keep their current rates; share of new sales among uninsured shoppers"}
         out["notes"].append("In-force premiums are fixed when a policy is written, so a price change only affects new business.")
     out["cover"] = {"before": _cover(ins0), "after": _cover(ins)}

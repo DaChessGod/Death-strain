@@ -71,7 +71,7 @@ def test_a_premium_review_in_a_draft_leaves_premiums_alone():
 
 def test_the_future_of_rates_and_inflation_is_not_read(monkeypatch):
     state = new({**CFG, "seed": 5}, played=4)
-    draft = {"marketing_budget": 500_000, "launches": ["endowment"]}
+    draft = {"marketing_budget": 500_000, "hire": {"underwriter": 1}}
     a = ask(draft)
     game_api._baseline.clear()
     k = state.step
@@ -123,9 +123,9 @@ def test_each_change_is_listed_on_its_own():
     assert all(i["profit"] < 0 for i in items if i["text"].startswith("Hire"))
 
 
-def test_reinsurance_and_endowments_go_through():
+def test_reinsurance_goes_through():
     new(played=1)
-    out = ask({"reinsure": [{"kind": "quota_share", "share": 0.3}], "launches": ["endowment"]})
+    out = ask({"reinsure": [{"kind": "quota_share", "share": 0.3}]})
     assert out["refused"] is None
     assert out["after"]["year"]["money_out"]["reinsurance"] > 0 and out["after"]["year"]["money_in"]["reinsurance"] > 0
 
@@ -151,3 +151,27 @@ def test_close_to_what_then_happens():
     assert statistics.median(errors["premiums"]) <= 0.05
     assert statistics.median(errors["costs"]) <= 0.05
     assert inside / n >= 0.6
+
+
+def test_a_launch_fee_is_a_one_off_cost_and_the_second_half_follows():
+    new(played=1)
+    for _ in range(4):
+        game_api.step("{}")
+    out = ask({"hire": {"actuary_product": 1}})
+    assert out["refused"] is None
+    game_api.step(json.dumps({"hire": {"actuary_product": 1}}))
+    out = ask({"launches": ["funeral"]})
+    assert out["refused"] is None, out["refused"]
+    before, after = out["before"]["year"]["money_out"]["one_off"], out["after"]["year"]["money_out"]["one_off"]
+    fee = 3_000_000 * rates.price_index(game_api.G["market"].state)
+    assert after - before == pytest.approx(fee, rel=0.05)  # both halves: the design takes two quarters
+    assert any(w["key"] == "one_off" and "launch" in w["text"] for w in out["why"])
+
+
+def test_opening_with_funeral_cover():
+    new()
+    out = ask({"first_product": "funeral"})
+    assert out["refused"] is None and out["after"]["year"]["sales"] > 0
+    assert out["after"]["year"]["money_in"]["premiums"] != out["before"]["year"]["money_in"]["premiums"]
+    items = json.loads(game_api.forecast_split(json.dumps({"first_product": "funeral"})))["items"]
+    assert [i["text"] for i in items] == ["Open with funeral"]

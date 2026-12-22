@@ -5,6 +5,7 @@ import { COLORS, lineChart } from "./charts.js";
 import { costBenchmark, locked } from "./decisions-tabs.js";
 import { costBreakdown } from "./decisions-costs.js";
 import { INCOME } from "./market.js";
+import { endowmentReturn, inflationBlock } from "./decisions-growth.js";
 import { $, N, P, R } from "./ui.js";
 
 export const aidButton = (id, label = "📊 Data for this decision") => `<div class="aidwrap"><button type="button" class="ghost aidbtn" data-aid="${id}" aria-expanded="false">${label}</button><div class="aid card inner" id="aid-${id}" hidden></div></div>`;
@@ -16,8 +17,8 @@ const AGES = [25, 35, 45, 55];
 let live = { cover: 500000, age: 35, base: null, ctx: null, scale: 1 };
 
 /** Rival average and cheapest rate per R1,000 a year at the four sample ages (male, 20-year term). */
-export function rivalRates(mk) {
-  const rows = Object.values(mk?.rivals ?? {}).map((r) => Object.values(r.rates ?? {})[0]).filter(Boolean);
+export function rivalRates(mk, product = "level_term") {
+  const rows = Object.values(mk?.rivals ?? {}).map((r) => r.rates?.[product]).filter(Boolean);
   if (!rows.length) return null;
   const col = (i) => rows.map((r) => r[i]);
   return { avg: AGES.map((_, i) => col(i).reduce((a, b) => a + b, 0) / rows.length), min: AGES.map((_, i) => Math.min(...col(i))), n: rows.length };
@@ -48,9 +49,10 @@ function drawLive() {
   const b = live.base; if (!b) { if ($("lp-mini")) $("lp-mini").textContent = ""; return; }
   const i = AGES.indexOf(live.age), k = live.cover / 1000, ratio = live.scale / b.scale;
   const mine = b.after[i] * ratio, was = b.before[i];
-  const rr = rivalRates(live.ctx?.mk), money = (x) => R(x * k), mo = (x) => R((x * k) / 12);
+  const product = live.ctx?.product ?? "level_term";
+  const rr = rivalRates(live.ctx?.mk, product), money = (x) => R(x * k), mo = (x) => R((x * k) / 12);
   const d = (x, y) => (Math.abs(x - y) < 1e-9 * Math.max(1, Math.abs(y)) ? `<span class="flat">no change</span>` : `<b class="${x > y ? "up" : "dn"}">${x > y ? "+" : "−"}${P(Math.abs(x / y - 1), 1)}</b>`);
-  const pos = rr ? (mine < rr.min[i] ? "below the cheapest rival" : mine < rr.avg[i] ? "below the rival average" : "above the rival average") : "no rival is selling yet";
+  const pos = rr ? (Math.abs(mine - rr.avg[i]) < 0.005 ? "level with the rival average" : mine < rr.min[i] ? "below the cheapest rival" : mine < rr.avg[i] ? "below the rival average" : "above the rival average") : "no rival is selling yet";
   // the same example in the bar at the bottom of the page, so it is in view wherever the player has scrolled
   if ($("lp-mini")) $("lp-mini").innerHTML = `<span class="note">Sample premium · male ${live.age}, ${R(live.cover)}</span><b>${mo(mine)} a month</b><span class="note">${d(mine, was)}</span>`;
   body.className = "";
@@ -61,7 +63,8 @@ function drawLive() {
       <tr><td>Your current card</td>${b.before.map((x) => `<td>${x.toFixed(2)}</td>`).join("")}</tr>
       <tr><td><b>With your changes</b></td>${b.after.map((x) => `<td><b>${(x * ratio).toFixed(2)}</b></td>`).join("")}</tr>
       ${rr ? `<tr><td>Rival average</td>${rr.avg.map((x) => `<td>${x.toFixed(2)}</td>`).join("")}</tr><tr><td>Cheapest rival</td>${rr.min.map((x) => `<td>${x.toFixed(2)}</td>`).join("")}</tr>` : ""}</tbody></table>
-    <p class="note">Rates are what the engine would charge for a man on a 20-year level term. The share-of-sales line in the impact preview shows how the market would react.</p>`;
+    ${product === "endowment" ? endowmentReturn(live.ctx.v, mine) : ""}
+    <p class="note">Rates are what the engine would charge for a man on a 20-year ${product.replaceAll("_", " ")}. The share-of-sales line in the impact preview shows how the market would react.</p>`;
 }
 
 export function wireLive() { for (const id of ["lp-age", "lp-cover"]) $(id)?.addEventListener("change", drawLive); }
@@ -70,8 +73,8 @@ export function wireLive() { for (const id of ["lp-age", "lp-cover"]) $(id)?.add
 const lastQ = (v, rep) => (rep ? rep : null);
 
 function rateCardAid(c) {
-  const rr = rivalRates(c.mk), t = (c.v.products[c.product] ?? c.v.products.level_term).rates_term20;
-  return `<p><b>Where your prices stand.</b> Rate per R1,000 a year for a man on a 20-year level term.</p>
+  const rr = rivalRates(c.mk, c.product), t = (c.v.products[c.product] ?? Object.values(c.v.products)[0]).rates_term20;
+  return `<p><b>Where your prices stand.</b> Rate per R1,000 a year for a man on a 20-year ${c.product.replaceAll("_", " ")}.</p>
     <table class="cmp"><thead><tr><th></th>${AGES.map((a) => `<th>Age ${a}</th>`).join("")}</tr></thead><tbody><tr><td>You (current card)</td>${t.male.map((x) => `<td>${x.toFixed(2)}</td>`).join("")}</tr>
     ${rr ? `<tr><td>Rival average (${rr.n})</td>${rr.avg.map((x) => `<td>${x.toFixed(2)}</td>`).join("")}</tr><tr><td>Cheapest rival</td>${rr.min.map((x) => `<td>${x.toFixed(2)}</td>`).join("")}</tr>` : ""}</tbody></table>
     ${rr ? "" : `<p class="note">No rival is selling yet, so there is no market price to compare with.</p>`}
@@ -110,11 +113,12 @@ function interestAid(c) {
     series: [{ name: "Asset yield so far", color: COLORS.you, values: [...h, ...(fc ? Array(fc.mean.length).fill(null) : [])] },
       ...(fc ? [["Expected (model)", COLORS.teal, fc.mean], ["10th percentile", COLORS.industry, fc.p10], ["90th percentile", COLORS.industry, fc.p90]].map(([name, color, vals]) => ({ name, color, dashed: true, values: [...Array(h.length - 1).fill(null), h[h.length - 1], ...vals] })) : [])] });
   const mine = +($("b-i")?.value ?? 0.04);
-  return `${earnedBlock(c, mine, "pricing")}${sensBlock(c)}<div class="mkt-grid" style="margin:.2rem 0"><div><div class="note">Your assets earn now</div><div class="big">${P(rv.asset_yield, 2)}</div></div><div><div class="note">Prime (loans)</div><div class="big">${P(rv.prime, 2)}</div></div>${rv.inflation == null ? "" : `<div><div class="note">Inflation now</div><div class="big">${P(rv.inflation, 1)}</div></div><div><div class="note">Prices since the start</div><div class="big">+${P(rv.price_index - 1, 0)}</div></div>`}</div>
+  return `${earnedBlock(c, mine, "pricing")}${sensBlock(c)}<div class="mkt-grid" style="margin:.2rem 0"><div><div class="note">Your assets earn now</div><div class="big">${P(rv.asset_yield, 2)}</div></div><div><div class="note">Prime (loans)</div><div class="big">${P(rv.prime, 2)}</div></div></div>
+    ${inflationBlock(rv)}
     <p>You are pricing with <b>i = ${P(mine, 2)}</b>: ${mine < rv.asset_yield ? `${P(rv.asset_yield - mine, 2)} below what your assets earn now, so the gap is a cushion if rates fall` : `at or above what your assets earn now, so a fall in rates would make the policy loss-making`}.</p>
     ${chart}
     <p class="note">Since the game began: low ${P(lo, 1)}, high ${P(hi, 1)}, average ${P(avg, 1)} (${h.length} quarters).</p>
-    <details><summary><b>How the rate model works</b></summary><p class="note">The short rate follows a <b>CIR model</b>: each quarter it is pulled back towards a long-run level (${P(rv.long_run_yield - rv.asset_spread, 2)}) at speed ${rv.kappa} a year, plus a random shock that is bigger when rates are high (volatility ${rv.sigma}). Rates never go negative and drift back to normal but can stay away for years. Inflation follows the rate (long run about ${P(rv.inflation_long_run ?? 0.05, 1)}) and drives your wages, rent, head-office and medical costs and the rivals' prices; your own premiums and the benefits of policies already sold do not rise by themselves. Your assets earn the rate + ${P(rv.asset_spread, 2)} (long run ${P(rv.long_run_yield, 1)}); prime is the rate + 3.5%.</p>
+    <details><summary><b>How the rate model works</b></summary><p class="note">The short rate follows a <b>CIR model</b>: each quarter it is pulled back towards a long-run level (${P(rv.long_run_yield - rv.asset_spread, 2)}) at speed ${rv.kappa} a year, plus a random shock that is bigger when rates are high (volatility ${rv.sigma}). Rates never go negative and drift back to normal but can stay away for years. Inflation follows the rate (long run about ${P(rv.inflation_long_run ?? 0.05, 1)}) and drives your wages, rent, head-office and medical costs and the rivals' prices; premiums and cover already sold stay fixed unless a level term policy was sold with cover that rises with inflation. Your assets earn the rate + ${P(rv.asset_spread, 2)} (long run ${P(rv.long_run_yield, 1)}); prime is the rate + 3.5%.</p>
       <p class="note">Price policies at a rate you expect to earn <b>over their whole life</b>, not today's. Reserving at a low i is prudent: it costs profit now and protects you if rates fall.</p></details>
     ${fc ? `<p class="note">The dashed fan is the model's own expectation with an 80% band, from the outlook you bought.</p>` : locked([{ name: "Rate outlook report", what: "The model's expected path for your asset yield over the next five years, with a band showing how uncertain it is.", how: `buy it in Advanced, Research and projects (${R(rv.outlook_fee)})` }], "Forecast")}
     <p class="note">${goto("model", "Model page: the interest-rate section")}</p>`;
@@ -124,7 +128,7 @@ function profitAid(c) {
   const pp = c.preview?.profit_point, b = pp?.before, a = pp?.after, kind = $("c-kind")?.value;
   const fmt = (x, fn) => (x == null || !isFinite(x) ? "–" : fn(x));
   const row = (k, key, fn) => (b && b.level >= 1 ? `<tr><td>${k}</td><td>${fmt(b[key], fn)}</td><td>${fmt(a?.[key], fn)}</td></tr>` : "");
-  return `<p><b>Risk discount rate (RDR)</b> is the yearly return you demand on money tied up in the business, currently <b>${P(c.v.products.level_term.criterion.rdr, 0)}</b>. A rand of profit due in ten years is worth less than one today, and RDR sets how much less. Margin, NPV and payback all use it; IRR is compared with it.</p>
+  return `<p><b>Risk discount rate (RDR)</b> is the yearly return you demand on money tied up in the business, currently <b>${P((c.v.products.level_term ?? Object.values(c.v.products)[0]).criterion.rdr, 0)}</b>. A rand of profit due in ten years is worth less than one today, and RDR sets how much less. Margin, NPV and payback all use it; IRR is compared with it.</p>
     ${b && b.level >= 1 ? `<table class="cmp"><thead><tr><th>Model policy (male 40, 20 years, R500,000)</th><th>Current</th><th>With your changes</th></tr></thead><tbody>${row("Profit margin", "margin", (x) => P(x, 1))}${row("NPV", "npv", R)}${row("IRR", "irr", (x) => P(x, 1))}${row("Payback", "payback", (x) => `${x} years`)}</tbody></table>
       <p class="note">${kind === "margin" ? "Your rule is profit margin: aim for the number you set as the target." : `Your rule is ${kind}.`} Margin and NPV above target mean your price meets the rule.</p>`
       : `<p class="note">NPV, IRR and margin need a model upgrade (level 1): buy it under Advanced, Research and projects. Until then the preview shows undiscounted profit after tax only.</p>`}
@@ -188,7 +192,7 @@ export function refreshSens(c, id) {
   sensTimer = setTimeout(async () => {
     const basis = (t, m, i, b) => JSON.stringify({ table: $(t)?.value ?? b.table, multiplier: +($(m)?.value ?? b.multiplier), interest: +($(i)?.value ?? b.interest) });
     try {
-      c.sens = await c.py.game("interest_sensitivity", JSON.stringify(c.v.products.level_term.assumptions), basis("b-table", "b-m", "b-i", c.v.pricing_basis), basis("r-table", "r-m", "r-i", c.v.reserving_basis));
+      c.sens = await c.py.game("interest_sensitivity", JSON.stringify((c.v.products.level_term ?? Object.values(c.v.products)[0]).assumptions), basis("b-table", "b-m", "b-i", c.v.pricing_basis), basis("r-table", "r-m", "r-i", c.v.reserving_basis));
     } catch { c.sens = null; }
     for (const k of ["interest", "rinterest"]) { const el = $("aid-" + k); if (el && !el.hidden) el.innerHTML = BUILD[k](c); }
   }, 150);
