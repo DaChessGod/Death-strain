@@ -407,3 +407,4 @@ table.changes th, table.changes td { text-align: left; padding: .25rem .7rem .25
 .flash { outline: 2px solid var(--teal); outline-offset: 3px; border-radius: 8px; }
 #done-notice { position: fixed; inset: 0; z-index: 90; background: rgba(5,8,16,.7); display: flex; align-items: center; justify-content: center; padding: 1rem; }
 #done-notice ul { margin: .3rem 0 .8rem 1.1rem; padding: 0; }
+#pl-report, #board-card { margin-block: .8rem; } /* stacked cards on Play and Budget */

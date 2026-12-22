@@ -33,7 +33,7 @@ DELIVERED, BEAT, MISS_PER_T, MISS_MOST = 6.0, 8.0, 20.0, 20.0
 COST_ALLOWED, COST_STEP, COST_POINTS, COST_MOST = 0.10, 0.10, 5.0, 15.0
 COST_IGNORE = 200_000.0  # rand: an overrun smaller than this is not worth a board's time
 TOO_EASY_POINTS, SUPERVISION_POINTS, REFORECAST_POINTS = 8.0, 20.0, 3.0
-STOP_ADJUSTING_AFTER = 3  # years of claims above expected: from then on it is the pricing, not luck
+STOP_ADJUSTING_AFTER = 3  # years running of claims well above expected (more than the "delivered" band): the pricing, not luck
 HIGH, LOW, FINAL = 75.0, 40.0, 20.0
 OFF_PLAN_ONE_OFF = 3e6  # what a board that has lost patience lets you spend beyond the plan
 
@@ -142,10 +142,10 @@ def judge(ins, year: int, reports: list, supervised: bool) -> dict | None:
         return None
     plan, made, got = b["plan"], b["forecast"], actuals(reports)
     luck = got["claims_luck"]
-    b["claims_streak"] = b.get("claims_streak", 0) + 1 if luck > 0 else 0
+    T = max(TOLERANCE_FLOOR, TOLERANCE_SHARE * got["premiums"])
+    b["claims_streak"] = b.get("claims_streak", 0) + 1 if luck > ON_PLAN * T else 0
     adjusted_for_luck = b["claims_streak"] < STOP_ADJUSTING_AFTER
     judged = got["profit"] + (luck if adjusted_for_luck else 0.0)
-    T = max(TOLERANCE_FLOOR, TOLERANCE_SHARE * got["premiums"])
     gap = (judged - plan["profit"]) / T
     reasons: list[tuple[float, str]] = []
 

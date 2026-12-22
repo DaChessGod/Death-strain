@@ -760,6 +760,7 @@ def budget_view(decisions_json: str = "{}") -> str:
         "plan": b["plan"] if has_plan else {x: expected[x] for x in _budget.PLAN_LINES},
         "proposed": not has_plan, "forecast": b["forecast"] if has_plan else expected,
         "actual_to_date": done, "expected": expected, "refused": refused,
+        "reforecast_figures": _budget.add(done, ahead) if done else expected,  # claims luck so far taken out
         "last_year": _budget.actuals(last) if last else None,
         "confidence": conf, "level": _budget.level(conf), "level_text": _LEVEL_TEXT[_budget.level(conf)],
         "why": b.get("last_reason"), "history": b.get("history", []),

@@ -58,6 +58,13 @@ def test_luck_is_no_longer_taken_out_after_three_bad_years_running():
     assert points[0] > 0 and points[1] > 0 and points[2] < 0
 
 
+def test_a_small_excess_of_claims_does_not_count_towards_the_three_years():
+    ins = Insurer(0, "You")
+    for y, luck in ((1, 2e5), (2, 2e5), (3, 8e6)):
+        entry, ins = judged(year(profit=5e6 - luck, luck=luck), ins=ins, y=y)
+    assert entry["points"] > 0
+
+
 def test_overspending_marketing_by_half_lowers_confidence():
     assert judged(year(marketing=6e6))[0]["points"] == 6 - 15
     assert judged(year(marketing=4.6e6))[0]["points"] == 6 - 5
