@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from deathstrain.game_state import (
@@ -121,7 +123,14 @@ class OpsAssumptions:
          ("large", 7, 5, 1_500_000.0, 800.0), ("head_office", 12, 6, 4_000_000.0, 700.0)),
         "A-OPS-OFFICES", "Office sizes (Devon, 13 Dec): (name, qualified leaders a team may have, juniors per leader, moving cost, rent per desk per month); a desk for every person the office allows, plus head office")
     broker_fee: float = assumption(500_000.0, "A-OPS-BROKERFEE", "One-off broker agreement signing fee")
-    marketing_m0: float = assumption(250_000.0, "A-OPS-M0", "Marketing scale M0 (rand a quarter): reach is 1 - exp(-M/M0)")
+    marketing_m0: float = assumption(1_250_000.0, "A-OPS-M0", "Marketing scale M0 (rand a quarter): reach is 1 - exp(-adstock/(M0 x crowding))")
+    adstock_keep: float = assumption(0.6, "A-OPS-ADKEEP", "Share of last quarter's advertising people still remember")
+    trust_start: float = assumption(0.5, "A-OPS-TRUST0", "Share of shoppers who will consider a brand-new insurer (both channels)")
+    trust_years: float = assumption(2.5, "A-OPS-TRUSTYEARS", "Years of trading that close 63% of the trust gap")
+    incumbent_years: float = assumption(5.0, "A-OPS-INCYEARS", "Years the established insurers have already traded when the game starts")
+    crowd_norm: float = assumption(1_000_000.0, "A-OPS-CROWD", "Rivals' average adstock (rand a quarter) that counts as normal advertising")
+    crowd_min: float = assumption(0.5, "A-OPS-CROWDMIN", "Floor on rivals' advertising relative to normal (the factor on M0 is its square root)")
+    crowd_max: float = assumption(2.0, "A-OPS-CROWDMAX", "Cap on rivals' advertising relative to normal (the factor on M0 is its square root)")
     brand_b0: float = assumption(1_000_000.0, "A-BRAND-B0", "Brand-building scale (rand a quarter): effort is 1 - exp(-B/B0)")
     brand_build: float = assumption(0.5, "A-BRAND-BUILD", "Awareness gained a year at full effort, as a share of the gap to 1")
     brand_decay: float = assumption(0.3, "A-BRAND-DECAY", "Share of awareness that fades each year without spending")
@@ -148,11 +157,11 @@ class OpsAssumptions:
     covenant_surcharge: float = assumption(0.03, "A-OPS-COVSURCH", "Extra spread while the covenant is breached")
     standby_fee: float = assumption(0.005, "A-OPS-STANDBYFEE", "Commitment fee on the standby limit (a year)")
     standby_min_cover: float = assumption(1.5, "A-OPS-STANDBYCOVER", "Cover ratio needed to arrange a standby facility")
-    launch_cover: float = assumption(1.5, "A-OPS-LAUNCHCOVER", "Cover ratio needed to launch a product")
     fee_industry_stats: float = assumption(150_000.0, "A-OPS-FEESTAT", "Industry statistics (rand a year)")
     fee_mortality_study: float = assumption(300_000.0, "A-OPS-FEEMORT", "Industry mortality study (rand): the pooled data of every other insurer, two years old")
     fee_mortality_reinsurer: float = assumption(0.0, "A-OPS-FEEMREINS", "Reinsurer's pooled mortality data (rand): free to an insurer that holds a treaty, as reinsurers support their cedants")
     fee_mortality_rival: float = assumption(400_000.0, "A-OPS-FEEMRIVAL", "A rival's anonymised book through a consultant (rand)")
+    product_upkeep: float = assumption(800_000.0, "A-OPS-PRODKEEP", "Systems, compliance and product review for every product on sale beyond the first, rand a year")
     retention_cost: float = assumption(400_000.0, "A-OPS-RETCOST", "Retention programme: running cost, rand a year (a persistency team, win-back calls, service)")
     retention_cut: float = assumption(0.15, "A-OPS-RETCUT", "Retention programme: cut in lapse rates in policy years 1 and 2")
     retention_eta: float = assumption(0.5, "A-OPS-RETETA", "Retention programme: share of the healthy-lives-leave-first effect it removes (it keeps the healthy, who are the ones who would otherwise go)")
@@ -266,19 +275,40 @@ def next_awareness(ins: Insurer, dt: float, oa: OpsAssumptions) -> float:
     return float(a + (1.0 - a) * (1.0 - np.exp(-oa.brand_build * effort * dt)))
 
 
-def marketing_factor(ins: Insurer, dt: float, oa: OpsAssumptions) -> float:
-    """1 - exp(-M/M0) with M and M0 both per quarter (so dt does not change the reach)."""
-    return float(1.0 - np.exp(-ins.marketing_budget / (oa.marketing_m0 * dt * 4.0)))
+def next_adstock(ins: Insurer, k: int, dt: float, oa: OpsAssumptions, index: float) -> float:
+    """Advertising people still remember (rand a quarter, in the game's first-day money): last quarter's memory
+    fades and this quarter's budget adds to it. A constant budget gives adstock = budget / price index."""
+    keep = oa.adstock_keep ** (dt * 4.0)
+    return keep * ins.adstock + (1.0 - keep) * ins.marketing_budget / (index * dt * 4.0)
 
 
-def marketing_factor_by_age(ins: Insurer, ages: np.ndarray, dt: float, oa: OpsAssumptions) -> np.ndarray:
-    """Direct reach factor of each person: the budget is spread over the age bands by the aim shares, so band b gets
-    M x 5 x share_b (an even aim gives every band exactly marketing_factor). Aiming at one band lifts its reach and
-    starves the others: the factor is concave in spend, so the gain is smaller than the loss only when reach is not
-    yet saturated."""
+def trust(ins: Insurer, k: int, dt: float, oa: OpsAssumptions) -> float:
+    """Share of shoppers willing to consider a company this young, on both channels. It grows with years of
+    trading, and brand awareness shortens the wait."""
+    years = max(0, k - ins.opened_step) * dt
+    return 1.0 - (1.0 - oa.trust_start) * float(np.exp(-years / oa.trust_years)) * (1.0 - ins.awareness)
+
+
+def crowding(ins: Insurer, open_ins: list, oa: OpsAssumptions) -> float:
+    """How much harder it is to be noticed when rivals advertise a lot: the factor on the marketing scale."""
+    others = [i.adstock for i in open_ins if i.id != ins.id and i.channels_on["direct"]]
+    level = (np.mean(others) if others else 0.0) / oa.crowd_norm
+    return float(np.sqrt(np.clip(level, oa.crowd_min, oa.crowd_max)))
+
+
+def marketing_factor(ins: Insurer, dt: float, oa: OpsAssumptions, crowd: float = 1.0) -> float:
+    """Direct reach factor 1 - exp(-adstock / (M0 x crowding)) of an even aim."""
+    return float(1.0 - np.exp(-ins.adstock / (oa.marketing_m0 * crowd)))
+
+
+def marketing_factor_by_age(ins: Insurer, ages: np.ndarray, dt: float, oa: OpsAssumptions, crowd: float = 1.0) -> np.ndarray:
+    """Direct reach factor of each person: the adstock is spread over the age bands by the aim shares, so band b
+    gets A x 5 x share_b (an even aim gives every band exactly marketing_factor). Aiming at one band lifts its
+    reach and starves the others: the factor is concave in spend, so the gain is smaller than the loss only when
+    reach is not yet saturated."""
     band = np.searchsorted([hi for _, hi in AGE_BANDS], ages, side="right").clip(0, len(AGE_BANDS) - 1)
-    spend = ins.marketing_budget * len(AGE_BANDS) * np.asarray(ins.marketing_age)[band]
-    return 1.0 - np.exp(-spend / (oa.marketing_m0 * dt * 4.0))
+    spend = ins.adstock * len(AGE_BANDS) * np.asarray(ins.marketing_age)[band]
+    return 1.0 - np.exp(-spend / (oa.marketing_m0 * crowd))
 
 
 # ---------------------------------------------------------------------------
@@ -505,34 +535,81 @@ def queue_project(ins: Insurer, kind: str, payload: dict, k: int) -> None:
     ins.operations.queue_payloads.append({"queued": k, **payload})
 
 
-def run_projects(ins: Insurer, k: int, spy: int, apply, oa: OpsAssumptions) -> tuple[list[str], list[tuple[str, int]]]:
-    """Give each actuary one project this step, first come first served. Valuation actuaries are
-    generalists except in Q4, when the year-end valuation takes them. `apply(payload)` carries out a
-    finished project. Returns (finished kinds, waiting (kind, steps waited))."""
-    ops = ins.operations
+# which teams can take each kind of project, first choice first (anything not listed: "default")
+TEAMS_FOR = {"default": ("pricing", "valuation"), "reserving_basis": ("valuation",), "own_mortality_study": ("valuation",), "own_lapse_study": ("pricing",), "cox_model": ("pricing", "valuation"), "factor_pricing": ("pricing",), "alm_study": ("valuation",), "automated_uw": ("product", "pricing", "valuation"), "claims_management": ("product", "pricing", "valuation"), "digital_platform": ("product", "pricing", "valuation"), "brand_campaign": ("product", "pricing", "valuation"), "treaty_renegotiation": ("pricing", "valuation"), "launch": ("product", "valuation")}
+
+
+def project_name(payload: dict) -> str:
+    """What a queued project is about, where the kind alone does not say: the report, or the product(s)."""
+    return payload.get("report") or payload.get("code") or ", ".join(payload.get("products") or ())
+
+
+def _assign(ops, k: int, spy: int, oa: OpsAssumptions) -> tuple[list[str | None], dict[str, int], dict[str, float]]:
+    """Share this step's actuary time over the queue, first come first served, without changing anything. Returns the team
+    that takes each queued project (None: it waits), the whole projects each team can do, and the part-projects carried."""
     year_end = (k + 1) % spy == 0
-    free = {}
+    slots, carry = {}, {}
     for team in TEAMS:
         if team == "valuation" and year_end:
-            free[team] = 0  # the year-end valuation takes the team's quarter
+            slots[team], carry[team] = 0, ops.team_carry[team]  # the year-end valuation takes the team's quarter
             continue
         total = ops.team_carry[team] + team_capacity(ops, oa, team)
-        free[team] = int(total + 1e-9)
-        ops.team_carry[team] = total - free[team] if ops.staff[f"actuary_{team}"] >= 1 else 0.0
-    teams_for = {"reserving_basis": ("valuation",), "own_mortality_study": ("valuation",), "own_lapse_study": ("pricing",), "cox_model": ("pricing", "valuation"), "factor_pricing": ("pricing",), "alm_study": ("valuation",), "automated_uw": ("product", "pricing", "valuation"), "claims_management": ("product", "pricing", "valuation"), "digital_platform": ("product", "pricing", "valuation"), "brand_campaign": ("product", "pricing", "valuation"), "treaty_renegotiation": ("pricing", "valuation"), "launch": ("product", "valuation")}
-    done, keep_kinds, keep_payloads = [], [], []
+        slots[team] = int(total + 1e-9)
+        carry[team] = total - slots[team] if ops.staff[f"actuary_{team}"] >= 1 else 0.0
+    free, taken = dict(slots), []
     for kind, payload in zip(ops.project_queue, ops.queue_payloads):
-        team = next((t for t in teams_for.get(kind, ("pricing", "valuation")) if free[t] > 0), None)
+        missing = any(ops.staff[r] < 1 for r in payload.get("needs", ()))  # launch design stops without the people it needs
+        team = None if missing else next((t for t in TEAMS_FOR.get(kind, TEAMS_FOR["default"]) if free[t] > 0), None)
+        if team is not None:
+            free[team] -= 1
+        taken.append(team)
+    return taken, slots, carry
+
+
+def run_projects(ins: Insurer, k: int, spy: int, apply, oa: OpsAssumptions, work: dict | None = None) -> tuple[list[str], list[tuple[str, int]]]:
+    """Give each actuary one project this step, first come first served. Valuation actuaries are
+    generalists except in Q4, when the year-end valuation takes them. `apply(payload)` carries out a
+    finished project. Returns (finished kinds, waiting (kind, steps waited)). `work`, if given, is
+    filled with who did what (for the Staffing page)."""
+    ops = ins.operations
+    taken, slots, ops.team_carry = _assign(ops, k, spy, oa)
+    if work is not None:
+        work.update(slots=slots, used={t: taken.count(t) for t in TEAMS}, year_end=(k + 1) % spy == 0,
+                    done=[{"kind": kind, "name": project_name(p), "team": t, "final": bool(p.get("final", True))}
+                          for kind, p, t in zip(ops.project_queue, ops.queue_payloads, taken) if t is not None])
+    done, keep_kinds, keep_payloads = [], [], []
+    for kind, payload, team in zip(ops.project_queue, ops.queue_payloads, taken):
         if team is None:
             keep_kinds.append(kind)
             keep_payloads.append(payload)
             continue
-        free[team] -= 1
         done.append(kind)
         if payload.get("final", True):
             apply(payload)
     ops.project_queue, ops.queue_payloads = keep_kinds, keep_payloads
     return done, [(kd, k - p["queued"]) for kd, p in zip(keep_kinds, keep_payloads)]
+
+
+def forecast_projects(ops, k: int, spy: int, oa: OpsAssumptions, horizon: int = 12) -> list[tuple[int | None, str | None]]:
+    """When each queued project should be worked on, if nobody leaves or qualifies and people already hired arrive:
+    (quarters from now, 0 = the next one run, team), in queue order; (None, None) beyond the horizon."""
+    staff = {r: ops.staff[r] + ops.hires_arriving.get(r, 0) for r in ops.staff}
+    sim = SimpleNamespace(staff=staff, study=ops.study, tenure=ops.tenure, office_size=ops.office_size,
+                          team_carry=dict(ops.team_carry), project_queue=list(ops.project_queue),
+                          queue_payloads=list(ops.queue_payloads))
+    left = list(range(len(ops.project_queue)))
+    out: list[tuple[int | None, str | None]] = [(None, None)] * len(left)
+    for ahead in range(horizon):
+        if not left:
+            break
+        taken, _, sim.team_carry = _assign(sim, k + ahead, spy, oa)
+        for i, t in zip(left, taken):
+            if t is not None:
+                out[i] = (ahead, t)
+        left = [i for i, t in zip(left, taken) if t is None]
+        sim.project_queue = [ops.project_queue[i] for i in left]
+        sim.queue_payloads = [ops.queue_payloads[i] for i in left]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -650,7 +727,13 @@ def step_ledger(ins: Insurer, k: int, dt: float, oa: OpsAssumptions, *, medical:
         "one_offs": one_offs,
         "retention": oa.retention_cost * dt * idx if ops.retention else 0.0,
         "programmes": programmes.running_cost(ins, dt, idx),
+        "product_upkeep": oa.product_upkeep * extra_products(ins) * dt * idx,
     }
+
+
+def extra_products(ins) -> int:
+    """Products on sale beyond the first: each one costs upkeep."""
+    return max(0, sum(line.status == "live" for line in ins.products.values()) - 1)
 
 
 def allocate(ledger: dict[str, float], ops, oa: OpsAssumptions) -> dict[str, float]:
@@ -664,7 +747,7 @@ def allocate(ledger: dict[str, float], ops, oa: OpsAssumptions) -> dict[str, flo
         "initial": ledger["salaries_underwriter"] + ledger["medical_evidence"] + ledger["marketing"] + uw_rent,
         "renewal": oa.ops_renewal_share * operations_cost + ledger.get("retention", 0.0),
         "claim": (1 - oa.ops_renewal_share) * operations_cost,
-        "overhead": (ledger["salaries_actuary"] + ledger["head_office"] + ledger["research"] + ledger.get("programmes", 0.0) + rest_rent
+        "overhead": (ledger["salaries_actuary"] + ledger["head_office"] + ledger["research"] + ledger.get("programmes", 0.0) + ledger.get("product_upkeep", 0.0) + rest_rent
                      + ledger.get("building_upkeep", 0.0) + ledger.get("interest", 0.0)),
         "one_off": ledger["one_offs"],
     }

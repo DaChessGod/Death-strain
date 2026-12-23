@@ -18,6 +18,7 @@ import numpy as np
 
 from deathstrain.cox import cox_fit
 from deathstrain.findings import finding
+from deathstrain.game_state import LOADING_MAX, LOADING_MIN
 from deathstrain.policies import EXIT_REASONS
 from deathstrain.state import CONDITION_FLAGS, assumption
 
@@ -153,7 +154,9 @@ def cox_study(state, ins, chosen: list[str]) -> dict:
     loadings: dict[str, dict] = {}
     rows_out, out_terms = [], []
     for i, (f, val, label) in enumerate(terms):
-        load = float(math.exp(z[i] * fit.beta[i]))
+        # A thin group (few deaths) can fit a very large or small ratio. A loading outside the allowed range refused the whole quarter
+        # when a rival adopted it, so hold it to the range here, for rivals and for the player's suggestion alike.
+        load = min(LOADING_MAX, max(LOADING_MIN, float(math.exp(z[i] * fit.beta[i]))))
         loadings.setdefault(f, {})[str(val)] = round(load, 3)
         out_terms.append({"factor": f, "value": val, "label": label, "hr": float(fit.hr[i]), "lo": float(lo[i]), "hi": float(hi[i]), "p": float(p[i]), "loading": round(load, 3), "z": float(z[i])})
         rows_out.append([FACTORS[f]["name"], label + ("" if f == "conditions" else f" (vs {dict(FACTORS[f]['levels'])[ref[f]]})"),

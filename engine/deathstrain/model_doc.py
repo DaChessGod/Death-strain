@@ -23,12 +23,13 @@ from dataclasses import MISSING, fields
 
 import numpy as np
 
-from deathstrain import capital, experience, operations, overview, products, profit_test, shareholders, tables
+from deathstrain import capital, commission, experience, operations, overview, products, profit_test, shareholders, tables
 from deathstrain.game_state import BasisChoice, ProfitCriterion
 from deathstrain.lapses import LapseAssumptions
 from deathstrain.rates import RateAssumptions
 from deathstrain.alm import AlmAssumptions
 from deathstrain.programmes import ProgAssumptions
+from deathstrain.launches import LaunchAssumptions
 from deathstrain.intel import IntelAssumptions
 from deathstrain.market import MarketAssumptions
 from deathstrain.mortality import N_NORM_BANDS, MortalityAssumptions
@@ -59,10 +60,38 @@ _SOA = "SOA table database"
 _TR = "data/traits/traits-sources.md"
 # tag -> (status, source or reason)
 STATUS: dict[str, tuple[str, str]] = {
+    "A-MKT-ENDBETA": ("Placeholder", "price sensitivity of endowment buyers"),
+    "A-MKT-ENDBETA0": ("Placeholder", "appeal of an endowment priced at the savings alternative"),
+    "A-OPS-ADKEEP": ("Placeholder", "share of last quarter's advertising still remembered"),
+    "A-OPS-TRUST0": ("Placeholder", "share of shoppers who consider a brand-new insurer"),
+    "A-OPS-TRUSTYEARS": ("Placeholder", "years that close 63% of the trust gap"),
+    "A-OPS-INCYEARS": ("Assumption", "the established insurers start with 5 years of trading"),
+    "A-OPS-CROWD": ("Placeholder", "rivals' adstock that counts as normal advertising"),
+    "A-OPS-CROWDMIN": ("Placeholder", "floor on rivals' advertising relative to normal"),
+    "A-OPS-CROWDMAX": ("Placeholder", "cap on rivals' advertising relative to normal"),
+    "A-SCR-LEVEL": ("Assumption", "15% mortality stress, as in published descriptions of the South African standard formula (Deloitte; Milliman)"),
+    "A-SCR-LEVELYEARS": ("Placeholder", "years of expected claims the level stress is charged on"),
+    "A-SCR-CAT": ("Placeholder", "pandemic stress: the European figure from memory, the South African standard not checked"),
+    "A-SCR-EXPENSE": ("Placeholder", "expense risk as a share of maintenance cost"),
+    "A-SCR-OPPREM": ("Placeholder", "operational risk on premiums"),
+    "A-SCR-OPEND": ("Assumption", "0.45% operational charge on reserves, as in published descriptions of the South African standard formula"),
+    "A-SCR-EXPFLOOR": ("Assumption", "minimum capital requirement is at least 25% of yearly operating expenses (Milliman)"),
+    "A-END-INTEREST": ("Placeholder", "endowment pricing and valuation interest"),
+    "A-COM-CAPYEAR": ("Rule", "Long-term Insurance Act regulations Part 3A Table 1: 3.25% of the premiums payable over the term (acts.co.za, read 22 Dec 2026)"),
+    "A-COM-CAPMAX": ("Rule", "same table: at most 85% of the first year's premium up front"),
+    "A-COM-NILMONTHS": ("Rule", "Reg. 3.5(2) refund scale: nil for 0 to 6 months of premiums"),
+    "A-COM-EARNMONTHS": ("Rule", "Reg. 3.5(2) refund scale: months / 24, all earned at 24 months"),
+    "A-END-COMMI": ("Placeholder", "endowment starting initial commission"),
+    "A-END-COMMR": ("Placeholder", "endowment starting renewal commission"),
+    "A-END-MARGIN": ("Placeholder", "endowment starting margin"),
+    "A-END-SAVFEE": ("Placeholder", "charges on ordinary savings"),
+    "A-END-SAVTAX": ("Placeholder", "tax on ordinary savings"),
+    "A-SIM-ESCCAP": ("Placeholder", "cap on a year's rise in inflation-linked cover"),
     "A-CHK-IMPR": ("Assumption", "No sourced South African improvement rate found (the ASSA 1995-98 assured lives study gives none); used only by scripts/broker_ae_check.py"),
     "A-EXP-FULL": ("Convention", "Limited-fluctuation full credibility, (1.645/0.05)^2 = 1,082 deaths (Klugman et al. 2009; sources.md)"),
     "A-LAP-WB": ("Assumption", "sources.md known gap: no lapse rates by channel; ASISA gives only a crude upper bound (about 8.7m lapses on 37m in force, 2025)"),
     "A-LAP-WD": ("Assumption", "as A-LAP-WB"),
+    "A-LAP-WF": ("Assumption", "chosen: funeral lapses are far higher than term; ASISA figures give no separate funeral rate"),
     "A-LAP-LAMBDA": ("Assumption", "price-sensitive lapse; direction from the spec, size chosen for play"),
     "A-LAP-ETA": ("Assumption", "adverse lapse selection (healthy lives leave first); direction from the spec, size chosen for play"),
     "A-LAP-GAPMIN": ("Assumption", "clip on the price gap"),
@@ -141,6 +170,8 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-REINS-FINADV": ("Placeholder", "financing quota share allowance"),
     "A-REINS-FINSPREAD": ("Placeholder", "financing quota share interest over prime"),
     "A-REINS-FINTERM": ("Placeholder", "financing quota share term"),
+    "A-REINS-MIX": ("Placeholder", "sums insured assumed for an empty book"),
+    "A-REINS-MIXW": ("Placeholder", "their weights"),
     "A-REINS-TERM": ("Placeholder", "ordinary treaty term"),
     "A-REINS-PANEL": ("Placeholder", "three fictional reinsurers: house view, margin, default probability (ratings-style one-year PDs, rounded)"),
     "A-OPS-ALLOC": ("Placeholder", "allocation key, operations cost to renewal"),
@@ -161,6 +192,7 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-OPS-FEEMREINS": ("Rule", "reinsurers give their cedants pooled data, so it is free with a treaty"),
     "A-OPS-FEEMRIVAL": ("Placeholder", "price of a rival's anonymised block through a consultant"),
     "A-OPS-FEESCALE": ("Placeholder", "consultants price by scope: base fee plus a share of the book's annual premium"),
+    "A-OPS-PRODKEEP": ("Placeholder", "yearly upkeep of each product on sale beyond the first"),
     "A-OPS-RETCOST": ("Placeholder", "yearly cost of the retention programme (service calls, win-back offers)"),
     "A-OPS-RETCUT": ("Placeholder", "proportional cut in the lapse chance of policies the retention programme reaches"),
     "A-OPS-RETETA": ("Placeholder", "how much of the programme's cut falls on the price-sensitive lapses"),
@@ -176,11 +208,16 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-STUDY-RELHI": ("Placeholder", "relevance grade threshold"),
     "A-STUDY-RELLO": ("Placeholder", "relevance grade threshold"),
     "A-STUDY-MINE": ("Convention", "smallest expected deaths in a cell before its A/E is shown"),
+    "A-LAUNCH-BOND": ("Placeholder", "bond cover launch rule"),
+    "A-LAUNCH-FUNERAL": ("Placeholder", "funeral launch rule"),
+    "A-LAUNCH-TERM": ("Placeholder", "level term launch rule"),
+    "A-LAUNCH-ENDOW": ("Placeholder", "endowment launch rule"),
+    "A-LAUNCH-TRUST": ("Placeholder", "trust in a new product"),
+    "A-LAUNCH-TRUSTQ": ("Placeholder", "quarters to full trust in a new product"),
     "A-OPS-FEESTAT": ("Placeholder", "price of industry statistics"),
     "A-OPS-HEADOFF": ("Placeholder", "head office cost"),
     "A-OPS-HODESKS": ("Placeholder", "desks used by head office"),
     "A-OPS-INFL": ("Assumption", "fallback yearly escalation (4.5%) used only when no game is running; in a game costs follow the simulated price level (A-RATE-INFL*)"),
-    "A-OPS-LAUNCHCOVER": ("Placeholder", "cover ratio needed to launch a product"),
     "A-OPS-LTV": ("Placeholder", "mortgage as a share of building value"),
     "A-OPS-M0": ("Placeholder", "marketing scale: reach is 1 - exp(-M/M0)"),
     "A-BRAND-B0": ("Placeholder", "brand-building scale: effort is 1 - exp(-B/B0)"),
@@ -247,18 +284,25 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-PT-FLOOR": ("Convention", "floor reserves at 0 in the profit test"),
     "A-FAIR-PROFIT": ("Placeholder", "what counts as a reasonable profit when the Market page says rivals charge more than a fair price"),
     "A-PT-STRESS": ("Placeholder", "the Level 2 stress set"),
+    "A-SH-OHSHARE": ("Placeholder", "chosen: half of overhead serves policies in force, half is spending on growth"),
+    "A-SH-EXPBOOK": ("Placeholder", "chosen: a start-up is valued on the unit cost it is heading for"),
+    "A-SH-PEVBAND": ("Placeholder", "chosen for play, inside the range listed SA life insurers have traded in"),
+    "A-SH-PEVDAMP": ("Placeholder", "chosen for play: one year's return says little"),
+    "A-SH-PEVSPEED": ("Placeholder", "chosen for play: the multiple should not jump"),
+    "A-SH-CAPINC": ("Placeholder", "chosen for play: makes the established insurers clearly bigger than a start-up"),
     "A-SIM-FUNSA": ("Assumption", "funeral sums insured R10k to R100k (products.md)"),
     "A-SIM-FUNREF": ("Placeholder", "sum insured the funeral starter price is worked out for"),
     "A-PT-SURR": ("Placeholder", "surrender penalty (products.md section 5)"),
     "A-SEL-BROKER": ("Assumption", "order of magnitude from SA85-90 light select/ultimate ratios (scripts/selection_evidence.py); the round number is assumed"),
     "A-SEL-DIRECT": ("Assumption", "order of magnitude from SA85-90 heavy select/ultimate ratios; the round number is assumed"),
     "A-SEL-TAU": ("Assumption", "fade about 2 years in SA85-90 heavy and AF92; AM92 male fades faster (0.5-0.9)"),
+    "A-SIM-MLEVEL": ("Assumption", "chosen: true death rates differ from a published table by a few per cent"),
+    "A-SIM-MLEVELRANGE": ("Assumption", "chosen: keeps the hidden level playable"),
     "A-SIM-CAPITAL": ("Placeholder", "starting capital"),
     "A-SIM-SCRFLOOR": ("Placeholder", "minimum SCR floor"),
     "A-SIM-CLAIMEXP": ("Placeholder", "starter plan: claim expense f"),
     "A-SIM-INIT": ("Placeholder", "starter plan: initial expense I"),
     "A-SIM-RENEW": ("Placeholder", "starter plan: renewal expense e"),
-    "A-SIM-LAUNCH": ("Placeholder", "steps from launch to selling"),
     "A-SIM-MARGIN": ("Placeholder", "starter plan margin"),
     "A-SIM-MAXAGE": ("Assumption", "oldest buying age"),
     "A-SIM-NOTABLE": ("Placeholder", "size at which a claim is reported as notable"),
@@ -274,10 +318,10 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-RATE-THETA": ("Derived", "Fitted: CIR long-run short rate 6.8%. Maximum likelihood on quarterly SA 3-month interbank rates, 2000-2026 (FRED/OECD IR3TIB01ZAM156N; scripts/fit_cir.py)"),
     "A-RATE-KAPPA": ("Derived", "Fitted: CIR reversion speed 0.22 a year (half-life 3.1 years), same fit as A-RATE-THETA (post-2009 only gives 0.33, pre-Covid 0.24)"),
     "A-RATE-SIGMA": ("Derived", "Fitted: CIR volatility 0.045: the rate moves about 1.2 points a year at 7%, same fit as A-RATE-THETA"),
-    "A-RATE-INFLA": ("Derived", "Fitted: inflation = a + b x short rate + shock, a = 2.13%. SA CPI (World Bank, FP.CPI.TOTL.ZG via the datasets/inflation repo) on the annual average 3-month rate, 2000-2025 (scripts/fit_inflation.py)"),
-    "A-RATE-INFLB": ("Derived", "Fitted: b = 0.414 (inflation follows the rate, correlation 0.39 annual); same fit as A-RATE-INFLA"),
-    "A-RATE-INFLKAPPA": ("Derived", "Fitted: the inflation shock fades at 0.82 a year (annual AR(1) coefficient 0.44); same fit as A-RATE-INFLA"),
-    "A-RATE-INFLSIGMA": ("Derived", "Fitted: inflation shock scale 0.0257 (stationary standard deviation 1.9 points); same fit as A-RATE-INFLA"),
+    "A-RATE-INFLA": ("Assumption", "inflation = a + b x short rate + shock, a = 1.8%: with b this puts long-run inflation at 3.5%, inside the 3% plus or minus 1 point target. The old fit (2000-2025) covers a higher target"),
+    "A-RATE-INFLB": ("Assumption", "how far inflation follows the short rate (0.25)"),
+    "A-RATE-INFLKAPPA": ("Assumption", "the inflation shock fades at 0.5 a year"),
+    "A-RATE-INFLSIGMA": ("Assumption", "inflation shock scale 0.012"),
     "A-RATE-ASSETSPREAD": ("Assumption", "assets earn the short rate + 1.25% (8.05% at the long-run level); judgement: the long government yield averaged 2.1 points above the 3-month rate in 2000-2026 and assets are part cash, part bonds"),
     "A-RATE-PRIMESPREAD": ("Derived", "prime = repo + 3.5 points (SA convention); the 3-month interbank rate averaged 0.18 points below repo in 2000-2026, so prime = short rate + 3.68% (10.48% at the long-run level)"),
     "A-SIM-ZERO": ("Convention", "reserves floored at 0 policy by policy (zeroisation)"),
@@ -304,6 +348,7 @@ NOT_TAGS = {"A-FRA", "A-OPS", "A-SIM", "A-81-1986-395"}
 _CLASSES = (
     ("world", "SimAssumptions", SimAssumptions),
     ("market", "MarketAssumptions", MarketAssumptions),
+    ("commission", "CommissionRules", commission.CommissionRules),
     ("lapses", "LapseAssumptions", LapseAssumptions),
     ("rates", "RateAssumptions", RateAssumptions),
     ("mortality", "MortalityAssumptions", MortalityAssumptions),
@@ -316,12 +361,19 @@ _CLASSES = (
     ("intel", "IntelAssumptions", IntelAssumptions),
     ("alm", "AlmAssumptions", AlmAssumptions),
     ("programmes", "ProgAssumptions", ProgAssumptions),
+    ("launches", "LaunchAssumptions", LaunchAssumptions),
     ("progression", "ProgressionAssumptions", ProgressionAssumptions),
     ("population", "PopulationAssumptions", PopulationAssumptions),
 )
 
 # Tagged values that are module constants or data files, not dataclass fields: (tag, where, value, description)
 _EXTRAS = (
+    ("A-SH-OHSHARE", "shareholders.OVERHEAD_TO_BOOK", shareholders.OVERHEAD_TO_BOOK, "Share of overhead charged to the policies in force in the embedded value"),
+    ("A-SH-EXPBOOK", "shareholders.EXPENSE_BOOK", shareholders.EXPENSE_BOOK, "Fewest policies the running costs are spread over in the embedded value"),
+    ("A-SH-PEVBAND", "shareholders.PEV_FLOOR, PEV_CAP", "0.7 to 1.4", "Range of the price / embedded value multiple"),
+    ("A-SH-PEVDAMP", "shareholders.PEV_DAMP", shareholders.PEV_DAMP, "Share of the Gordon multiple's distance from 1 that investors believe"),
+    ("A-SH-PEVSPEED", "shareholders.PEV_SPEED", shareholders.PEV_SPEED, "Share of the gap to the target multiple closed each step"),
+    ("A-SH-CAPINC", "bots.default_rivals (BotSpec.capital)", "R100m to R450m", "Extra opening capital of the four established insurers"),
     ("A-CHK-IMPR", "scripts/broker_ae_check.py", 0.01, "Mortality improvement a year applied to SA85-90 in the A/E check (not in the game)"),
     ("A-LAP-ASSUMED", "game_state.DEFAULT_LAPSE_W", "10%, 10%, 10%", "Lapse rates by policy year 1, 2, 3+ a product line's profit test starts with"),
     ("A-EXP-FULL", "experience.N_FULL", experience.N_FULL, "Expected deaths for full credibility"),
@@ -399,10 +451,12 @@ def _v(tag: str) -> str:
 _MA, _LA, _SEL, _SA, _OA, _RA = MortalityAssumptions(), LapseAssumptions(), SelectionAssumptions(), SimAssumptions(), OpsAssumptions(), ReinsAssumptions()
 _I, _RDR = BasisChoice('t').interest, ProfitCriterion().rdr
 _CA = CoxAssumptions()
+_MA_MKT = MarketAssumptions()
 from deathstrain import products as _PR
 _IA = IntelAssumptions()
 _AA = AlmAssumptions()
 _PG = ProgAssumptions()
+_LN = LaunchAssumptions()
 _MA = MarketAssumptions()
 _PCT = lambda x, d=0: f"{x * 100:.{d}f}%"  # noqa: E731
 _CA = CoxAssumptions()
@@ -452,13 +506,19 @@ so *M* = 1 gives the base table back, and a multiplier acts on the force of mort
 
 **Broker commission and market reports (`market.py`, `intel.py`).** A broker steers clients to the insurer that pays more: broker reach is multiplied by (your first-year commission ÷ the average among insurers whose broker channel is open) ^ β<sub>C</sub>, with β<sub>C</sub> = {_MA.beta_commission:g} (A-MKT-BCOMM) and the factor held between 1 ÷ {_MA.comm_clip:g} and {_MA.comm_clip:g} (A-MKT-COMMCLIP). Commission is also a pricing assumption, so paying more raises the premium or cuts margin. The *broker survey* ({_R(_OA.fee_broker_survey)}) shows each insurer's commission and broker sales and estimates β<sub>C</sub> from about {_IA.n_brokers:g} brokers with noise (spread {_IA.broker_noise:g} per broker on the log scale), giving a range for the sales gain from +10% commission and the cost to you. *Competitor intelligence* ({_R(_OA.fee_competitor_intel)}) lists each rival's sales by age band and channel, underwriting menu, commission and factor loadings, and the age band with the fewest rival policies per 1,000 uninsured adults. The *price-sensitivity study* ({_R(_OA.fee_price_sensitivity)}) estimates your sales elasticity by age band as −β<sub>P</sub> × (1 − your share of the band's sales) with noise that shrinks with the square root of your own sales in the band (spread {_IA.price_noise:g}; A-INTEL-PNOISE). They are market reports: out of date after four quarters.
 
-**Economic scenarios and asset-liability matching (`alm.py`).** Assets are cash-like (no duration) while reserves are long-dated, so a fall in rates raises the economic value of the reserves and not of the assets. The reserve duration is measured at each year end by revaluing the in-force book at the reserving rate ± 0.5 points (capped at {_AA.max_duration:g} years (A-ALM-DURCAP); before the first measurement it is {_AA.default_duration:g} years; A-ALM-DUR0). The interest-rate SCR term is {_AA.shock:.1%} (A-ALM-SHOCK) × duration × reserves × the unhedged share, and it adds to the mortality SCR in quadrature before the SCR floor applies. The *economic scenario report* ({_R(_OA.fee_economic_scenarios)}) runs five named shocks (rates ∓3 points, an inflation spike, stagflation, recession) through your own book: change in own funds = −duration × reserves × Δr on the reserve, plus the same on the hedged part of the assets, plus Δr × assets of investment income, less Δinflation × a year of costs; it shows the cover ratio afterwards. The *asset-liability matching study* is a valuation-team project, open only once you hold the scenario report, and offers a *matched* strategy: it hedges {_AA.hedge:.0%} of the duration (A-ALM-HEDGE) and gives up {_AA.giveup:.1%} a year of yield (A-ALM-GIVEUP). Bots stay on cash. The scenario report is a market-style report that is out of date after eight quarters.
+**Economic scenarios and asset-liability matching (`alm.py`).** Assets are cash-like (no duration) while reserves are long-dated, so a fall in rates raises the economic value of the reserves and not of the assets. The reserve duration is measured at each year end by revaluing the in-force book at the reserving rate ± 0.5 points (capped at {_AA.max_duration:g} years (A-ALM-DURCAP); before the first measurement it is {_AA.default_duration:g} years; A-ALM-DUR0). The interest-rate SCR term is {_AA.shock:.1%} (A-ALM-SHOCK) × duration × endowment reserves × the unhedged share, and it adds to the other risks in quadrature before the minimum SCR applies. The *economic scenario report* ({_R(_OA.fee_economic_scenarios)}) runs five named shocks (rates ∓3 points, an inflation spike, stagflation, recession) through your own book: change in own funds = −duration × reserves × Δr on the reserve, plus the same on the hedged part of the assets, plus Δr × assets of investment income, less Δinflation × a year of costs; it shows the cover ratio afterwards. The *asset-liability matching study* is a valuation-team project, open only once you hold the scenario report, and offers a *matched* strategy: it hedges {_AA.hedge:.0%} of the duration (A-ALM-HEDGE) and gives up {_AA.giveup:.1%} a year of yield (A-ALM-GIVEUP). Bots stay on cash. The scenario report is a market-style report that is out of date after eight quarters.
 
-**Operations projects (`programmes.py`).** Three *programmes* are projects with a one-off build and a running cost every year while they are kept: *automated underwriting* ({_R(_PG.uw_build)} to build, {_R(_PG.uw_run)} a year; A-PROG-UWBUILD, A-PROG-UWRUN) makes simplified applications need no underwriter time and cuts the time on full ones by {_PG.uw_cut:.0%} (A-PROG-UWCUT); *claims management* ({_R(_PG.claims_build)}, {_R(_PG.claims_run)} a year) investigates claims in the first {_PG.claims_years:g} policy years and recovers {_PG.claims_recover:.0%} of them (A-PROG-CLMREC), but awareness fades {_PG.claims_rep:.0%} a year while it runs (A-PROG-CLMREP); the *digital direct platform* ({_R(_PG.digital_build)}, {_R(_PG.digital_run)} a year) raises direct reach by {_PG.digital_reach:.0%} for people under {_PG.digital_age:g} (A-PROG-DIGREACH). A *brand campaign* ({_R(_PG.campaign_min)} to {_R(_PG.campaign_max)}) closes a share 1 - exp(-spend / {_R(_PG.campaign_b0)}) of the gap between awareness and 100% at once (A-PROG-CAMPB0), after which awareness fades as usual. *Treaty renegotiation* needs an own mortality investigation and a running reinsurer treaty: each reinsurer re-quotes the treaty on today's book and experience, which can move the terms either way. The *reinsurance market survey* ({_R(_OA.fee_reinsurance_survey)}) shows each reinsurer's quote for the main treaty types beside the fair price on your own estimate of claims. Running costs sit in overhead. Bots do not build these programmes.
+**Operations projects (`programmes.py`).** Three *programmes* are projects with a one-off build and a running cost every year while they are kept: *automated underwriting* ({_R(_PG.uw_build)} to build, {_R(_PG.uw_run)} a year; A-PROG-UWBUILD, A-PROG-UWRUN) makes simplified applications need no underwriter time and cuts the time on full ones by {_PG.uw_cut:.0%} (A-PROG-UWCUT); *claims management* ({_R(_PG.claims_build)}, {_R(_PG.claims_run)} a year) investigates claims in the first {_PG.claims_years:g} policy years and recovers {_PG.claims_recover:.0%} of them (A-PROG-CLMREC), but awareness fades {_PG.claims_rep:.0%} a year while it runs (A-PROG-CLMREP); the *digital direct platform* ({_R(_PG.digital_build)}, {_R(_PG.digital_run)} a year) raises direct reach by {_PG.digital_reach:.0%} for people under {_PG.digital_age:g} (A-PROG-DIGREACH). Every product on sale beyond the first also costs {_R(_OA.product_upkeep)} a year, indexed (A-OPS-PRODKEEP). A *brand campaign* ({_R(_PG.campaign_min)} to {_R(_PG.campaign_max)}) closes a share 1 - exp(-spend / {_R(_PG.campaign_b0)}) of the gap between awareness and 100% at once (A-PROG-CAMPB0), after which awareness fades as usual. *Treaty renegotiation* needs an own mortality investigation and a running reinsurer treaty: each reinsurer re-quotes the treaty on today's book and experience, which can move the terms either way. The *reinsurance market survey* ({_R(_OA.fee_reinsurance_survey)}) shows each reinsurer's quote for the main treaty types beside the fair price on your own estimate of claims. Running costs sit in overhead. Bots do not build these programmes.
 
-**Decreasing term (`valuation.py`, `market.py`).** A decreasing term policy pays the balance of a repayment loan (the starting sum insured is the loan, the rate is the game prime {_PCT(_PR.DEFAULT_LOAN_RATE, 2)}, A-PROD-PRIME) that falls each policy year, so the benefit on a death in policy year *t* is *b*<sub>*t*</sub> of the starting sum, *b*<sub>*t*</sub> = (1 − *v*<sup>*n*−*t*+1</sup>) ÷ (1 − *v*<sup>*n*</sup>). The valuation tables carry a second assurance factor *A*<sub>dec</sub>, so the same price, reserve and SCR formulas apply with the falling benefit; claims, the sum at risk and reinsurance use the benefit payable now. It is priced and reserved on the insurer's own bases. Home-loan holders want it: {_PCT(_MA.dec_share)} of them look for bond cover when any insurer sells it (A-MKT-PDEC), judge prices against a decreasing-term reference rate and are lapse-compared with the cheapest decreasing term. A launch needs a cover ratio of 1.5, no supervision and no other launch under way; a new line opens at starter prices on your basis and assumptions, and you reprice it after that.
+**Decreasing term (`valuation.py`, `market.py`).** A decreasing term policy pays the balance of a repayment loan (the starting sum insured is the loan, the rate is the game prime {_PCT(_PR.DEFAULT_LOAN_RATE, 2)}, A-PROD-PRIME) that falls each policy year, so the benefit on a death in policy year *t* is *b*<sub>*t*</sub> of the starting sum, *b*<sub>*t*</sub> = (1 − *v*<sup>*n*−*t*+1</sup>) ÷ (1 − *v*<sup>*n*</sup>). The valuation tables carry a second assurance factor *A*<sub>dec</sub>, so the same price, reserve and SCR formulas apply with the falling benefit; claims, the sum at risk and reinsurance use the benefit payable now. It is priced and reserved on the insurer's own bases. Home-loan holders want it: {_PCT(_MA.dec_share)} of them look for bond cover when any insurer sells it (A-MKT-PDEC), judge prices against a decreasing-term reference rate and are lapse-compared with the cheapest decreasing term. A later product goes through the launch pipeline (below); it opens at starter prices on your basis and assumptions, and you price it before putting it on sale.
 
-**Endowment assurance (`valuation.py`, `sim.py`).** An endowment pays the sum insured on death and again to the survivors at the end of the term. The valuation tables carry the pure-endowment factor *E*, so the price is G (D<sub>0</sub>(1 − λ) − c<sub>0</sub> − c<sub>r</sub> C<sub>0</sub>) = (S + f) A<sub>0</sub> + S E<sub>0</sub> + I + e C<sub>0</sub> and the reserve adds S E<sub>k</sub> (so it is S at the end of the term). The premium is many times that of term cover because most of it is saved. At expiry the sum insured is paid out; a lapse pays the surrender value (1 − {_PCT(_SA.surrender_penalty)}) × reserve (A-PT-SURR, as in the profit test). Both are counted with benefits paid. Endowment funds pay tax on their investment return at the trustee rate ({_PCT(capital.TRUSTEE_TAX_RATE)}) instead of the profit tax: each step's return on the endowment reserves is added up and taxed at the year end, and taken out of the profit that the {_PCT(capital.TAX_RATE)} tax is charged on. A treaty that names no products covers the risk products only: the savings part is not insurable risk. {_PCT(_MA.end_share)} of income bands 4 and 5 look for an endowment when any insurer sells it (A-MKT-PEND), and are lapse-compared with the cheapest endowment.
+**Commission rules (`commission.py`).** South African limits on broker commission for individual policies. The initial commission actually paid is the lower of the chosen rate and a cap for that policy's term: {_PCT(commission.RULES.cap_per_term_year)} × the term in years, never above {_PCT(commission.RULES.cap_first_year)} of one year's premium (32.5%, 48.8% and 65% for 10, 15 and 20 years). The price list, the profit test, the ledger and broker reach all use the capped rate, for the player and the rivals alike. If a broker policy lapses, the broker pays the unearned part back: all of it up to {commission.RULES.nil_months} months of premiums, then 1 − months ÷ {commission.RULES.earned_months}, and nothing from {commission.RULES.earned_months} months. Deaths are not clawed back. The refund is income (ledger line `commission_refund`). The profit test does not count the refund, so it is slightly cautious. Funeral cover has no cap and no refund. Not modelled: secondary commission (legally at most a third of the primary; the game's yearly renewal commission is not capped) and replacement policies.
+
+**Marketing and trust (`operations.py`, `market.py`).** Advertising builds up: *adstock* *A* = {_OA.adstock_keep} *A* + {1 - _OA.adstock_keep:g} × budget ÷ price level each quarter (A-OPS-ADKEEP). Direct reach is the base reach × (1 − e<sup>−*A* ÷ (M0 *c*)</sup>), M0 = {_R(_OA.marketing_m0)}, where *c* = √clip(rivals' mean adstock ÷ {_R(_OA.crowd_norm)}, {_OA.crowd_min:g}, {_OA.crowd_max:g}) (A-OPS-CROWD). **Trust** *T* = 1 − {1 - _OA.trust_start:g} e<sup>−years trading ÷ {_OA.trust_years:g}</sup> × (1 − awareness) multiplies direct and broker reach (A-OPS-TRUST0, A-OPS-TRUSTYEARS); the established insurers start with {_OA.incumbent_years:g} years behind them.
+
+**Cover that keeps up with prices (`sim.escalate`).** New sums insured are the standard list times the price level since the game began, rounded to 0.1. Level term sold with *cover rises with inflation* (on by default) rises on each anniversary with at least two years left by last year's inflation (0 to {_PCT(_SA.escalation_cap, 0)}; A-SIM-ESCCAP). The extra cover is charged at the attained-age rate for the rest of the term: premium + extra × *A*<sub>*k*</sub> ÷ *D*<sub>*k*</sub> ÷ (1 − margin − renewal commission), so the net reserve does not change at that moment.
+
+**Endowment assurance (`valuation.py`, `sim.py`).** An endowment pays the sum insured on death and again to the survivors at the end of the term. The valuation tables carry the pure-endowment factor *E*, so the price is G (D<sub>0</sub>(1 − λ) − c<sub>0</sub> − c<sub>r</sub> C<sub>0</sub>) = (S + f) A<sub>0</sub> + S E<sub>0</sub> + I + e C<sub>0</sub> and the reserve adds S E<sub>k</sub> (so it is S at the end of the term). The premium is many times that of term cover because most of it is saved. At expiry the sum insured is paid out; a lapse pays the surrender value (1 − {_PCT(_SA.surrender_penalty)}) × reserve (A-PT-SURR, as in the profit test). Both are counted with benefits paid. Endowment funds pay tax on their investment return at the trustee rate ({_PCT(capital.TRUSTEE_TAX_RATE)}) instead of the profit tax: each step's return on the endowment reserves is added up and taxed at the year end, and taken out of the profit that the {_PCT(capital.TAX_RATE)} tax is charged on. Endowment buyers judge value: the premium is compared with what would buy the same benefits, with no expenses, if money earned (asset yield over the last year − {_PCT(_SA.savings_fee)}) × (1 − {_PCT(_SA.savings_tax)}), rounded to 0.5% (A-END-SAVFEE, A-END-SAVTAX), with utility {_MA_MKT.end_beta0} − {_MA_MKT.end_beta_price:g} ln(premium ÷ that) (A-MKT-ENDBETA0, A-MKT-ENDBETA). Endowments are priced and honestly valued at {_PCT(_SA.end_interest)} (A-END-INTEREST), not the pricing basis rate, and a new line starts at {_PCT(_SA.end_commission_initial)} initial and {_PCT(_SA.end_commission_renewal)} renewal commission with a {_PCT(_SA.end_margin)} margin. Their reserves carry no cost-of-reserves charge in the embedded value, because they grow until maturity. A treaty that names no products covers the risk products only: the savings part is not insurable risk. {_PCT(_MA.end_share)} of income bands 4 and 5 look for an endowment when any insurer sells it (A-MKT-PEND), and are lapse-compared with the cheapest endowment.
 
 **Funeral cover (`valuation.py`, `market.py`).** Small sums insured ({_R(_SA.funeral_sums[0])} to {_R(_SA.funeral_sums[-1])}, A-SIM-FUNSA) for lower incomes, with no medical (applicants are written at the no-underwriting level with no price adjustment and use no underwriter time) and a half-year waiting period (A-FUN-WAIT): a death in it refunds the premiums paid, and the price and reserve use a factor *A*<sub>fun</sub> with no death benefit in those steps. The starter price spreads the fixed expenses over a {_R(_SA.funeral_ref_sum)} policy (A-SIM-FUNREF), which is why the rate per R1,000 is high. {_PCT(_MA.fun_share)} of income bands 1 to 3 look for it when an insurer sells it (A-MKT-PFUN). It is modelled as 20-year renewable cover: the price terms stop at 20 years, so true whole-of-life cover to age 100 is a later change.
 
@@ -487,7 +547,7 @@ def _reserving() -> str:
 
 **Death strain.** DSAR = max(0, *S* − V) is what a death costs beyond the reserve held. Expected death strain EDS = Σ *q* DSAR over the policies in force, actual ADS = the DSAR of those who died. Mortality profit = EDS − ADS.
 
-**Experience.** A/E = actual ÷ expected deaths on the reserving basis. The 95% interval for A/E uses the Wilson-Hilferty approximation to the Poisson limits of the actual deaths (an exact Garwood interval is also available in `experience.py`). Credibility is limited fluctuation, *Z* = min(1, √(*n* / {experience.N_FULL:,})) with *n* expected deaths ({experience.N_FULL:,} = (1.645/0.05)<sup>2</sup>, A-EXP-FULL, Convention; Klugman et al. 2009). The suggested multiplier is *m*′ = *m* ( *Z* A/E + 1 − *Z* ).
+**Experience.** A/E = actual ÷ expected deaths on the reserving basis. The 95% interval for A/E uses the Wilson-Hilferty approximation to the Poisson limits of the actual deaths (an exact Garwood interval is also available in `experience.py`). Credibility is limited fluctuation, *Z* = min(1, √(*n* / {experience.N_FULL:,})) with *n* expected deaths ({experience.N_FULL:,} = (1.645/0.05)<sup>2</sup>, A-EXP-FULL, Convention; Klugman et al. 2009). The suggested multiplier is *m*′ = *Z* × (actual ÷ expected deaths at multiplier 1 on the pricing table) + (1 − *Z*) × the opening multiplier. Each game also has a hidden level of death rates, exp({_SA.mortality_level_sd:g} z) held between {_SA.mortality_level_range[0]:g} and {_SA.mortality_level_range[1]:g} (A-SIM-MLEVEL, A-SIM-MLEVELRANGE), which only claims reveal.
 
 **Ratio borrowing.** SA85-90 is unisex, and the game's built-in SA85-90 bases use the same table for both sexes. `tables.ratio_borrow` is the tool that splits a unisex rate into two sexes using the ratio *R*<sub>*x*</sub> = *q*<sup>AF92</sup><sub>*x*</sub> / *q*<sup>AM92</sup><sub>*x*</sub>: *q*<sub>0</sub> = *q*<sup>SA</sup> / (1 + *p* (*R* − 1)), *q*<sub>1</sub> = *R* *q*<sub>0</sub>, so that *q*<sup>SA</sup> = *p* *q*<sub>1</sub> + (1 − *p*) *q*<sub>0</sub> at every entry age and duration. *p*, the female share of the data behind SA85-90, is {_v('A-TAB-PFEM')} (A-TAB-PFEM): NO SOURCE FOUND, an assumption. The ratio is held at the first or last common age outside the ages both tables share (A-TAB-RATIO).
 """
@@ -510,7 +570,7 @@ def _expenses() -> str:
 
 **Rating (underwriting, operations.py).** With rating switched on for a channel, an applicant whose visible mortality multiplier *m* is above {_OA.rate_threshold} is accepted at a higher premium instead of being declined: premium × min({_OA.rate_cap}, 1 + {_OA.rate_share} (*m* − 1)) (A-OPS-RATETHRESH, A-OPS-RATESHARE, A-OPS-RATECAP). The {_PCT(_OA.rate_share)} is the share of a premium that pays for mortality, so a risk with double mortality pays about {_PCT(_OA.rate_share)} more. Applicants are declined only above *m* = {_OA.rate_decline} (A-OPS-RATEDECLINE). The loaded premium is fixed when the policy is sold. Buyers are assumed to accept the quote (no walk-away). Simplified underwriting rates only what it can see (smoking, declared conditions); no underwriting cannot rate.
 
-**Allocation keys (growth.md section 6.2).** Initial = underwriters + medical evidence + marketing + underwriters' rent; renewal = {_PCT(_OA.ops_renewal_share)} of operations cost (A-OPS-ALLOC), claim = the other {_PCT(1 - _OA.ops_renewal_share)}; overhead = actuaries, head office, research, remaining rent, building upkeep and interest. The experience analysis reports unit costs Î = initial ÷ new policies, ê = renewal ÷ policy-years, f̂ = claim ÷ claims, so a player can see where the assumed *I*, *e*, *f* are wrong.
+**Allocation keys (growth.md section 6.2).** Initial = underwriters + medical evidence + marketing + underwriters' rent; renewal = {_PCT(_OA.ops_renewal_share)} of operations cost (A-OPS-ALLOC), claim = the other {_PCT(1 - _OA.ops_renewal_share)}; overhead = actuaries, head office, research, remaining rent, building upkeep, interest, programme running costs and the upkeep of extra products. The experience analysis reports unit costs Î = initial ÷ new policies, ê = renewal ÷ policy-years, f̂ = claim ÷ claims, so a player can see where the assumed *I*, *e*, *f* are wrong.
 
 **Economies of scale.** Capacity per head rises with the in-force book *N* on a log scale: 1 + {_PCT(_OA.scale_max)} × min(1, ln(*N* / {_OA.scale_book_lo:,.0f}) / ln({_OA.scale_book_hi:,.0f} / {_OA.scale_book_lo:,.0f})) (A-OPS-SCALEMAX, SCALELO, SCALEHI), so a larger book spreads fixed cost over more policies and needs fewer staff per policy.
 
@@ -524,6 +584,7 @@ def _lapses() -> str:
 &nbsp;&nbsp;&nbsp;*w*<sub>*i*</sub> = *w*<sub>*d*</sub>(channel) × exp( λ<sub>L</sub> *g*<sub>*i*</sub> − η *r*<sub>*i*</sub> ), capped at 0.95, step probability 1 − (1 − *w*<sub>*i*</sub>)<sup>*h*</sup>
 
 - **Base rate** *w*<sub>*d*</sub> by policy year 1, 2, 3+: broker {_v('A-LAP-WB')} (A-LAP-WB), direct {_v('A-LAP-WD')} (A-LAP-WD). An Assumption: no lapse rates by channel are published; ASISA's 2025 figures (about 8.7m risk-policy lapses against about 37m in force) give only a crude upper bound.
+- **Funeral cover** has its own base rate, {_v('A-LAP-WF')} (A-LAP-WF), whatever the channel. The lapse survey reports it on its own.
 - **Price gap** *g*<sub>*i*</sub> = ln(rate paid ÷ cheapest rate on the market today for the same sex, age and term), clipped to [{_LA.gap_min:g}, {_LA.gap_max:g}] (A-LAP-GAPMIN, A-LAP-GAPMAX). A level premium never rises; the "increase" a policyholder feels is a rival undercutting. λ<sub>L</sub> = {_LA.price_sensitivity:g} (A-LAP-LAMBDA).
 - **Adverse lapse selection**: *r*<sub>*i*</sub> = ln(*q*<sub>*i*</sub> ÷ *q* of the average person of that sex and age); η = {_LA.health_eta:g} (A-LAP-ETA) makes healthier people lapse more, so the book that remains is worse than assumed.
 - Expiry comes first. A lapsed person is uninsured again and can shop in a later step. The lapse survey (A-LAP-FEE = {_R(_LA.survey_fee)}) reports what the whole industry saw over the last year.
@@ -543,7 +604,7 @@ def _interest() -> str:
 
 Investment income each step is (assets after the step's premiums, commission, expenses and reinsurance) × ((1 + *i*<sub>A</sub>)<sup>*h*</sup> − 1) (`sim.py`). Reserves are discounted at {_PCT(_I)} but assets earn {_PCT(_SA.asset_yield, 1)}, so the spread (about {_PCT(_SA.asset_yield - _I, 1)}) is a source of profit that grows with the reserves held. That is intentional: the more advanced products hold more reserves and are meant to make more money. It is a demonstration assumption, not an estimate of South African bond yields.
 
-**The short rate follows a CIR model** (`rates.py`). d*r* = κ(θ − *r*) d*t* + σ√*r* d*W*, simulated exactly with the noncentral chi-square transition, so it stays positive and reverts to θ. κ = {_PCT(_SA.rates.kappa, 0)} a year, θ = {_PCT(_SA.rates.theta, 2)}, σ = {_SA.rates.sigma} (A-RATE-KAPPA, A-RATE-THETA, A-RATE-SIGMA: fitted by maximum likelihood to quarterly South African 3-month interbank rates, 2000 to 2026; the start is the 7.25% repo rate). The path is fixed by the game seed. Assets earn *r* + {_PCT(_SA.rates.asset_spread, 2)}, prime is *r* + {_PCT(_SA.rates.prime_spread, 2)}. **Inflation** is simulated too: π = a + b *r* + *u*, with a = {_PCT(_SA.rates.infl_a, 2)}, b = {_SA.rates.infl_b} and *u* a mean-reverting shock (speed {_SA.rates.infl_kappa} a year, scale {_SA.rates.infl_sigma}) (A-RATE-INFLA, A-RATE-INFLB, A-RATE-INFLKAPPA, A-RATE-INFLSIGMA: fitted to South African CPI, annual, 2000 to 2025). The price level is the running total of π. It raises the company's costs and the rivals' price lists; the player's own premiums and the benefits of policies already sold stay fixed unless the player acts, so inflation is a real risk to a book priced for low costs. The player sees the current inflation rate and the price level free; the rate outlook report can be extended to show it. The player's own pricing and reserving rate stays a choice, so a long run of falling rates squeezes the investment spread and can turn a price loss-making: the forecasting problem. The **rate outlook** report (research, {_R(_OA.fee_rate_outlook)}) gives the model's own expected path and a 10th to 90th percentile band for the next five years; free information is the current rate and the history.
+**The short rate follows a CIR model** (`rates.py`). d*r* = κ(θ − *r*) d*t* + σ√*r* d*W*, simulated exactly with the noncentral chi-square transition, so it stays positive and reverts to θ. κ = {_PCT(_SA.rates.kappa, 0)} a year, θ = {_PCT(_SA.rates.theta, 2)}, σ = {_SA.rates.sigma} (A-RATE-KAPPA, A-RATE-THETA, A-RATE-SIGMA: fitted by maximum likelihood to quarterly South African 3-month interbank rates, 2000 to 2026; the start is the 7.25% repo rate). The path is fixed by the game seed. Assets earn *r* + {_PCT(_SA.rates.asset_spread, 2)}, prime is *r* + {_PCT(_SA.rates.prime_spread, 2)}. **Inflation** is simulated too: π = a + b *r* + *u*, with a = {_PCT(_SA.rates.infl_a, 2)}, b = {_SA.rates.infl_b} and *u* a mean-reverting shock (speed {_SA.rates.infl_kappa} a year, scale {_SA.rates.infl_sigma}) (A-RATE-INFLA, A-RATE-INFLB, A-RATE-INFLKAPPA, A-RATE-INFLSIGMA: judgement, long-run 3.5%, inside the 3% plus or minus 1 point target; players are shown year-on-year inflation from the price level). The price level is the running total of π. It raises the company's costs and the rivals' price lists; the player's own premiums and the benefits of policies already sold stay fixed unless the player acts, so inflation is a real risk to a book priced for low costs. The player sees the current inflation rate and the price level free; the rate outlook report can be extended to show it. The player's own pricing and reserving rate stays a choice, so a long run of falling rates squeezes the investment spread and can turn a price loss-making: the forecasting problem. The **rate outlook** report (research, {_R(_OA.fee_rate_outlook)}) gives the model's own expected path and a 10th to 90th percentile band for the next five years; free information is the current rate and the history.
 """
 
 
@@ -561,22 +622,34 @@ def _tax() -> str:
 
 
 def _capital() -> str:
-    return f"""**SCR proxy.** One-year claims risk only, by the normal approximation to the claim count at the 99.5% level (*z* = {capital.SCR_Z}):
+    return f"""**SCR.** A simplified standard formula at the 99.5% level (*z* = {capital.SCR_Z}), worked out at the end of each step on the coming year:
 
-&nbsp;&nbsp;&nbsp;SCR = *z* √( Σ *q*<sub>*i*</sub> (1 − *q*<sub>*i*</sub>) DSAR<sub>*i*</sub><sup>2</sup> )
+&nbsp;&nbsp;&nbsp;*life* = √( *volatility*<sup>2</sup> + *level*<sup>2</sup> + *pandemic*<sup>2</sup> ), net of reinsurance<br>
+&nbsp;&nbsp;&nbsp;*volatility* = √4 *z* √( Σ *q*<sub>*i*</sub> (1 − *q*<sub>*i*</sub>) DSAR<sub>*i*</sub><sup>2</sup> ) (*q* for one quarter)<br>
+&nbsp;&nbsp;&nbsp;*level* = {_PCT(_RA.scr_level)} × {_RA.scr_level_years:g} years × yearly expected claims on the sum at risk (A-SCR-LEVEL, A-SCR-LEVELYEARS)<br>
+&nbsp;&nbsp;&nbsp;*pandemic* = {_PCT(_RA.scr_cat, 2)} × total sum at risk (A-SCR-CAT)<br>
+&nbsp;&nbsp;&nbsp;*expense* = {_SA.scr_expense:g} × yearly maintenance cost, operations salaries plus half the overhead (A-SCR-EXPENSE)<br>
+&nbsp;&nbsp;&nbsp;*interest* = the asset-liability term (`alm.py`), on endowment reserves only<br>
+&nbsp;&nbsp;&nbsp;*operational* = {_PCT(_SA.scr_op_premium)} × yearly premium (not endowments) + {_PCT(_SA.scr_op_endow, 2)} × endowment reserves (A-SCR-OPPREM, A-SCR-OPEND)<br>
+&nbsp;&nbsp;&nbsp;**SCR** = max( √(*life*<sup>2</sup> + *interest*<sup>2</sup> + *expense*<sup>2</sup>) + *operational*, {_R(_SA.scr_floor)}, {_PCT(_SA.scr_expense_floor)} × yearly expenses including commission ) (A-SIM-SCRFLOOR, A-SCR-EXPFLOOR)
 
-over the policies in force at the start of the step (`capital.scr_proxy`). For *n* identical policies the risk per policy falls like 1/√*n*, which is diversification (`scr_per_policy`). This is a simple proxy, not the SAM standard formula (which shocks mortality rates): it has no market, lapse, expense or catastrophe risk and no diversification between risks, and it uses the insurer's own *q*.
+**Mass lapse is left out on purpose.** Own funds here take no credit for future profits on term policies, so a mass lapse costs nothing on this balance sheet.
 
-**Net of reinsurance (`reinsurers.net_scr`).** The SCR is worked out on the book after reinsurance, as SAM does. A proportional treaty scales each policy's DSAR by the share kept; a surplus treaty keeps min(1, retention ÷ *S*); a per-risk excess of loss takes the layer off the claim; an aggregate excess of loss takes its layer off the year's stress claim. A **counterparty default charge** is added: loss given default ({_v('A-REINS-LGD')}, A-REINS-LGD) × the reinsurers' average one-year default probability (A-REINS-PANEL) × the sum at risk ceded. The R15m minimum SCR (A-SIM-SCRFLOOR) still applies, so reinsurance frees no capital while the book is small. A **retention limit** (the larger of {_R(_RA.retention_floor)} and {_PCT(_RA.retention_share)} of own funds; A-REINS-RETFLOOR, A-REINS-RETSHARE) caps what you keep on one life: an applicant above it is only accepted when a treaty brings the amount kept under it.
+**Net of reinsurance (`reinsurers.net_scr`).** The SCR is worked out on the book after reinsurance, as SAM does. A proportional treaty scales each policy's DSAR by the share kept; a surplus treaty keeps min(1, retention ÷ *S*); a per-risk excess of loss takes the layer off the claim; an aggregate excess of loss takes its layer off the year's stress claim. A **counterparty default charge** is added: loss given default ({_v('A-REINS-LGD')}, A-REINS-LGD) × the reinsurers' average one-year default probability (A-REINS-PANEL) × the sum at risk ceded. Treaties change the life part only; the minimum SCR still applies, so reinsurance frees no capital while the book is small. The retention floor rises with the price level. A **retention limit** (the larger of {_R(_RA.retention_floor)} and {_PCT(_RA.retention_share)} of own funds; A-REINS-RETFLOOR, A-REINS-RETSHARE) caps what you keep on one life: an applicant above it is only accepted when a treaty brings the amount kept under it.
 
-**Quotes.** Three fictional reinsurers each price a treaty from their own estimate of your book: your expected claims on your pricing basis × their house view × (Z × your A/E + (1 − Z) × {_RA.prior}), plus margin (A-REINS-PANEL, A-REINS-PRIOR). A proportional treaty is quoted as a commission = 1 − claims ratio × (1 + margin) − {_PCT(_RA.expense_load)} expenses; an excess of loss as a rate = expected layer loss × (1 + margin) ÷ your premium.
+**Quotes.** Three fictional reinsurers each price a treaty from their own estimate of your book: your expected claims on your pricing basis × their house view × (Z × your A/E + (1 − Z) × {_RA.prior}), plus margin (A-REINS-PANEL, A-REINS-PRIOR). A proportional treaty is quoted as a commission = 1 − claims ratio × (1 + margin) − {_PCT(_RA.expense_load)} expenses; an excess of loss as a rate = expected layer loss × (1 + margin) ÷ your premium. With no book yet the rate comes from the usual mix of sums insured (A-REINS-MIX, A-REINS-MIXW). A treaty runs at most two years (financing apart); choosing the same cover in its last quarter renews it.
 
 **Cover and status.**
 
 - Cover ratio = (assets − reserves) ÷ SCR. Target cover is {shareholders.TARGET_COVER}: green at 1.5 or more, amber from 1 to 1.5, red below 1.
 - Free assets = assets − half an owned building's value − reserves − mortgage − the part of the sub loan above half the SCR − SCR. Free assets below 0 puts the insurer under **supervision**; assets (less any mortgage) below reserves is **ruin**, which is final (`capital.status_for`).
-- A product launch needs a cover ratio of at least {_v('A-OPS-LAUNCHCOVER')} (A-OPS-LAUNCHCOVER) and no supervision. A sub loan is capped at {_PCT(_OA.sub_cap)} of the SCR (A-OPS-SUBCAP); its spread over prime is {_v('A-OPS-SUBSPREAD')} by cover (A-OPS-SUBSPREAD).
+- A product launch needs a minimum cover ratio after its fee (see *Launching a product*) and no supervision. A sub loan is capped at {_PCT(_OA.sub_cap)} of the SCR (A-OPS-SUBCAP); its spread over prime is {_v('A-OPS-SUBSPREAD')} by cover (A-OPS-SUBSPREAD).
 
+**Launching a product (`launches.py`).** A new insurer opens with one product, level term or funeral cover, chosen in the set-up quarter and on sale at once. Every later product goes through five steps: *design* (actuary-quarters of project work, which stops while a named actuary is missing from the staff), *filing* (the second half of the fee is paid; a filing the insurer cannot afford waits), the *regulator's approval* (a fixed number of quarters), *ready* (the player prices it) and *on sale*. A product newly on sale is trusted {_PCT(_LN.new_trust)} as much as the company, rising to 100% over {_LN.trust_quarters} quarters (A-LAUNCH-TRUST, A-LAUNCH-TRUSTQ). One launch at a time; cancelling before filing saves the second half of the fee. Start-up rivals follow the same rules; the four established insurers have their products approved already. Fees are in first-day rand and rise with prices.
+
+| Product | Quarters trading first | Fee | Design, actuary-quarters | Approval, quarters | SCR cover after the fee | Staff |
+| --- | --- | --- | --- | --- | --- | --- |
+{"".join(f"| {n} | {r.quarters_trading} | {_R(r.fee)} | {r.design} | {r.approval} | {r.cover:g} | {'product and valuation actuary' if len(r.staff) > 1 else 'product actuary'} |{chr(10)}" for n, r in (("Bond cover (A-LAUNCH-BOND)", _LN.decreasing_term), ("Funeral (A-LAUNCH-FUNERAL)", _LN.funeral), ("Level term (A-LAUNCH-TERM)", _LN.level_term), ("Endowment (A-LAUNCH-ENDOW)", _LN.endowment)))}
 **Capital in the profit test.** For a book of *N* identical policies the capital view is SCR/*N* per policy; return on capital = NPV ÷ PV of the capital held.
 """
 
@@ -585,12 +658,17 @@ def _shares() -> str:
     c = shareholders
     return f"""Everything is deterministic, so a price can be checked by hand. Full derivation: the docstring of `shareholders.py`.
 
-**Embedded value.** Net worth NW = assets − reserves − mortgage − sub loan. The best-estimate reserve V<sub>BE</sub> is the gross premium value of the in-force book on the insurer's pricing table with the multiplier the market can see (the credibility-weighted suggested multiplier) at the RDR, not zeroised.
+**Embedded value.** Net worth NW = assets − reserves − mortgage − sub loan. The best-estimate reserve V<sub>BE</sub> is the gross premium value of the in-force book, not zeroised, on the insurer's pricing table with the multiplier the market can see (the credibility-weighted suggested multiplier), on industry lapse rates and on the costs in the expense ledger. The expenses a player types do not enter.
+
+- *Lapses.* One level yearly rate *w* per product: each policy's industry rate over its next 8 policy years (A-LAP-WB, A-LAP-WD), averaged. Endowments use 0, because a lapse pays out most of the reserve.
+- *Rates.* With nothing paid on a lapse, *w* is the same as a higher discount rate: *i*\\* = (1 + RDR) ÷ (1 − *w*) − 1 for premiums, claims and broker renewal commission, and *j* = (1 + *i*\\*) ÷ (1 + *f*) − 1 for expenses, which grow with long-run inflation *f*. Both are rounded to 0.5%, and the multiplier to 0.02.
+- *Cost per policy.* *e* = (renewal + claim costs + {_PCT(c.OVERHEAD_TO_BOOK)} of overhead, without research and interest) ÷ the policy-years of the last year, counted as at least {c.EXPENSE_BOOK:,.0f} a year (A-SH-OHSHARE, A-SH-EXPBOOK).
+- V<sub>BE</sub> = V(*i*\\*, no expenses) + *e* × V(*j*, sum insured 0, premium 0, expense 1 a year).
 
 - PVFP before costs = (1 − *t*)(V<sub>held</sub> − V<sub>BE</sub>), with *t* = {_PCT(capital.TAX_RATE)}.
 - Cost of reserves = (1 − *t*)(RDR − *i*<sub>A</sub>) V<sub>held</sub> *a*, because reserves earn *i*<sub>A</sub>, not the RDR.
 - Cost of capital = (RDR − *i*<sub>A</sub>(1 − *t*)) SCR *a*, because the SCR is shareholders' money locked up.
-- *a* = Σ<sub>*s*=1..*n*</sub> (1 − (*s* − 1)/*n*) *v*<sup>*s*</sup> at the RDR: both run off in a straight line over *n* years, the sum-insured-weighted mean outstanding term of the book.
+- *a* = Σ<sub>*s*=1..*n*</sub> (1 − (*s* − 1)/*n*) *v*<sup>*s*</sup> at *i*\\* (the book's average *w*): both run off in a straight line over *n* years, the sum-insured-weighted mean outstanding term of the book.
 - VIF = PVFP − cost of reserves − cost of capital; **EV = NW + VIF**.
 
 The shape is the traditional embedded value that JSE life insurers (Sanlam, Old Mutual, Momentum) publish. Their RDRs sit a few points above the bond yield; here the asset yield {_PCT(_SA.asset_yield, 1)} + 3.5% = {_PCT(_RDR)}.
@@ -600,7 +678,8 @@ The shape is the traditional embedded value that JSE life insurers (Sanlam, Old 
 - Spare capital SC = max(0, NW − {c.TARGET_COVER} SCR), worth 1:1 (it could be paid out). Business EV = EV − SC.
 - RoEV = EV earnings over the last year ÷ EV a year ago, where earnings = EV<sub>now</sub> + dividends − capital raised − EV<sub>year ago</sub>. The *business* RoEV removes what the spare capital earned after tax.
 - Payout = dividends ÷ earnings; growth *g* = clip(business RoEV (1 − payout), 0, {_PCT(c.GROWTH_CAP)}).
-- Justified P/EV = (business RoEV − *g*) / (CoE − *g*) with CoE = {_PCT(c.COST_OF_EQUITY)} (the Gordon model), clipped to {c.PEV_FLOOR}–{c.PEV_CAP}, the range listed South African life insurers have traded in.
+- Justified P/EV = (business RoEV − *g*) / (CoE − *g*) with CoE = {_PCT(c.COST_OF_EQUITY)} (the Gordon model), clipped to {c.RAW_PEV_MIN:g} to {c.RAW_PEV_MAX:g}. Investors believe only part of it: target = clip(1 + {c.PEV_DAMP} (that − 1), {c.PEV_FLOOR}, {c.PEV_CAP}), and 1 in the first year (A-SH-PEVBAND, A-SH-PEVDAMP). P/EV starts at 1 and moves {_PCT(c.PEV_SPEED)} of the way to the target each step (A-SH-PEVSPEED).
+- The four established insurers open with R100m to R450m of extra capital (A-SH-CAPINC).
 - Solvency factor: 1 at cover ≥ {c.TARGET_COVER}, 0.8 + 0.4 (cover − 1) from 1 to {c.TARGET_COVER}, {c.SUPERVISION_FACTOR} under supervision, 0 when ruined.
 - Fair value = (SC + business EV × P/EV) × solvency factor, floored at 0; fair price = fair value ÷ shares. The price moves {_PCT(c.PRICE_SPEED)} of the way to it each step. **Market cap = price × shares.**
 

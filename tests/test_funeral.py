@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from deathstrain.game_state import Decisions
+from deathstrain import rates
 from deathstrain.valuation import build_basis_tables, equivalence_price_list, reserves, waiting_steps
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web" / "py"))
@@ -51,20 +52,21 @@ def played():
 
 def test_a_bot_sells_funeral_cover_to_lower_incomes_with_small_sums_and_no_medical(played):
     st = played.state
-    ma = st.insurers["Marula Cover"]
+    ma = st.insurers["Karoo Life"]  # sells funeral cover from the start
     pi = list(ma.products).index("funeral")
     pol = st.policies
     m = (pol.insurer == ma.id) & (pol.product == pi)
     assert m.sum() > 100
     assert (st.people.income_band[pol.person[m]] <= 3).all()
-    assert set(np.unique(pol.sum_insured[m])) <= set(st.world.sim.funeral_sums)
+    index = np.array([round(rates.price_index(st, int(k)), 1) for k in pol.entry_q[m]])  # cover keeps up with prices
+    assert np.isin(np.round(pol.sum_insured[m] / index), st.world.sim.funeral_sums).all()
     assert (pol.uw[m] == 2).all()  # no medical
-    r = played.last_reports["Marula Cover"]
+    r = played.last_reports["Karoo Life"]
     assert r.status == "active" and np.isfinite(r.scr)
 
 
 def test_funeral_policies_are_not_lapse_compared_with_level_term(played):
     pol = played.state.policies
-    ma = played.state.insurers["Marula Cover"]
+    ma = played.state.insurers["Karoo Life"]
     m = (pol.insurer == ma.id) & (pol.product == list(ma.products).index("funeral"))
     assert pol.in_force[m].mean() > 0.5

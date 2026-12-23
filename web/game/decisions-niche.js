@@ -3,34 +3,36 @@
 // ProductDecision price list (price_age_scale in game_api), Decisions.marketing_age, operations.marketing_factor_by_age.
 import { $, N, P, R } from "./ui.js";
 import { q, tip } from "./decisions-help.js";
+import { aidButton } from "./decisions-aids.js";
 
 export const bandLabel = ([lo, hi]) => `${lo}-${hi === 66 ? 65 : hi - 1}`;
 const num = (id, d = 0) => { const x = parseFloat($(id)?.value); return isFinite(x) ? x : d; };
-const reach = (v, m, share) => 1 - Math.exp(-(m * v.age_bands.length * share) / v.ops_info.marketing_m0);
+const reach = (v, m, share) => { const o = v.ops_info, a = o.adstock_keep * o.adstock + (1 - o.adstock_keep) * m / o.price_index; return 1 - Math.exp(-(a * v.age_bands.length * share) / (o.marketing_m0 * o.crowding)); };
 
 const PRICE_HELP = `<b>Price by age band</b><p>Multiplies your rate card for one band of entry ages, on top of the premium level above. Under 1 is cheaper and wins more of that band; over 1 earns more per policy but sells less. Rivals can do the same, and some already price older or younger ages differently.</p><p class='note'>Only new policies are affected: in-force premiums stay as sold.</p>`;
 const AIM_HELP = `<b>Aim your marketing</b><p>Your budget is spread evenly over the age bands unless you aim it. Aiming at one band raises its reach and cuts the others. Marketing only changes direct reach: brokers reach everyone alike.</p>`;
 
-export function nichePriceBlock(v) {
-  const rates = v.products.level_term.band_rates;
+export function nichePriceBlock(v, line) {
+  const rates = line.band_rates;
   return `<details class="grp" id="grp-niche"><summary>Price by age band <span class="note">go after a niche</span></summary>
     <p class="note" style="margin:.4rem 0">Multiply the rate card for one band of entry ages. Under 1 wins more of that band; over 1 earns more per policy but sells less. ${q(PRICE_HELP)}</p>
     <table class="cmp niche"><thead><tr><th>Entry age</th><th>Multiplier</th><th>Rate now</th><th>Rate with this</th><th>Rival average</th></tr></thead><tbody>
       ${v.age_bands.map((b, i) => `<tr><td>${bandLabel(b)}</td><td><span class="inp"><input id="p-age-${i}" type="number" step="0.01" min="0.5" max="2" value="1" style="width:5rem"><em>× rate card</em></span></td>
         <td>${rates[i].toFixed(2)}</td><td id="p-age-eff-${i}"></td><td id="p-age-riv-${i}" class="note">–</td></tr>`).join("")}</tbody></table>
     <div class="note" id="niche-note"></div>
-    <div class="note">Rate per R1,000 for a man on a 20-year term, at the middle of each band. The impact preview shows how your share of new sales moves. The market heatmap shows which bands are under-served.</div></details>`;
+    <div class="note">Rate per R1,000 for a man on a 20-year term, at the middle of each band. The impact preview shows how your share of new sales moves. The market heatmap shows which bands are under-served.</div>${aidButton("heat", "🗺️ Show the market heatmap")}</details>`;
 }
 
 /** Fill the "rate with this" column from the multipliers and, when rivals are known, their average at the band's middle age. */
-export function syncNichePrice(v, mk) {
+export function syncNichePrice(v, mk, code) {
   if (!$("grp-niche")) return;
-  const rates = v.products.level_term.band_rates, scale = num("p-scale", 1);
+  const rates = v.products[code].band_rates, scale = num("p-scale", 1);
   let any = false;
   v.age_bands.forEach((b, i) => {
     const f = num(`p-age-${i}`, 1); if (Math.abs(f - 1) > 1e-9) any = true;
     $(`p-age-eff-${i}`).innerHTML = `<b>${(rates[i] * f * scale).toFixed(2)}</b>`;
-    const riv = Object.values(mk?.rivals ?? {}).map((r) => r.band_rates?.[i]).filter((x) => x != null);
+    // rivals publish band rates for level term only
+    const riv = code === "level_term" ? Object.values(mk?.rivals ?? {}).map((r) => r.band_rates?.[i]).filter((x) => x != null) : [];
     if (riv.length) $(`p-age-riv-${i}`).textContent = (riv.reduce((a, b) => a + b, 0) / riv.length).toFixed(2);
   });
   $("niche-note").textContent = any ? "These multipliers apply to new policies when the price change takes effect." : "";

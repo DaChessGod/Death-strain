@@ -31,10 +31,10 @@ class RateAssumptions:
     kappa: float = assumption(0.22, "A-RATE-KAPPA", "CIR speed of reversion to the long-run level (a year); half-life about 3.1 years. Fitted: SA 3-month interbank rate, quarterly 2000-2026, maximum likelihood (scripts/fit_cir.py)")
     theta: float = assumption(0.068, "A-RATE-THETA", "CIR long-run level of the short rate. Fitted (as A-RATE-KAPPA); the 2000-2026 average was 7.3%")
     sigma: float = assumption(0.045, "A-RATE-SIGMA", "CIR volatility: the rate moves about sigma x sqrt(r) a year (about 1.2 points at 7%). Fitted (as A-RATE-KAPPA)")
-    infl_a: float = assumption(0.0213, "A-RATE-INFLA", "Inflation = a + b x short rate + u: the intercept. Fitted: SA CPI (World Bank) on the average 3-month rate, annual, 2000-2025 (scripts/fit_inflation.py)")
-    infl_b: float = assumption(0.414, "A-RATE-INFLB", "Inflation = a + b x short rate + u: how far inflation follows the short rate (fitted, same fit as A-RATE-INFLA)")
-    infl_kappa: float = assumption(0.82, "A-RATE-INFLKAPPA", "Speed (a year) at which the inflation shock u fades (fitted, AR(1) coefficient 0.44 a year)")
-    infl_sigma: float = assumption(0.0257, "A-RATE-INFLSIGMA", "Long-run size (standard deviation scale) of the inflation shock u; about 1.9 points (fitted)")
+    infl_a: float = assumption(0.018, "A-RATE-INFLA", "Inflation = a + b x short rate + u: the intercept. Judgement: with b it puts the long-run level at 3.5%, inside the 3% plus or minus 1 point target (the 2000-2025 fit covers a higher target)")
+    infl_b: float = assumption(0.25, "A-RATE-INFLB", "Inflation = a + b x short rate + u: how far inflation follows the short rate (judgement)")
+    infl_kappa: float = assumption(0.50, "A-RATE-INFLKAPPA", "Speed (a year) at which the inflation shock u fades (judgement)")
+    infl_sigma: float = assumption(0.012, "A-RATE-INFLSIGMA", "Long-run size (standard deviation scale) of the inflation shock u (judgement)")
     asset_spread: float = assumption(0.0125, "A-RATE-ASSETSPREAD", "Asset yield above the short rate (8.05% at the long-run level). Judgement: the long government yield averaged 2.1 points above the 3-month rate in 2000-2026, and assets are part cash, part bonds")
     prime_spread: float = assumption(0.0368, "A-RATE-PRIMESPREAD", "Prime above the short rate: prime = repo + 3.5 points, and the 3-month interbank rate averaged 0.18 points below repo in 2000-2026")
 
@@ -130,10 +130,16 @@ def price_index(state, k: int | None = None) -> float:
     return float(p[min(k, p.size - 1)])
 
 
+def inflation_yoy(state, k: int | None = None) -> float:
+    """What players are shown: the rise in the price level over the last year (the current rate until there is a year of history)."""
+    k = state.step if k is None else k
+    spy = state.config.steps_per_year
+    return inflation(state, k) if k < spy else price_index(state, k) / price_index(state, k - spy) - 1.0
+
+
 def inflation_history(state) -> list[float]:
-    cfg = state.config
-    p = inflation_path(state.seed, _horizon(state), cfg.dt, state.world.sim.rates)
-    return [float(x) for x in p[getattr(state, "start_step", 0): state.step + 1]]
+    """Year-on-year inflation at every step from the player's start up to now."""
+    return [inflation_yoy(state, k) for k in range(getattr(state, "start_step", 0), state.step + 1)]
 
 
 def short_rate(state, k: int | None = None) -> float:

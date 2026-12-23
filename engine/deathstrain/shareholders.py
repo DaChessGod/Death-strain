@@ -8,15 +8,21 @@ Every number is deterministic (no market noise), so a price can be checked by ha
 Embedded value (EV), per insurer at the end of each step
   net worth  NW = assets - reserves held - mortgage - sub loan
   best estimate: the insurer's pricing table with the multiplier the market can see,
-      m_BE = suggested_m = m_pricing (Z A/E + 1 - Z)   (public experience only; the true mortality stays hidden)
-  V_BE = gross premium value of the in-force book on that basis at the RDR (12%), not zeroised
+      m_BE = suggested_m = Z (deaths / expected at multiplier 1) + (1 - Z) opening multiplier   (public experience only; the true mortality stays hidden)
+  V_BE = gross premium value of the in-force book on that basis, not zeroised, on lapses and real costs:
+      w = level yearly lapse rate (each policy's industry rate over its next 8 policy years; 0 for endowments)
+      i* = (1 + RDR) / (1 - w) - 1 for premiums, claims and broker renewal commission
+      j  = (1 + i*) / (1 + f) - 1 for expenses, which grow with inflation f = a + b theta
+      V_BE = V(i*, no expenses) + e_BE V(j, sum insured 0, premium 0, expense 1 a year); i*, j to the nearest 0.5%, the multiplier to the nearest 0.02
+      e_BE = (renewal + claim + half of (overhead - research - interest)) / max(policy-years, 8,000 a year),
+             over the last year of the ledger. The expenses a player types do not enter.
   PVFP before costs = (1 - t)(V_held - V_BE)
       (if reserves earned the RDR, the profits released from V_held have PV exactly V_held - V_BE)
   reserves earn i (the asset yield), not the RDR, which costs
       cost of reserves = (1 - t)(RDR - i) V_held a
   the SCR is shareholders' money locked up, earning i after tax, which costs
       cost of capital  = (RDR - i (1 - t)) SCR a
-  a = sum_{s=1..n} (1 - (s - 1)/n) v^s at the RDR: both run off in a straight line over n years, the
+  a = sum_{s=1..n} (1 - (s - 1)/n) v^s at i* (the book's average w): both run off in a straight line over n years, the
       sum-insured-weighted mean outstanding term of the book (rounded up)
   VIF = PVFP before costs - cost of reserves - cost of capital;  EV = NW + VIF
 
@@ -30,7 +36,9 @@ Share price (Devon, 13 Dec 2026: spare capital at face value; only the business 
       i.e. take out what the spare capital earned at the asset yield after tax; in the first year, over the
       n steps there are, annualised: (1 + return)^(steps_per_year / n) - 1; undefined when BEV_year_ago <= 0
   payout = dividends / EV earnings, 0..1;  g = clip(business RoEV (1 - payout), 0, 6%)
-  P/EV = (business RoEV - g) / (CoE - g), clipped to 0.5..2   (the Gordon justified price-to-book, CoE = 12%)
+  raw = (business RoEV - g) / (CoE - g), clipped to -1..3   (the Gordon justified price-to-book, CoE = 12%)
+  target = clip(1 + 0.25 (raw - 1), 0.7, 1.4); 1 in the first year and when the return is undefined
+  P/EV moves a quarter of the way from where it was (1 at the start) to the target each step
   solvency factor: 1 at SCR cover >= 1.5, 0.8 + 0.4 (cover - 1) from 1 to 1.5, 0.5 under supervision, 0 ruined
   fair value = SC + (BEV x P/EV if BEV > 0 else BEV), floored at 0, x solvency factor
   fair price = fair value / shares;  price moves halfway to it each step (0 when ruined)
@@ -42,7 +50,8 @@ Grounding (realism, Devon 13 Dec 2026: "all recs, as long as they are grounded i
   EV = net worth + VIF - cost of capital is the shape of the EEV / traditional embedded value that JSE life
   insurers (Sanlam, Old Mutual, Momentum) publish; their RDRs sit a few points above the bond yield, here the
   game's 8.5% asset yield + 3.5% = 12% (the profit test's RDR). Real SA RDRs are higher because SA bond yields are.
-  P/EV 0.5..2: the range listed SA life insurers have traded in (conglomerates near 0.6-0.8, growth names above 1).
+  P/EV 0.7..1.4 and slow: inside the range listed SA life insurers have traded in (conglomerates near 0.6-0.8, growth
+  names above 1). One year's return says little, so the multiple does not jump on it.
   Spare capital at face: how analysts split "free surplus" from "required capital + VIF" in an EV sum of parts.
   Rights issues: JSE rights offers are usually priced at a 10%+ discount; underwriting and advice cost about 2-3%
   of the amount raised (e.g. R80m of fees on Pick n Pay's R4bn in 2024).
@@ -60,12 +69,18 @@ import math
 
 import numpy as np
 
+from deathstrain import budget
 from deathstrain.capital import TAX_RATE
 from deathstrain.game_state import Insurer, ShareReport
 
 COST_OF_EQUITY = 0.12  # = the profit test's default RDR
 GROWTH_CAP = 0.06
-PEV_FLOOR, PEV_CAP = 0.5, 2.0  # listed SA life insurers have traded at roughly 0.5x to 2x EV
+PEV_FLOOR, PEV_CAP = 0.7, 1.4  # A-SH-PEVBAND
+PEV_DAMP = 0.25  # A-SH-PEVDAMP: share of the Gordon multiple's distance from 1 that investors believe
+PEV_SPEED = 0.25  # A-SH-PEVSPEED: share of the gap to the target multiple closed each step
+RAW_PEV_MIN, RAW_PEV_MAX = -1.0, 3.0  # the Gordon multiple is clipped to this before damping (near RoEV = g it explodes)
+EXPENSE_BOOK = 8_000.0  # A-SH-EXPBOOK: policies a start-up's fixed costs are spread over at least
+OVERHEAD_TO_BOOK = 0.5  # A-SH-OHSHARE: share of overhead that serves the policies in force (the rest is growth)
 PRICE_SPEED = 0.5  # share of the gap to the fair price closed each step
 TARGET_COVER = 1.5
 SUPERVISION_FACTOR = 0.5
@@ -84,12 +99,12 @@ def runoff_annuity(n_years: int, rate: float) -> float:
 
 
 def embedded_value(net_worth: float, v_held: float, v_best: float, scr: float, runoff_years: int,
-                   asset_yield: float, rdr: float = COST_OF_EQUITY, tax: float = TAX_RATE) -> ShareReport:
+                   asset_yield: float, rdr: float = COST_OF_EQUITY, tax: float = TAX_RATE, lapse: float = 0.0, savings: float = 0.0) -> ShareReport:
     """EV and its parts (module docstring). Returns a ShareReport with the EV fields filled in."""
-    a = runoff_annuity(runoff_years, rdr)
+    a = runoff_annuity(runoff_years, lapse_loaded_rate(rdr, lapse))
     r = ShareReport(net_worth=net_worth, v_held=v_held, v_best=v_best, runoff_years=runoff_years, runoff_annuity=a)
     r.vif_before_costs = (1 - tax) * (v_held - v_best)
-    r.cost_of_reserves = (1 - tax) * (rdr - asset_yield) * v_held * a
+    r.cost_of_reserves = (1 - tax) * (rdr - asset_yield) * (v_held - savings) * a
     r.cost_of_capital = (rdr - asset_yield * (1 - tax)) * scr * a
     r.vif = r.vif_before_costs - r.cost_of_reserves - r.cost_of_capital
     r.ev = net_worth + r.vif
@@ -102,11 +117,31 @@ def net_worth(ins: Insurer) -> float:
 
 
 def justified_p_ev(roev: float, payout: float, coe: float = COST_OF_EQUITY) -> tuple[float, float]:
-    """(P/EV, g) from the Gordon model: P/EV = (RoEV - g) / (CoE - g), g = clip(RoEV (1 - payout), 0, 6%)."""
+    """(target P/EV, g). The Gordon multiple (RoEV - g) / (CoE - g), g = clip(RoEV (1 - payout), 0, 6%), of which
+    investors believe only a quarter of the distance from 1. 1 (book value) when the return is undefined."""
     if not math.isfinite(roev):
-        return PEV_FLOOR, 0.0
+        return 1.0, 0.0
     g = min(GROWTH_CAP, max(0.0, roev * (1.0 - payout)))
-    return min(PEV_CAP, max(PEV_FLOOR, (roev - g) / (coe - g))), g
+    raw = min(RAW_PEV_MAX, max(RAW_PEV_MIN, (roev - g) / (coe - g)))
+    return min(PEV_CAP, max(PEV_FLOOR, 1.0 + PEV_DAMP * (raw - 1.0))), g
+
+
+def lapse_loaded_rate(rdr: float, w: float) -> float:
+    """The discount rate that stands in for a level yearly lapse rate w when nothing is paid on a lapse:
+    v^t (1 - w)^t = (1 + i*)^-t."""
+    return (1.0 + rdr) / (1.0 - w) - 1.0
+
+
+def maintenance_cost(rows: list, dt: float) -> float:
+    """Rand per policy a year the market expects the book to cost, from the last year of the expense ledger:
+    renewal and claim costs plus OVERHEAD_TO_BOOK of overhead (without research and interest), over at least
+    EXPENSE_BOOK policies, so a young company is valued on the unit cost it is heading for."""
+    if not rows:
+        return 0.0
+    years = len(rows) * dt
+    s = lambda key: sum(r.get(key, 0.0) for r in rows)  # noqa: E731
+    pool = s("renewal") + s("claim") + OVERHEAD_TO_BOOK * (s("overhead") - s("research") - s("interest"))
+    return pool / max(s("policy_years"), EXPENSE_BOOK * years)
 
 
 def solvency_factor(status: str, cover: float) -> float:
@@ -158,7 +193,12 @@ def update_price(ins: Insurer, r: ShareReport, spy: int, start_capital: float, a
     sh.spare_history = (sh.spare_history + [r.spare_capital])[-(spy + 1):]
     r.roev, r.business_roev, r.payout = year_returns(sh.ev_history, sh.flow_history, spy, sh.spare_history,
                                                      asset_yield * (1 - tax))
-    r.p_ev, r.growth = justified_p_ev(r.business_roev, r.payout)
+    target, r.growth = justified_p_ev(r.business_roev, r.payout)
+    if len(sh.price_history) < spy:  # the first year: one price is recorded each step
+        target = 1.0  # no track record yet
+    target *= budget.price_multiple_factor(sh.confidence)  # through the same smoothing, so a change of mood never jumps
+    sh.p_ev += PEV_SPEED * (target - sh.p_ev)
+    r.p_ev = sh.p_ev
     r.solvency_factor = solvency_factor(ins.status, ins.cover_ratio)
     business_value = r.business_ev * r.p_ev if r.business_ev > 0 else r.business_ev
     r.fair_value = max(0.0, r.spare_capital + business_value) * r.solvency_factor
@@ -186,7 +226,7 @@ def max_dividend(ins: Insurer) -> float:
 
 
 def issue_price(ins: Insurer) -> float:
-    return (1.0 - ISSUE_DISCOUNT) * ins.shareholding.price
+    return (1.0 - ISSUE_DISCOUNT - budget.issue_discount_change(ins.shareholding.confidence)) * ins.shareholding.price
 
 
 def apply_shareholder_levers(ins: Insurer, dividend: float, issue: float, k: int, spy: int) -> tuple[float, float, float]:

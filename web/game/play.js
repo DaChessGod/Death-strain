@@ -1,7 +1,8 @@
 // Claude-written. Play dashboard: company value and rank, KPI tiles with change since last quarter, solvency light, profit trend.
-import { F2, N, P, Rm, delta } from "./ui.js";
+import { F2, N, P, Rm, TABLE_NAME, delta, ordinal, place } from "./ui.js";
 import { COLORS, lineChart, sparkline } from "./charts.js";
 import { milestonesCard } from "./milestones.js";
+import { worseList } from "./reports.js";
 
 /** Solvency colour rules (docs/ui-plan.md): green cover >= 1.5, amber 1 to 1.5, red below 1, supervision or ruin. */
 export function solvency(s) {
@@ -17,7 +18,38 @@ export function solvency(s) {
 const TONE = { good: "up", amber: "amber", bad: "dn" };
 const BAR = { good: COLORS.good, amber: COLORS.warn, bad: COLORS.bad };
 
-export function renderPlay(summary, rows) {
+/** The value and rank card. Arrows compare the same table with last quarter, so the change of table never reads as a fall. */
+function heroCard(a, b, caps) {
+  const t = a.table, other = t === "startup" ? "full" : "startup", now = a[`rank_${t}`], before = b?.[`rank_${t}`];
+  const move = now == null || before == null || now === before ? ""
+    : `<span class="${now < before ? "up" : "dn"}" style="font-size:.9rem"> ${now < before ? "▲" : "▼"} ${Math.abs(before - now)}</span>`;
+  const head = now == null ? `<b style="font-size:1.3rem">Not ranked until your first sale</b>`
+    : `<b>#${now} of ${a[`n_${t}`]}${move} <span class="pill ${now === 1 ? "up" : "flat"}" style="font-size:.8rem;vertical-align:middle">${TABLE_NAME[t]}</span></b>`;
+  const second = a[`rank_${other}`] == null ? ""
+    : `<span class="d" style="display:block">${other === "full" ? "Against everyone" : "Among start-ups"}: <strong>${place(a, other)}</strong></span>`;
+  const notice = a.switch_soon && a.rank_full != null
+    ? `<p class="note" style="margin:.5rem 0 0">From next year you are ranked against the whole market. You would be <strong>${ordinal(a.rank_full)} of ${a.n_full}</strong> today.</p>`
+    : a.switched && a.rank != null
+      ? `<div class="card" style="margin:.6rem 0 0"><strong>You are now ranked against the whole market.</strong>
+          <p class="note" style="margin:.3rem 0 0">Your first years were measured against the companies that opened when you did. From here the established insurers count too. Whole market: <strong>${place(a, "full")}</strong>. Start-ups: <strong>${place(a, "startup")}</strong>.</p></div>`
+      : "";
+  return `<div class="card kpi hero" id="pl-hero" data-explain="market_cap">
+      <span class="k">Your goal: build the most valuable insurer</span>
+      ${head}
+      ${second}
+      <span class="d">Shareholder value <strong>${Rm(a.score)}</strong>${a.top_rival_cap == null ? "" : ` · top rival's market cap ${Rm(a.top_rival_cap)}`}</span>
+      <div style="position:absolute;right:1rem;top:1rem">${sparkline(caps)}</div>
+      ${notice}
+      <ul class="note" style="margin:.6rem 0 0;padding-left:1.1rem">
+        <li><strong>Market cap ${Rm(a.market_cap)}</strong>: what investors think your company is worth. <strong>Share price</strong> ${F2(a.share_price)} × the number of shares.</li>
+        <li><strong>Shareholder value</strong>: market cap, plus dividends you paid out, minus capital you raised. It is what ranks you.</li>
+        <li><strong>Fair start:</strong> for your first three years the main rank is against the other start-ups. After that it is against everyone.</li>
+      </ul>
+      <p class="note" style="margin-top:.4rem">Click the card for how the price is worked out, including embedded value (${Rm(a.ev)}).</p>
+    </div>`;
+}
+
+export function renderPlay(summary, rows, q) {
   const a = rows.at(-1), b = rows.at(-2);
   if (!a) {
     const mini = {
@@ -31,7 +63,7 @@ export function renderPlay(summary, rows) {
         ${next(1, "Set up the company", "Pick a price, marketing, channels and staff. One click applies a recommended starter.", mini.dec, "decisions", "Open Decisions →")}
         ${next(2, "Find a gap", "The heatmap shows who is already insured. Bright teal is a gap in the market.", mini.mkt, "market", "Open Market →")}
         ${next(3, "Price a policy", "The profit test shows what one policy earns over its life before you sell any.", mini.pt, "profit", "Open Profit test →")}
-      </div><p class="note">Previews above are illustrations. Your own numbers appear here after the first quarter.</p><div id="report"></div>`;
+      </div><p class="note">Previews above are illustrations. Your own numbers appear here after the first quarter.</p>`;
   }
   const sv = solvency(summary), spark = (f) => (rows.length > 1 ? `<div class="spark">${sparkline(rows.map((r) => r[f]), COLORS.teal, 56, 22)}</div>` : "");
   const KEY = { in_force: "policies", premiums: "premium", profit: "profit", ae_count: "ae", cover_ratio: "scr_cover", free_assets: "free_assets", market_share: "market_share" };
@@ -41,18 +73,7 @@ export function renderPlay(summary, rows) {
   return `
   <div style="display:flex;justify-content:flex-end;margin:-.4rem 0 .5rem"><button class="ghost" data-year-tour style="padding:.25rem .8rem">🧭 Quarter tour</button></div>
   <div class="row cols-main">
-    <div class="card kpi hero" id="pl-hero" data-explain="market_cap">
-      <span class="k">Your goal: create more value than any rival</span>
-      <b>#${a.rank} of ${a.n_ranked} <span class="pill ${a.rank === 1 ? "up" : "flat"}" style="font-size:.8rem;vertical-align:middle">${a.rank === 1 ? "leading" : "ranked by value created"}</span></b>
-      <span class="d">Value created <strong>${Rm(a.value_created)}</strong>${a.top_rival_cap == null ? "" : ` · top rival's market cap ${Rm(a.top_rival_cap)}`}</span>
-      <div style="position:absolute;right:1rem;top:1rem">${sparkline(caps)}</div>
-      <ul class="note" style="margin:.6rem 0 0;padding-left:1.1rem">
-        <li><strong>Market cap ${Rm(a.market_cap)}</strong> : what investors think your company is worth. <strong>Share price</strong> ${F2(a.share_price)} × the number of shares.</li>
-        <li><strong>Value created</strong>: market cap, plus any dividends you paid out, minus any capital you raised, minus the capital you started with.</li>
-        <li><strong>Why that ranks you:</strong> a company that began with more capital gets no head start. Only what you <strong>add</strong> counts.</li>
-      </ul>
-      <p class="note" style="margin-top:.4rem">Click the card for how the price is worked out, including embedded value (${Rm(a.ev)}).</p>
-    </div>
+    ${heroCard(a, b, caps)}
     <div class="card" id="pl-solv" data-explain="scr_cover"><div class="hd"><h3>Solvency</h3></div>
       <div class="kpi"><b class="${TONE[sv.tone]}" style="font-size:1.3rem">${sv.word}</b></div>
       <p class="note">${sv.text}</p>
@@ -80,7 +101,7 @@ export function renderPlay(summary, rows) {
         { name: "Top rival", color: COLORS.blue, values: rows.map((r) => r.top_rival_cap), dashed: true }] })}</div>
   </div>
   ${milestonesCard(rows)}
-  ${a.lost_sales > 0 ? `<p class="warn"><b>You turned away ${N(a.lost_sales)} applicants</b> for lack of underwriter time. Hire underwriters (and desks) or move to simplified underwriting.</p>` : ""}
-  <div class="card" id="pl-report"><div class="hd"><h3>Last quarter's report</h3><span class="note">Quarters are run from the Decisions screen</span></div>
-    <div id="report"><p class="note">Run a quarter to see the report.</p></div></div>`;
+  <div class="card" id="pl-report"><div class="hd"><h3>Last quarter: what got worse</h3><span class="note">Quarters are run from the Decisions screen</span></div>
+    ${q ? worseList(q.worse, { limit: 3, detail: false }) : ""}
+    <p><button class="ghost" data-open-report>${q?.worse.length ? "Why, and where to look" : "Open the full report"} →</button></p></div>`;
 }

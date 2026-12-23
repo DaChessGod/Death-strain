@@ -34,13 +34,13 @@ export const tableHelp = (name) => {
 // ---------- starter presets ----------
 export const PRESET_INFO = {
   starter: { name: "Recommended starter", idea: "Get a normal, balanced business going.",
-    why: "A 15% margin is the game's own starting price list, R1m of marketing is enough reach for a start-up, and both channels with a broker agreement open the whole market. It is meant to be a safe first quarter, not the best play.",
+    why: "A 10% margin is the game's own starting price list, R1m of marketing is enough reach for a start-up, and both channels with a broker agreement open the whole market. It is meant to be a safe first quarter, not the best play.",
     risk: "Nothing sets it apart from rivals; you win by price and reach alone." },
   cautious: { name: "Cautious", idea: "Protect capital first, grow later.",
-    why: "A fatter 20% margin and half the marketing, direct only, so fewer applications, little commission to pay and no broker fee. Each policy earns more, losses stay small, and cover stays well above the 1.5 target while you learn how your own deaths and costs behave.",
+    why: "A fatter 15% margin and half the marketing, direct only, so fewer applications, little commission to pay and no broker fee. Each policy earns more, losses stay small, and cover stays well above the 1.5 target while you learn how your own deaths and costs behave.",
     risk: "You will sell little at 20% if rivals are cheaper, and a small book gives little experience to learn from." },
   growth: { name: "Aggressive growth", idea: "Buy market share now, earn it back later.",
-    why: "An 8% margin and R3m of marketing across both channels. Cheaper than rivals fills your book quickly; policies that stay in force pay back over many years, and a big book spreads your fixed costs.",
+    why: "A 3% margin and R3m of marketing across both channels. Cheaper than rivals fills your book quickly; policies that stay in force pay back over many years, and a big book spreads your fixed costs.",
     risk: "Every new policy needs a reserve and commission up front, so cover can fall fast. Check NPV and cover in the impact preview before you run it." },
 };
 export const presetHelp = `<b>Starter presets</b> set the three key levers (and the office) in one click. Nothing is final: change any number afterwards. Choosing one shows its idea and its risk under the levers.
@@ -52,7 +52,7 @@ export function presetCard(name) {
 
 // ---------- the key levers and channels ----------
 export const TIP = {
-  margin: `<b>Margin (loading)</b><p>The profit you build into each premium, as a share of the premium. The rate card is the premium at which expected claims, expenses and commission are covered, plus this loading.</p><p class="note">Higher: more profit per policy, fewer sales. Lower: more sales, thinner profit. Rough guide: about 10 to 20%; the Market page's "fair price" is what a 10% after-tax margin looks like.</p>`,
+  margin: `<b>Margin (loading)</b><p>The profit you build into each premium, as a share of the premium. The rate card is the premium at which expected claims, expenses and commission are covered, plus this loading.</p><p class="note">Higher: more profit per policy, fewer sales. Lower: more sales, thinner profit. Rough guide: about 5 to 15%; the Market page's "fair price" is what a 10% after-tax margin looks like.</p>`,
   marketing: `<b>Marketing budget</b><p>Rand a quarter spent on reaching shoppers on the <b>direct</b> channel. Reach rises with spend, with diminishing returns, and does not help the broker channel.</p><p class="note">Spend roughly what your underwriters can process: extra applications you cannot underwrite are turned away, and you have paid for them.</p>`,
   channels: `<b>Distribution channels</b><p>How buyers find you. You can use one or both.</p>
     <p><b>Broker:</b> independent advisers who sell you to their clients. They reach many more people, especially in the higher income bands (about 60% of the top band and 2% of the lowest), and clients lapse less (about 15% a year at first, against 25% direct). They take <b>commission</b> and you need a one-off <b>agreement</b>.</p>
@@ -74,7 +74,7 @@ export const COST = {
     up: "Raise it while your book is small, since fixed costs are spread over few policies, or if the experience analysis shows a higher unit cost.", down: "Lower it as the book grows and fixed costs spread out. It is paid every year, so an error compounds over a 20-year policy." },
   f: { name: "Claim expense", what: "The cost of handling each death claim: assessment, investigation, payment.",
     up: "Raise it if you check claims closely or expect disputed claims.", down: "Lower it if you pay claims quickly with little checking. It is small next to the claim itself, so it moves the price least." },
-  c0: { name: "Initial commission", what: "A share of the <b>first</b> year's premium paid to the broker who sold the policy. Rivals typically pay a large first-year share and a small renewal share.",
+  c0: { name: "Initial commission", what: "A share of the <b>first</b> year's premium paid to the broker who sold the policy. Rivals typically pay a large first-year share and a small renewal share. By law a broker gets at most 3.25% for each year of the term and never more than 85%, so anything above the cap is not paid (funeral cover has no cap). If a policy lapses early the broker pays some back: all of it up to 6 months, half at a year, none after two years.",
     up: "Raise it to attract brokers and sales; it is a cost the premium has to cover, so rates rise.", down: "Lower it if you sell mainly direct (no broker is paid) or want a cheaper rate card. Brokers may then favour rivals. If you set it below what you actually pay, you lose money on every sale." },
   cr: { name: "Renewal commission", what: "A share of <b>every later</b> year's premium, paid for as long as the policy stays in force. It keeps the broker interested in the client.",
     up: "Raise it to keep brokers loyal and lapses low, at the cost of higher rates.", down: "Lower it for a cheaper card, but a broker has less reason to keep the client. It runs for many years, so a small share adds up." },
@@ -133,7 +133,7 @@ export function startDecisionsTour(api) {
         done: "The impact preview moves as you type. Only your draft changes until you run the quarter." } },
     { target: "#preset-label", title: "Starter presets", body: tourText({
       look: `A preset fills the key levers in one click:
-        <ul><li><b>Recommended starter</b>: 15% margin, R1m marketing, both channels.</li><li><b>Cautious</b>: 20% margin, half the marketing, direct only. Slow, safe.</li><li><b>Aggressive growth</b>: 8% margin, R3m marketing. Buys share, waits for profit.</li></ul>`,
+        <ul><li><b>Recommended starter</b>: 10% margin, R1m marketing, both channels.</li><li><b>Cautious</b>: 15% margin, half the marketing, direct only. Slow, safe.</li><li><b>Aggressive growth</b>: 3% margin, R3m marketing. Buys share, waits for profit.</li></ul>`,
       note: "Three philosophies, not the only choices. Anything in between, or a niche from the Market page, may suit your plan better." }) },
     { target: ".dec-nav", place: "right", title: "The decision tabs", body: tourText({
       look: "<b>Core</b>: Pricing, Marketing, Distribution, Underwriting, Staffing, Research and projects. <b>Advanced</b> (click to open): Reserving, Reinsurance, Loans, Office." }),
@@ -180,7 +180,7 @@ export function startDecisionsTour(api) {
     { target: ".panel[data-sec=projects] .info", title: "Research and projects", body: tourText({
       look: `This is <b>how your company makes progress</b>.
         <ul><li><b>Research</b> costs money and buys knowledge: market statistics, rival costs, interest rates, why people lapse.</li><li><b>Projects</b> cost actuary time: repricing, model upgrades, new products.</li></ul>`,
-      note: "Hover any report for what it does and costs. More actuaries means more projects a quarter." }), before: () => openSection("projects") },
+      note: "Each card shows what it needs in colour, and <b>More</b> explains it. More actuaries means more projects a quarter." }), before: () => openSection("projects") },
     { target: ".panel[data-sec=reserving] .info", title: "Advanced: reserving basis", body: tourText({
       look: "<b>Reserves</b> are the money held back for policies already sold. You may reserve on different assumptions from your pricing ones.",
       note: "Prices can be hopeful to win business; reserves should be honest or cautious. Heavier assumptions cut profit today and cushion you later." }), before: () => { $("adv-list").hidden = false; openSection("reserving"); } },
@@ -202,6 +202,6 @@ export function startDecisionsTour(api) {
       note: "Expected values: the quarter still has random deaths." }), before: pricing },
     { target: null, title: "That is the Decisions page", body: tourText({
       look: "You have seen every tab and the preview.", act: ["Pick a preset or set your own numbers.", "Check the preview and add a note.", "Press <b>Run quarter</b>."], note: "Replay this tour from the button at the top of the page." }),
-      actions: [{ label: "Check prices: Profit test →", run: () => document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "profit" } })) }, { label: "Stay here", ghost: true }] },
+      actions: [{ label: "Check prices: Profit test →", run: () => document.dispatchEvent(new CustomEvent("goto", { detail: { screen: "profit", tour: true } })) }, { label: "Stay here", ghost: true }] },
   ] });
 }

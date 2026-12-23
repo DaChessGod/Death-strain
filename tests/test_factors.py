@@ -199,7 +199,10 @@ def test_a_loaded_insurer_charges_smokers_more_in_a_played_quarter():
     mk.play({game_api.PLAYER: D()})
     pol = st.policies
     new = np.flatnonzero((pol.insurer == bot.id) & (np.arange(len(pol)) >= before))
-    rate = pol.premium[new] / pol.sum_insured[new]
+    line = bot.products["level_term"]
+    new = new[pol.product[new] == list(bot.products).index("level_term")]
+    cell = (st.people.sex[pol.person[new]].astype(int), pol.entry_age[new].astype(int) - 18, (pol.term_q[new].astype(int) // 4 - 10) // 5)
+    rate = pol.premium[new] / pol.sum_insured[new] * 1000.0 / line.price_list[cell]  # against the card, so age does not muddy it
     smoke = st.people.smoker[pol.person[new]]
     assert new.size > 40 and smoke.sum() > 3
     assert rate[smoke].mean() > rate[~smoke].mean() * 1.2

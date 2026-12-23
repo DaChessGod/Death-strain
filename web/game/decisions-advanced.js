@@ -1,6 +1,6 @@
-// Claude-written (13 Dec 2026). The Advanced and Research panels of the Decisions page: each explains what the decision is,
+// Claude-written (13 Dec 2026). The Advanced panels (research and projects moved to research.js) of the Decisions page: each explains what the decision is,
 // why a player might take it, and what it costs, with hover tips on every option (Devon's design rule: the info to decide sits on the page).
-import { locked } from "./decisions-tabs.js";
+import { syncCox } from "./research.js";
 import { $, N, P, R, Rm } from "./ui.js";
 import { q, tip } from "./decisions-help.js";
 import { findingCard, pinnedFinding, wireFindings } from "./findings.js";
@@ -132,123 +132,6 @@ export const reinsurancePanel = (v) => `<div class="info" style="margin-bottom:.
   </div>
   <div id="tr-finding"></div>
   <p class="note">In force: ${v.treaties.length ? v.treaties.map((t) => TREATY[t.kind]?.name ?? t.kind).join(", ") : "none"}. Your solvency cover is ${v.cover_ratio == null ? "not yet measured" : v.cover_ratio.toFixed(2)}.</p>`;
-
-// ---------- research and projects ----------
-export const RESEARCH = {
-  industry_stats: { name: "Industry statistics", what: "A snapshot of the whole market: who is insured, at what price, by age and income. Fills the Market page heatmap and key opportunity. It goes out of date as the market moves, so buy it again when you need a fresh one.", use: "Finding a niche to price for.", effort: "Money only; arrives next quarter.", status: "built" },
-  expense_survey: { name: "Industry expense survey", what: "What rivals really spend per policy, by size of book: initial, renewal and claim costs and commission. Shows up as a benchmark on the Pricing tab.", use: "Setting your expense and commission assumptions.", effort: "Money only; arrives next quarter.", status: "built" },
-  rate_outlook: { name: "Interest-rate outlook", what: "The rate model's forecast of where asset yields may go: the expected path and a range. The chart appears in the Pricing basis rates panel.", use: "Choosing the interest rate in your pricing basis, and how cautious to be.", effort: "Money only; arrives next quarter.", status: "built" },
-  lapse_survey: { name: "Lapse survey", what: "Why people leave: lapses by cause (price rise, a cheaper rival, hardship) and by how long the policy has run.", use: "Deciding whether to allow for lapses in pricing and how much.", effort: "Money only (a larger fee); arrives next quarter.", status: "built" },
-  lapse_study: { name: "Industry lapse study", what: "The same industry-wide lapse findings, bought at a lower price when you want only the numbers.", use: "As the lapse survey.", effort: "Money only; arrives next quarter.", status: "built" },
-  mortality_study: { name: "Industry pooled mortality data", what: "Every other insurer's policies, two years old: deaths against what your pricing table expects, by age, sex, channel, underwriting level and policy year. Large, but the market's mix is not yours.", use: "Pooled with your own data in your mortality investigation, so your multiplier is not guessed from a thin book.", effort: "Money only; arrives next quarter.", status: "built" },
-  mortality_data_reinsurer: { name: "Reinsurer's pooled data", what: "The books of the other insurers that cede to your reinsurer, up to last quarter. Close to your own mix, so a better guide than the industry. Free once you hold a treaty.", use: "As the industry data, with a higher relevance grade.", effort: "Needs a treaty; arrives next quarter.", status: "built" },
-  broker_survey: { name: "Broker survey", what: "How brokers rank insurers on commission, and an estimate (with a range) of how many more clients +10% commission wins, against what it costs you. Also the commission each rival pays.", use: "Setting your first-year commission (Pricing tab). Brokers steer clients to whoever pays more.", effort: "Money; an analyst digests it for a quarter.", status: "built" },
-  competitor_intel: { name: "Competitor intelligence", what: "Where each rival really sells (by age band and channel), their underwriting menu, commission and any factor loadings, and the age band with the fewest rival policies per head.", use: "Choosing a niche, your price by band and your underwriting menu. Shows when a rival has started pricing smokers higher.", effort: "Money; an analyst digests it for a quarter.", status: "built" },
-  price_sensitivity: { name: "Price-sensitivity study", what: "How much your sales change when you change price, by age band, with a range. Narrows as you sell more in the band.", use: "Deciding where a price cut pays and where you can charge more.", effort: "Money; an analyst digests it for a quarter.", status: "built" },
-  economic_scenarios: { name: "Economic scenarios", what: "Five named shocks (rates down 3 points, rates up 3 points, an inflation spike, stagflation, a recession) run through your own book: what each does to your own funds and your cover ratio.", use: "Seeing whether your long reserves on cash-like assets are a real risk, and whether to commission an asset-liability matching study.", effort: "Money, plus an analyst-quarter to digest it; arrives in a couple of quarters. Out of date after eight quarters.", status: "built" },
-  reinsurance_survey: { name: "Reinsurance market survey", what: "What each reinsurer would quote you for the main treaty types, beside the fair price on your own estimate of your claims.", use: "Choosing which treaty to buy, and seeing how much margin you pay for it.", effort: "Money, plus an analyst-quarter to digest it. Out of date after four quarters.", status: "built" },
-  mortality_data_rival: { name: "A rival's book (consultant)", what: "One rival's whole book, up to last quarter, anonymised. Current, but only as like yours as that rival is.", use: "As the industry data. Useful when a rival sells to the same people you do.", effort: "Money only; arrives next quarter.", status: "built" },
-};
-const PROJECTS = [
-  ["Own mortality investigation", "Actual against expected deaths in your own book, with intervals, blended with any external data you have bought. Takes one valuation actuary-quarter.", "Valuation team"],
-  ["Reprice a product", "Change prices or assumptions after the set-up quarter. Takes one pricing actuary-quarter and waits for a free actuary.", "Pricing team"],
-  ["Change the pricing basis", "Switch table, multiplier or interest for pricing. One pricing project.", "Pricing team"],
-  ["Model upgrade", "Level 0 to 1 gives the full profit test with NPV, IRR and margin (one pricing project). Level 1 to 2 adds stress tests and capital (two more).", "Pricing team"],
-  ["Change the reserving basis", "A valuation-team project, impossible in Q4 when the team does the year-end valuation.", "Valuation team"],
-  ["Launch a product", "Two product projects, a launch cost and a countdown, and your cover must be at least " + "1.5.", "Product team (a valuation actuary can help)"],
-];
-const launchPanel = (v) => !v.launchable?.length ? "" : `<div class="card inner"><b>Launch a product</b>
-  <p class="note">Two product-team projects, then a short countdown before it sells. Needs a cover ratio of 1.5 and no other launch under way. A new line starts at starter prices on your basis; reprice it from the Pricing tab (use the product selector there).</p>
-  ${v.launchable.map((p) => `<label class="inline res-card" data-tip="${tip("<b>" + p.name + "</b><p>" + p.what + "</p>")}"><input class="pr-launch" type="checkbox" value="${p.code}" ${p.ok ? "" : "disabled"}><span><b>Launch ${p.name}</b><span class="note">${p.what} <b>${p.ok ? "Ready." : "Not yet: " + p.why + "."}</b></span></span></label>`).join("")}</div>`;
-let coxView = null;
-/** Gate text for the factors ticked now: deaths needed for the number of terms, and growth for a refit. */
-export function syncCox() {
-  const c = coxView, btn = $("pr-cox"), note = $("cx-gate");
-  if (!c || !btn) return;
-  const ticked = [...document.querySelectorAll(".cx-f:checked")].map((x) => x.value);
-  const terms = ticked.reduce((a, f) => a + c.factors[f].terms, 0);
-  let need = Math.max(c.min_deaths, c.per_term * terms);
-  if (c.last_deaths != null) need = Math.max(need, c.last_deaths * (1 + c.refit_growth));
-  const why = !c.mortality_done ? "run your own mortality investigation first" : !ticked.length ? "tick at least one factor" : c.queued ? "already waiting for an analyst"
-    : c.have_deaths < need ? `needs ${Math.ceil(need)} deaths for ${terms} terms${c.last_deaths != null ? " (a refit needs " + Math.round(c.refit_growth * 100) + "% more than the last model)" : ""}, you have ${Math.round(c.have_deaths)}` : "";
-  btn.disabled = !!why;
-  if (why) btn.checked = false;
-  note.innerHTML = why ? `<b>Not yet: ${why}.</b>` : `<b>Data gate met</b> (${Math.round(c.have_deaths)} deaths for ${terms} terms).`;
-}
-const loadingRows = (v) => {
-  const c = v.cox, card = v.findings.find((f) => f.key === "cox_model"), sug = card?.use?.prefill?.loadings ?? {}, act = c.active?.loadings ?? {};
-  const names = (f, lv) => Object.fromEntries(c.factors[f].levels.map(([val, lab]) => [String(val), lab]))[lv] ?? lv;
-  const keys = Object.entries({ ...sug, ...Object.fromEntries(Object.entries(act).filter(([f]) => !(f in sug))) });
-  return keys.flatMap(([f, t]) => Object.entries(t).map(([lv, x]) => `<label><span>${c.factors[f].name}: ${names(f, lv)}</span> <input class="fl-in" data-f="${f}" data-v="${lv}" type="number" step="0.01" min="0.5" max="3" value="${act[f]?.[lv] ?? x}"></label>`)).join("");
-};
-export const coxPanel = (v) => {
-  const c = v.cox; coxView = c;
-  const boxes = Object.entries(c.factors).map(([f, sp]) => `<label class="inline" data-tip="${tip("<b>" + sp.name + "</b><p>" + sp.how + "</p><p>Levels: " + sp.levels.map((l) => l[1]).join(", ") + ".</p>")}"><input class="cx-f" type="checkbox" value="${f}"> ${sp.name}</label>`).join("");
-  const rows = c.have_model ? loadingRows(v) : "";
-  return `<div class="card inner" id="cox-box" style="display:flex;flex-direction:column;gap:.6rem"><b>Cox model and pricing by factor</b>
-    <p class="note">A Cox model measures how much each trait changes death rates on your own book, allowing for the other traits. Pricing by factor then charges for it: smokers pay more, non-smokers less. Rivals that do not load smokers will win them, so your smokers leave and your A/E improves. Fewer traits collected means a cheaper medical but less to price on.</p>
-    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(11rem,1fr))">${boxes}</div>
-    <label class="inline res-card" data-tip="${tip("<b>Cox model</b><p>Fits your own policies with age as the time scale (each policy is watched from the age it was bought at) and gives a hazard ratio, range and p-value for each factor level. Two actuary-quarters. Needs your own mortality investigation first and about ten deaths per fitted term.</p>")}"><input id="pr-cox" type="checkbox" disabled><span><b>Build a Cox model</b> <span class="note" id="cx-gate"></span></span></label>
-    <div id="tr-pins-factors"></div>
-    ${c.have_model ? `<div class="note">Loadings are a multiple of the standard premium for that group (1.00 = no change). They are made neutral on your current book, so the average price does not rise.</div><div class="grid">${rows}</div>
-    <label class="inline res-card" data-tip="${tip("<b>Price by factor</b><p>A pricing actuary-quarter for each live product. When it lands, the premium for each applicant is the standard rate times the loadings for their declared traits. Conditions found by a medical rate the premium at issue.</p>")}"><input id="pr-factor" type="checkbox" ${c.pricing_queued ? "disabled" : ""}><span><b>Price by these loadings</b><span class="note">${c.active ? "Currently on. Change the numbers above and tick to update." : "Not on yet."}${c.pricing_queued ? " Waiting for an analyst." : ""}</span></span></label>
-    ${c.active ? `<label class="inline"><input id="pr-factor-off" type="checkbox"> Stop pricing by factor</label>` : ""}` : `<div class="note">Build a Cox model to get loadings to price by.</div>`}</div>`;
-}
-export function projectsPanel(v) {
-  const a = v.adv_info, sf = v.staffing, bought = v.research_bought ?? {}, queue = v.project_queue ?? [];
-  const cap = (t) => sf.team_capacity[t];
-  const rows = v.choices.research.map((r) => {
-    const x = RESEARCH[r] ?? { name: r.replaceAll("_", " "), what: "", use: "", effort: "", status: "built" };
-    const own = bought[r] != null, waiting = (v.reports_waiting ?? []).includes(r);
-    const feeNote = a.fees[r] === 0 ? "free" : `${R(a.fees[r])}` + (a.fees[r] > a.base_fees[r] ? ` (${R(a.base_fees[r])} plus ${P(a.fee_scale, 1)} of your yearly premium)` : "");
-    const gate = `needs 1 analyst-quarter (pricing or valuation team)`;
-    const html = `<b>${x.name}</b><p>${x.what}</p><p><b>Useful for:</b> ${x.use}</p><p><b>Costs:</b> ${feeNote}. <b>Needs:</b> an analyst to digest it, one team-quarter, taken from the same people who reprice and value. ${waiting ? "<b>Already waiting for an analyst.</b>" : ""}</p>`;
-    return `<label class="res-card${own ? " owned" : ""}" tabindex="0" data-tip="${tip(html)}"><input class="research" value="${r}" type="checkbox" ${waiting ? "disabled" : ""} ${r === "mortality_data_reinsurer" && !v.has_treaty ? "disabled title=\"Needs a treaty first\"" : ""}>
-      <span><b>${x.name}</b> ${x.status === "planned" ? `<span class="note">(findings coming later)</span>` : ""}<span class="note">${x.what}</span>
-      <span class="res-meta"><b>${a.fees[r] === 0 ? "free" : R(a.fees[r])}</b> · ${gate}${waiting ? " · <b>waiting for an analyst</b>" : ""}${own && !waiting ? " · <b class=\"up\">bought before</b>" : ""}</span></span></label>`;
-  }).join("");
-  return `<div class="info" style="margin-bottom:.8rem"><b>This is how your company makes progress.</b> <b>Research</b> buys knowledge with money: findings that help you set prices, costs and interest. <b>Projects</b> change things with your actuaries' time: reprice, upgrade your models, change reserving, launch products. More and better actuaries (Staffing) mean more projects each quarter, so hiring and research feed each other.</div>
-    <h4>Research reports <span class="note">tick to buy this quarter; hover for what each does and what it costs</span></h4>
-    <div class="res-grid">${rows}</div>
-    <h4 style="margin-top:1rem">Projects <span class="note">use actuary time, not money</span></h4>
-    <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Own mortality investigation</b><p>Compares your actual deaths with what your pricing table expects, cut by age, sex, channel, underwriting level and policy year, with a range for each. Your data's weight (credibility) grows with expected deaths, so early on the answer leans on pooled external data.</p><p>A valuation actuary-quarter. Buy external data first for a better answer.</p>")}"><input id="pr-mort" type="checkbox" ${v.gates?.own_mortality_study?.ok ? "" : "disabled"}><span><b>Queue an own mortality investigation</b><span class="note">${(v.finding_steps ?? {}).own_mortality_study != null ? "Run before; run it again to update." : "Shows if your prices are right for the deaths you are seeing."} Needs a valuation actuary (not in Q4). <b>${v.gates?.own_mortality_study?.ok ? "Data gate met." : "Not yet: " + (v.gates?.own_mortality_study?.why ?? "")}</b></span></span></label>
-    <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Own lapse investigation</b><p>Counts the lapses on your own book in the last year, tests whether you lose more policies where your price is above the cheapest on the market, and blends the answer with the industry lapse rates.</p><p>A pricing actuary-quarter. Needs enough lapses to say anything.</p>")}"><input id="pr-lapse" type="checkbox" ${v.gates?.own_lapse_study?.ok ? "" : "disabled"}><span><b>Queue an own lapse investigation</b><span class="note">${(v.finding_steps ?? {}).own_lapse_study != null ? "Run before; run it again to update." : "Shows how price-sensitive your policyholders are."} <b>${v.gates?.own_lapse_study?.ok ? "Data gate met." : "Not yet: " + (v.gates?.own_lapse_study?.why ?? "")}</b></span></span></label>
-    <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Retention programme</b><p>Service calls and win-back offers to policyholders who are about to leave. It cuts lapse chances by " + Math.round(v.retention_programme.cut * 100) + "%, mostly the price-driven ones.</p><p>Costs " + money(v.retention_programme.cost) + " a year while it runs; untick to stop.</p>")}"><input id="pr-ret" type="checkbox" ${v.retention_programme.on ? "checked" : ""}><span><b>Run a retention programme</b><span class="note">Costs ${money(v.retention_programme.cost)} a year. Cuts lapses by about ${Math.round(v.retention_programme.cut * 100)}%.</span></span></label>
-    ${launchPanel(v)}
-    ${coxPanel(v)}
-    ${almPanel(v)}
-    ${programmesPanel(v)}
-    <label class="inline res-card" tabindex="0" data-tip="${tip("<b>Model upgrade</b><p>Level 0 to 1 gives the full profit test grid with NPV, IRR and margin, one pricing project. Level 1 to 2 adds stress tests and capital, two more. Needs a pricing actuary.</p>")}"><input id="pr-model" type="checkbox"><span><b>Queue a model upgrade project</b><span class="note">Lifts your profit-test model one level. Needs a pricing actuary; waits in the queue until one is free.</span></span></label>
-    <table class="cmp proj"><thead><tr><th>Project</th><th>What it does</th><th>Whose time</th></tr></thead><tbody>${PROJECTS.map(([n, w, t]) => `<tr><td><b>${n}</b></td><td>${w}</td><td>${t}</td></tr>`).join("")}</tbody></table>
-    <div class="mkt-grid"><div class="card inner"><div class="note">Capacity this quarter (projects)</div><div class="mini"><span>Valuation team</span><b>${cap("valuation").toFixed(1)}</b></div><div class="mini"><span>Pricing team</span><b>${cap("pricing").toFixed(1)}</b></div><div class="mini"><span>Product team</span><b>${cap("product").toFixed(1)}</b></div><div class="note">Hire actuaries and graduates in Staffing to raise it.</div></div>
-      <div class="card inner"><div class="note">Waiting in the queue</div><div class="big">${queue.length}</div><div class="note">${queue.length ? (v.queue_names ?? queue).map((x) => x.replaceAll("_", " ")).join(", ") : "Nothing is waiting."}</div></div></div>
-    ${(v.findings ?? []).length ? `<h4 style="margin-top:1rem">Your findings <span class="note">what the reports and studies found, and what it means for you</span></h4>${v.findings.map((f) => findingCard(f, { now: v.step })).join("")}` : ""}
-    ${locked([{ name: "In-house research analyst", what: "A hired analyst who produces reports instead of buying them.", how: "planned as a hire on Staffing" }])}`;
-}
-
-/** Asset-liability matching: the study project and the asset strategy it unlocks. */
-const almPanel = (v) => {
-  const m = v.alm, g = v.gates?.alm_study;
-  const info = `<b>Asset-liability matching</b><p>Your reserves are long promises (about ${m.duration.toFixed(1)} years${m.measured ? "" : ", a default until your first year end"}) but your assets are cash-like. If rates fall, the reserves grow in value and the assets do not. A <b>matched</b> strategy hedges about ${P(m.hedge, 0)} of that gap, which cuts the interest-rate part of your SCR (now ${R(m.interest_scr)}), and costs about ${P(m.giveup, 1)} a year of yield.</p><p>The study is a valuation actuary-quarter and needs the economic scenario report first.</p>`;
-  return `<div class="card inner" tabindex="0" data-tip="${tip(info)}" style="margin:.6rem 0"><label class="inline"><input id="pr-alm" type="checkbox" ${g?.ok && !m.queued ? "" : "disabled"}><span><b>Queue an asset-liability matching study</b><span class="note">${m.have_study ? "Done; run it again to update." : "Compares cash and matched assets on capital, yield and a rate fall."} <b>${g?.ok ? (m.queued ? "Waiting for an analyst." : "Open.") : "Not yet: " + (g?.why ?? "")}</b></span></span></label>
-    <label>Asset strategy <select id="pr-strategy"><option value="cash" ${m.strategy === "cash" ? "selected" : ""}>Cash-like (current yield)</option><option value="matched" ${m.strategy === "matched" ? "selected" : ""} ${m.have_study ? "" : "disabled"}>Matched to reserves${m.have_study ? "" : " (needs the study)"}</option></select></label>
-    <div id="tr-pins-alm"></div></div>`;
-};
-
-/** Operations projects: three programmes with a build cost and a running cost, a brand campaign, and treaty renegotiation. */
-const programmesPanel = (v) => {
-  const g = v.programmes, c = g.campaign, rn = g.renegotiation;
-  const effect = {
-    automated_uw: `Simplified applications need no underwriter time and full ones ${P(g.uw_cut, 0)} less. Frees underwriter capacity, so fewer lost sales.`,
-    claims_management: `Investigates claims in the first ${g.claims_years} policy years and recovers about ${P(g.recover, 0)} of them. Brokers dislike repudiations, so awareness fades a little faster while it runs.`,
-    digital_platform: `Raises direct reach by ${P(g.digital_reach, 0)} among people under ${g.digital_age}. Pays when direct is your main channel for younger buyers.`,
-  };
-  const rows = g.items.map((x) => `<label class="inline res-card" tabindex="0" data-tip="${tip(`<b>${x.name}</b><p>${effect[x.key]}</p><p><b>Costs:</b> ${R(x.build)} to build, then ${R(x.run)} a year while you keep it. <b>Needs:</b> a product or pricing actuary-quarter.</p>`)}"><input class="pr-prog" value="${x.key}" type="checkbox" ${x.live || x.queued ? "disabled" : ""}><span><b>${x.name}</b><span class="note">${effect[x.key]} <b>${R(x.build)} build, ${R(x.run)} a year.</b> ${x.live ? "Running." : x.queued ? "Waiting for an analyst." : ""}</span></span></label>`).join("");
-  return `<div class="card inner" style="margin:.6rem 0"><b>Operations projects</b> <span class="note">a build now, a running cost every year</span>${rows}
-    <label class="inline res-card" tabindex="0" data-tip="${tip(`<b>Treaty renegotiation</b><p>Each reinsurer re-quotes your running treaties on today's book and your credible experience. Good underwriting lowers the price; bad experience raises it, so it can cost you.</p><p>A pricing actuary-quarter. Needs an own mortality investigation and a running treaty.</p>`)}"><input id="pr-reneg" type="checkbox" ${rn.ok && !rn.queued ? "" : "disabled"}><span><b>Renegotiate your treaties</b><span class="note">Reprices from your experience; it can go either way. <b>${rn.ok ? (rn.queued ? "Waiting for an analyst." : "Open.") : "Not yet: " + rn.why}</b></span></span></label>
-    <label data-tip="${tip(`<b>Brand campaign</b><p>A one-off spend that lifts awareness now, then fades like any awareness. Your awareness is ${P(c.awareness, 0)}; R${(c.b0 / 1e6).toFixed(0)}m would close about 63% of the gap to 100%. It takes a quarter to land.</p>`)}">Brand campaign (rand, ${Rm(c.min)} to ${Rm(c.max)}; 0 for none)
-      <input id="pr-campaign" type="number" step="500000" min="0" max="${c.max}" value="0" ${c.queued ? "disabled" : ""}></label></div>`;
-};
 
 // ---------- loans and financing ----------
 export const financingPanel = (v) => {

@@ -63,7 +63,7 @@ def market_overview(state: State, viewer: str | None = None, basis: BasisChoice 
     for name, ins in state.insurers.items():
         if name == viewer or ins.status == "ruined":
             continue
-        live = {c: ln for c, ln in ins.products.items() if ln.status == "live"}
+        live = {} if ins.status == "run_off" else {c: ln for c, ln in ins.products.items() if ln.status == "live"}
         book = pol.in_force & (pol.insurer == ins.id)
         rivals[name] = {
             "products": sorted(live), "channels": {c: bool(on) for c, on in ins.channels_on.items()},
@@ -131,7 +131,7 @@ def expense_survey(state: State, viewer: str | None = None) -> dict:
     last = state.history[-1].reports
     rows = []
     for name, rep in last.items():
-        if name == viewer or state.insurers[name].status == "ruined":
+        if name == viewer or state.insurers[name].status in ("ruined", "run_off"):
             continue
         uc = rep.unit_costs
         rows.append((float(rep.in_force_end.sum()), {**uc, **_ratios(state, name)}))

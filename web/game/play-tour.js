@@ -8,7 +8,7 @@ import { startTour, tourActive, tourSeen, tourText } from "./tour.js";
 import { guideOff } from "./guide.js";
 import { solvency } from "./play.js";
 import { COLORS, lineChart } from "./charts.js";
-import { F2, N, P, Rm } from "./ui.js";
+import { F2, N, P, Rm, TABLE_NAME, place } from "./ui.js";
 
 const sum = (a) => (a ?? []).reduce((s, v) => s + (v ?? 0), 0);
 const go = (screen) => () => document.dispatchEvent(new CustomEvent("goto", { detail: { screen } }));
@@ -24,7 +24,7 @@ function quarterSteps(n, rows, report) {
     actions: [...extra, { label: "Go to Decisions →", run: go("decisions") }, { label: "Stay here", ghost: true }] });
   if (n === 1) return [
     { target: null, title: "Your first quarter is in", body: tourText({ look: `You sold <b>${N(a.new_business)}</b> new policies and now hold <b>${N(a.in_force)}</b>.`, act: "Let us look at what that did to the company: its value, its money, its book and its capital.", note: "You get a short tour like this after each quarter of your first year." }) },
-    { target: "#pl-hero", title: "Your value", body: tourText({ look: `Market cap <b>${Rm(a.market_cap)}</b>, ranked <b>#${a.rank} of ${a.n_ranked}</b>. This is the score: the biggest company wins.`, note: "It starts near the capital you put in, and moves as the book earns or loses money." }) },
+    { target: "#pl-hero", title: "Your value", body: tourText({ look: `Market cap <b>${Rm(a.market_cap)}</b>. ${a.rank == null ? "You are <b>not ranked until your first sale</b>." : `You are <b>${place(a)}</b> ${TABLE_NAME[a.table]}.`} The score is shareholder value: market cap, plus dividends, less capital raised.`, note: "It starts near the capital you put in, and moves as the book earns or loses money." }) },
     { target: "#pl-tiles", title: "Premium and profit", body: tourText({
       look: `Premium <b>${Rm(a.premiums)}</b>, profit <b>${Rm(a.profit)}</b>.
         <ul><li>Premium is small because policies sold during the quarter earn only part of a quarter's premium.</li><li>Expenses run in full from day one.</li>${a.profit < 0 ? "<li><b>A loss this early is normal.</b></li>" : ""}</ul>`,
@@ -53,7 +53,7 @@ function quarterSteps(n, rows, report) {
     return [
       { target: null, title: "Year one is done", body: tourText({ look: `You sold <b>${N(sold)}</b> policies, hold <b>${N(a.in_force)}</b>, and made <b>${Rm(prof)}</b> operating profit over the year.`, act: "Here is your year in review." }) },
       { target: "#debrief", title: "The year in review", body: tourText({ look: "Quarter 1 beside quarter 4, with a plain explanation of why each number moved.", act: ["Read the table on the left.", "Read the notes on the right: they tell you what to fix first."] }) },
-      { target: "#pl-cap", title: "Your value over the year", body: tourText({ look: `Market cap <b>${Rm(a.market_cap)}</b>, rank <b>#${a.rank} of ${a.n_ranked}</b>. The dashed lines are the industry average and the top rival.` }),
+      { target: "#pl-cap", title: "Your value over the year", body: tourText({ look: `Market cap <b>${Rm(a.market_cap)}</b>${a.rank == null ? "" : `, <b>${place(a)}</b> ${TABLE_NAME[a.table]}`}. The dashed lines are the industry average and the top rival.` }),
         task: hover("#pl-cap", "that quarter's market cap") },
       end([{ label: "Open History →", run: go("history") }]),
     ];

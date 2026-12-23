@@ -26,6 +26,8 @@ import numpy as np
 from deathstrain.policies import CHANNELS, Policies
 from deathstrain.state import GameConfig, People
 
+LOADING_MIN, LOADING_MAX = 0.5, 3.0  # a premium loading by factor, as a multiple of the standard premium
+
 if TYPE_CHECKING:  # world.py imports this module, so only the type is imported here
     from deathstrain.world import World
 
@@ -34,8 +36,8 @@ if TYPE_CHECKING:  # world.py imports this module, so only the type is imported 
 # ---------------------------------------------------------------------------
 
 INSURER_KINDS = ("human", "naive_bot", "credibility_bot", "start_up_bot", "incumbent_bot")
-STATUSES = ("active", "supervision", "ruined")
-PRODUCT_STATUSES = ("launching", "live")
+STATUSES = ("active", "supervision", "run_off", "ruined")  # run_off: closed to new business, still pays claims
+PRODUCT_STATUSES = ("ready", "live")  # ready: approved and being priced, not yet on sale (launches.py)
 MODEL_LEVELS = (0, 1, 2)  # products.md §5: none, profit test, advanced
 PROFIT_CRITERIA = ("margin", "npv", "irr", "payback")
 UNDERWRITING_LEVELS = ("full", "simplified", "none")
@@ -73,7 +75,7 @@ DEFAULT_LAPSE_W = (0.10, 0.10, 0.10)  # A-LAP-ASSUMED: the lapse rates by policy
 LEDGER_LINES = (
     "salaries_underwriter", "salaries_operations", "salaries_actuary", "medical_evidence",
     "outsourcing", "rent", "building_upkeep", "head_office", "marketing", "commission_initial",
-    "commission_renewal", "research", "interest", "one_offs", "tax", "reinsurance_premium", "retention", "programmes",
+    "commission_renewal", "commission_refund", "research", "interest", "one_offs", "tax", "reinsurance_premium", "retention", "programmes", "product_upkeep",
 )
 # Allocation buckets and counts kept beside each step's ledger lines (growth.md §6.2)
 ALLOCATION_KEYS = ("initial", "renewal", "claim", "overhead", "one_off")
@@ -116,6 +118,7 @@ class PricingAssumptions:
     commission_initial: float = 0.0  # c0, share of first premium
     commission_renewal: float = 0.0  # cr, share of later premiums
     margin: float = 0.0  # lambda, loading in the equivalence premium
+    interest: float | None = None  # pricing interest of endowments (None = SimAssumptions.end_interest)
 
     def __post_init__(self) -> None:
         for name in ("initial_expense", "renewal_expense", "claim_expense"):
@@ -154,7 +157,7 @@ class ProductLine:
 
     code: str
     status: str = "live"
-    launch_countdown: int = 0  # steps until live
+    on_sale_step: int = -1000  # step a launched product went on sale: trust in it builds from here (-1000 = long established)
     model_level: int = 0
     marketing_share: float = 0.0
     consumer_research_step: int = -1  # step bought, -1 = never (products.md §5.1)
@@ -164,13 +167,12 @@ class ProductLine:
     lapses_in_pricing: bool = False
     lapse_w: tuple = DEFAULT_LAPSE_W  # assumed lapse rate by policy year 1, 2, 3+ (used when lapses_in_pricing)
     reviewable: bool = False  # policies sold from now on may have their premium raised after the guarantee period
+    escalate: bool = True  # level term sold from now on: cover (and premium) rise with inflation each anniversary
     last_review_step: int = -1000  # step of the last in-force premium increase
 
     def check(self) -> None:
         _need(self.status in PRODUCT_STATUSES, f"{self.code}: bad status {self.status!r}")
         _need(self.model_level in MODEL_LEVELS, f"{self.code}: bad model level")
-        _need((self.status == "launching") == (self.launch_countdown > 0),
-              f"{self.code}: launch_countdown > 0 exactly while launching")
         _need(0 <= self.marketing_share <= 1, f"{self.code}: marketing share must be in [0, 1]")
         _need(self.price_list.shape == empty_price_list().shape,
               f"{self.code}: price list must have shape {empty_price_list().shape}")
@@ -352,10 +354,12 @@ class Shareholding:
     ev_history: list[float] = field(default_factory=list)  # EV at the end of each step, last steps_per_year + 1
     spare_history: list[float] = field(default_factory=list)  # spare capital at the same times
     flow_history: list[tuple[float, float]] = field(default_factory=list)  # (dividends, gross capital raised) per step
+    p_ev: float = 1.0  # the price/EV multiple investors pay now; moves slowly towards its target
     price_history: list[float] = field(default_factory=list)  # price at the end of each step, last 2 years + 1
     dividends_paid: float = 0.0  # total since the insurer opened
     capital_raised: float = 0.0  # total gross since the insurer opened
     fired: bool = False  # the board fired the player (game over for a human)
+    confidence: float = 60.0  # the board's confidence in the player, 0..100 (budget.py)
 
     def check(self) -> None:
         _need(self.shares > 0 and self.price >= 0, "shares must be > 0 and the price >= 0")
@@ -380,10 +384,14 @@ class Insurer:
     exp_cum: Experience = field(default_factory=Experience)
     credibility: float = 0.0  # Z
     suggested_m: float = 1.0
+    opening_m: float = 0.0  # the pricing multiplier the company opened with (0 until its first quarter)
+    unit_expected: dict = field(default_factory=dict)  # table -> all deaths expected so far on that table at multiplier 1
     channels_on: dict[str, bool] = field(default_factory=lambda: {"broker": False, "direct": True})
     marketing_budget: float = 0.0  # rand per step
     marketing_age: tuple = EVEN_AIM  # share of the direct marketing aimed at each age band (adds to 1; even = no aim)
     brand_budget: float = 0.0  # rand per step spent on brand building (operations.next_awareness)
+    adstock: float = 0.0  # advertising still remembered, rand a quarter in first-day money (operations.next_adstock)
+    opened_step: int = 0  # step the company started trading: trust grows from here
     awareness: float = 0.0  # brand awareness 0..1: builds slowly from brand spend, decays; lifts reach
     operations: Operations = field(default_factory=Operations)
     treaties: list[Treaty] = field(default_factory=list)
@@ -395,9 +403,12 @@ class Insurer:
     factor_pricing: dict | None = None  # {"loadings": {factor: {level: x}}, "norm": mean loading when adopted, "step": k}: premium loadings by declared trait
     treaty_acct: dict[int, float] = field(default_factory=dict)  # financing treaties: unrecouped allowance per treaty index
     scr_cache: dict = field(default_factory=dict)  # the player's book at the last SCR (arrays), for what-if reinsurance quotes
+    launches: dict = field(default_factory=dict)  # code -> {stage, started, ready_step, paid}: products on their way to being sold (launches.py)
+    scr_parts: dict = field(default_factory=dict)  # what makes up the SCR (sim.step: life, interest, expense, operational, minimum)
     # results of bought research, filled in by sim.py (e.g. {"lapse_survey": {...}})
     research_findings: dict[str, object] = field(default_factory=dict)
     shareholding: Shareholding = field(default_factory=Shareholding)
+    budget: dict = field(default_factory=dict)  # the player's yearly plan and how the board judged the past ones (budget.py)
 
     @property
     def free_assets(self) -> float:
@@ -464,7 +475,10 @@ class Decisions:
     """Everything an insurer can change in one step. All fields default to 'no change'."""
 
     products: dict[str, ProductDecision] = field(default_factory=dict)
+    first_product: str | None = None  # set-up quarter only: "level_term" or "funeral"
     launches: tuple[str, ...] = ()  # product codes to start launching
+    cancel_launch: tuple[str, ...] = ()  # launches to drop before they are filed
+    start_sales: tuple[str, ...] = ()  # approved products to put on sale
     pricing_basis: BasisChoice | None = None  # a Pricing project
     reserving_basis: BasisChoice | None = None  # a Valuation project
     channels_on: dict[str, bool] | None = None
@@ -482,6 +496,7 @@ class Decisions:
     uw_menu: dict[str, float] = field(default_factory=dict)  # the whole menu (level -> adjustment); empty = no change
     rating: dict[str, bool] = field(default_factory=dict)  # channel -> accept higher-risk applicants at a higher premium instead of declining
     reviewable: dict[str, bool] = field(default_factory=dict)  # product code -> sell new policies on reviewable terms (cheaper start is the player's price choice)
+    escalate: dict[str, bool] = field(default_factory=dict)  # product code -> cover on new sales rises with inflation
     review: dict[str, float] = field(default_factory=dict)  # product code -> raise in-force reviewable premiums past their guarantee by this fraction (0 to 0.5)
     move_office_to: str | None = None
     buy_office: bool = False  # buy the office you are moving to (or the one you are in)
@@ -501,7 +516,9 @@ class Decisions:
     cancel_treaties: tuple[int, ...] = ()  # indexes into Insurer.treaties to end now
     dividend: float = 0.0  # rand, paid now; only in the first step of a year (after the year-end results)
     issue_shares: float = 0.0  # rand to raise (gross), at the market price less the issue discount
+    budget: dict | None = None  # {"plan", "forecast", "reforecast"}: the year's budget (budget.make)
     note: str = ""  # the player's own reasons; kept in history, never read by the engine
+    close: bool = False  # close to new business for good (status run_off); rivals only, the web game does not offer it
 
     def __post_init__(self) -> None:
         _need(isinstance(self.note, str) and len(self.note) <= 2000, "note must be text up to 2,000 characters")
@@ -523,7 +540,7 @@ class Decisions:
         _need(set(self.projects) <= set(PROJECT_KINDS), "unknown project kind")
         _need(set(self.cox_factors) <= {"smoker", "bmi", "income", "occupation", "conditions"}, "unknown Cox factor")
         if self.factor_loadings:
-            _need(all(isinstance(t, dict) and all(np.isfinite(v) and 0.5 <= v <= 3.0 for v in t.values()) for t in self.factor_loadings.values()),
+            _need(all(isinstance(t, dict) and all(np.isfinite(v) and LOADING_MIN <= v <= LOADING_MAX for v in t.values()) for t in self.factor_loadings.values()),
                   "a loading is between 0.5 and 3.0 times the standard premium")
         if self.marketing_budget is not None:
             _need(self.marketing_budget >= 0, "marketing budget must be >= 0")
@@ -565,6 +582,7 @@ class YearEnd:
     tax_paid: float = 0.0
     return_on_capital: float = float("nan")
     profit_after_tax: float = 0.0  # the year's profit after interest and tax (what a dividend is paid from)
+    board: dict | None = None  # the board's verdict on the year's budget (budget.judge)
 
 
 @dataclass
@@ -582,7 +600,7 @@ class ShareReport:
 
     net_worth: float = 0.0  # assets - reserves - mortgage - sub loan
     v_held: float = 0.0  # reserves held (reserving basis)
-    v_best: float = 0.0  # gross premium value at the RDR on the market's best estimate
+    v_best: float = 0.0  # gross premium value on the market's best estimate, with lapses and real costs
     vif_before_costs: float = 0.0  # (1 - tax) (v_held - v_best)
     cost_of_reserves: float = 0.0
     cost_of_capital: float = 0.0  # holding the SCR
@@ -597,7 +615,7 @@ class ShareReport:
     business_roev: float = float("nan")  # return on business EV, spare capital's yield taken out
     payout: float = 0.0  # share of the year's EV earnings paid out
     growth: float = 0.0
-    p_ev: float = 1.0  # justified price / EV
+    p_ev: float = 1.0  # price / EV multiple applied to the business EV
     solvency_factor: float = 1.0
     fair_value: float = 0.0
     fair_price: float = 0.0
@@ -642,6 +660,7 @@ class Report:
     reinsurance_premium: float = 0.0
     reinsurance_recoveries: float = 0.0
     reinsurance_commission: float = 0.0
+    commission_refund: float = 0.0  # initial commission brokers paid back on early lapses (income)
     eds: float = 0.0  # expected death strain this step (reserving basis)
     ads: float = 0.0  # actual death strain this step
     ledger: dict[str, float] = field(default_factory=dict)  # LEDGER_LINES
@@ -657,6 +676,7 @@ class Report:
     capacity_use: dict[str, float] = field(default_factory=dict)  # underwriter and operations use, 0..
     projects_completed: list[str] = field(default_factory=list)
     projects_waiting: list[tuple[str, int]] = field(default_factory=list)  # (kind, steps waited)
+    project_work: dict = field(default_factory=dict)  # actuarial teams: slots, used, year_end, done (operations.run_projects)
     reserves_start: float = 0.0
     reserves_end: float = 0.0
     free_assets_start: float = 0.0
@@ -665,6 +685,8 @@ class Report:
     scr: float = 0.0
     cover_ratio: float = float("inf")
     status: str = "active"
+    net_death_claims: float = 0.0  # death claims after reinsurance and claims recoveries
+    expected_net_claims: float = 0.0  # what they were expected to be on the public best estimate (the forecast's)
     notable_claims: list[NotableClaim] = field(default_factory=list)
     market_share: float = 0.0
     rival_premiums: dict[str, dict[str, np.ndarray]] = field(default_factory=dict)  # rival -> product code -> published price list

@@ -17,12 +17,14 @@ import copy
 import numpy as np
 
 from deathstrain import rates
+from deathstrain.launches import FIRST_PRODUCTS
 from deathstrain.game_state import CHANNELS, Decisions
 from deathstrain.market import choice_probabilities, risk_index
 from deathstrain.products import PRODUCTS
 from deathstrain.shareholders import apply_shareholder_levers
 from deathstrain.profit_test import ModelPoint, run_profit_test, setup_from_insurer
-from deathstrain.sim import _finish_project, apply_decisions, reference_rates
+from deathstrain.operations import crowding, extra_products, marketing_factor_by_age, next_adstock
+from deathstrain.sim import open_with, _finish_project, apply_decisions, reference_rates, savings_reference
 from deathstrain.valuation import age_index, term_index
 
 POINT = {"sex": 0, "age": 40, "term": 20, "sum_insured": 500_000.0}
@@ -71,7 +73,7 @@ def _share(state, name: str, player_prices: np.ndarray | None, code: str = "leve
     for n, ins in state.insurers.items():
         line = ins.products.get(code)
         pl = player_prices if (n == name and player_prices is not None) else (
-            line.price_list if (line is not None and line.status == "live" and ins.status != "ruined") else None)
+            line.price_list if (line is not None and line.status == "live" and ins.status not in ("ruined", "run_off")) else None)
         if pl is None:
             continue
         if n == name:
@@ -79,8 +81,9 @@ def _share(state, name: str, player_prices: np.ndarray | None, code: str = "leve
         cols.append(pl[sex, ai, ti])
     if mine is None:
         return None
-    ref = reference_rates(state.world, state.config.dt)[sex, ai, ti]
-    probs = choice_probabilities(np.stack(cols, axis=1), ref, risk, state.world.market)
+    savings = code == "endowment"
+    ref = (savings_reference(state, state.step) if savings else reference_rates(state.world, state.config.dt, code))[sex, ai, ti]
+    probs = choice_probabilities(np.stack(cols, axis=1), ref, risk, state.world.market, savings=np.full(sex.size, savings) if savings else None)
     tot = probs.sum()
     return float(probs[:, mine].sum() / tot) if tot > 0 else None
 
@@ -94,6 +97,14 @@ def preview(state, name: str, d: Decisions, code: str = "level_term") -> dict:
     k, oa, dt = state.step, state.world.ops, state.config.dt
     ins = copy.deepcopy(ins0)
     setup = ins0.decisions is None
+    if d.review:  # a premium review rewrites premiums in the policy table: give it a copy, never the game's
+        state = copy.copy(state)
+        state.policies = copy.copy(state.policies)
+        state.policies.premium = state.policies.premium.copy()
+    if setup and d.first_product in FIRST_PRODUCTS:  # compare with that product as it would open
+        ins0 = copy.copy(ins0)
+        open_with(state, ins0, d.first_product)
+        ins = copy.deepcopy(ins0)
     try:
         one_offs = apply_decisions(state, ins, d, k)
         if d.dividend or d.issue_shares:
@@ -108,9 +119,14 @@ def preview(state, name: str, d: Decisions, code: str = "level_term") -> dict:
         if d.reserving_basis is not None:
             ins.reserving_basis = d.reserving_basis
     ins.assets -= one_offs
+    index = rates.price_index(state, k)
+    base = copy.copy(ins0)  # both sides of the comparison use the adstock this quarter's budget will give
+    base.adstock, ins.adstock = next_adstock(ins0, k, dt, oa, index), next_adstock(ins, k, dt, oa, index)
     running = 0.0
     if d.marketing_budget is not None:
         running += d.marketing_budget - ins0.marketing_budget
+    if d.start_sales:  # every product on sale beyond the first has a yearly upkeep
+        running += oa.product_upkeep * (extra_products(ins) - extra_products(ins0)) * dt * index
     for role, n in d.hire.items():
         running += n * oa.salary(role, ins0.operations.pay[role]) * dt
     out = {"refused": None, "setup": setup, "takes_effect": "now" if setup else "when the pricing project finishes",
@@ -120,13 +136,13 @@ def preview(state, name: str, d: Decisions, code: str = "level_term") -> dict:
         ages = [a - 18 for a in SAMPLE_AGES]
         out["rates"] = {"ages": SAMPLE_AGES, "before": [float(p0[0, a, 2]) for a in ages], "after": [float(p1[0, a, 2]) for a in ages]}
         out["profit_point"] = {"point": POINT, "before": _profit_point(state, ins0, code), "after": _profit_point(state, ins, code)}
-        out["share"] = {"before": _share(state, name, None, code), "after": _share(state, name, p1, code),
+        out["share"] = {"before": _share(state, name, p0, code), "after": _share(state, name, p1, code),
                         "assumption": "rivals keep their current rates; share of new sales among uninsured shoppers"}
         out["notes"].append("In-force premiums are fixed when a policy is written, so a price change only affects new business.")
     out["cover"] = {"before": _cover(ins0), "after": _cover(ins)}
     sh = out.get("share") or {}
     ratio = sh["after"] / sh["before"] if sh.get("before") and sh.get("after") is not None else 1.0
-    out["inflow"] = _inflow(state, ins0, ins, ratio)
+    out["inflow"] = _inflow(state, base, ins, ratio)
     return out
 
 
@@ -134,7 +150,6 @@ def _inflow(state, ins0, ins, share_ratio: float) -> dict:
     """Expected cash in for the coming quarter: premiums on the book you hold (known), premiums on new business
     (last quarter's sales scaled by your share of sales and your direct reach), and investment income on your assets.
     Before lapses, claims and costs: this is money in, not profit."""
-    from deathstrain.operations import marketing_factor_by_age
     pol, dt, k = state.policies, state.config.dt, state.step
     book = pol.in_force & (pol.insurer == ins0.id) & (pol.entry_q < k)
     book_prem = float(pol.premium[book].astype(float).sum()) * dt
@@ -149,8 +164,10 @@ def _inflow(state, ins0, ins, share_ratio: float) -> dict:
     wts = np.asarray([float(pol.premium[direct & (pol.entry_age >= lo) & (pol.entry_age < hi)].astype(float).sum()) for lo, hi in AGE_BANDS])
     wts = wts / wts.sum() if wts.sum() > 0 else np.full(len(AGE_BANDS), 1.0 / len(AGE_BANDS))
 
+    open_ins = [i for i in state.insurers.values() if i.status == "active"]
+
     def reach(i):  # the aim by age band, averaged over where last quarter's direct sales came from
-        return float((marketing_factor_by_age(i, ages, dt, oa) * wts).sum()) * (1.0 + oa.brand_lift_direct * i.awareness)
+        return float((marketing_factor_by_age(i, ages, dt, oa, crowding(i, open_ins, oa)) * wts).sum()) * (1.0 + oa.brand_lift_direct * i.awareness)
 
     r0 = reach(ins0)
     direct_ratio = reach(ins) / r0 if r0 > 0 else 1.0

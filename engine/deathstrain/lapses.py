@@ -34,6 +34,7 @@ from deathstrain.valuation import age_index, term_index
 class LapseAssumptions:
     w_broker: tuple = assumption((0.15, 0.10, 0.06), "A-LAP-WB", "Broker annual lapse rate in policy years 1, 2 and 3+")
     w_direct: tuple = assumption((0.25, 0.15, 0.08), "A-LAP-WD", "Direct annual lapse rate in policy years 1, 2 and 3+")
+    w_funeral: tuple = assumption((0.30, 0.20, 0.10), "A-LAP-WF", "Funeral cover annual lapse rate in policy years 1, 2 and 3+, either channel")
     price_sensitivity: float = assumption(1.5, "A-LAP-LAMBDA", "lambda: lapse multiplier exponent on ln(rate paid / best market rate)")
     health_eta: float = assumption(0.3, "A-LAP-ETA", "eta: healthier people lapse more, w * exp(-eta * r)")
     gap_min: float = assumption(-0.5, "A-LAP-GAPMIN", "Lowest price gap counted (cheaper than the market)")
@@ -41,7 +42,7 @@ class LapseAssumptions:
     survey_fee: float = assumption(400_000.0, "A-LAP-FEE", "Price of the lapse survey (rand)")
 
     def __post_init__(self) -> None:
-        for name in ("w_broker", "w_direct"):
+        for name in ("w_broker", "w_direct", "w_funeral"):
             row = getattr(self, name)
             if len(row) != 3 or not all(0 <= x <= 1 for x in row):
                 raise ValueError(f"{name} needs three rates between 0 and 1")
@@ -49,11 +50,24 @@ class LapseAssumptions:
             raise ValueError("price_sensitivity, health_eta and survey_fee must be >= 0 and gap_min <= gap_max")
 
 
-def base_rates(la: LapseAssumptions, channel: np.ndarray, duration_years: np.ndarray) -> np.ndarray:
-    """w_d for each policy: spec §6 table by channel and duration (0, 1, 2+)."""
+def funeral_mask(pol: Policies, insurers) -> np.ndarray:
+    """Which policies are funeral cover (a policy's product is its index in its insurer's product list)."""
+    out = np.zeros(len(pol), bool)
+    for ins in insurers:
+        codes = list(ins.products)
+        if "funeral" in codes:
+            out |= (pol.insurer == ins.id) & (pol.product == codes.index("funeral"))
+    return out
+
+
+def base_rates(la: LapseAssumptions, channel: np.ndarray, duration_years: np.ndarray, funeral: np.ndarray | None = None) -> np.ndarray:
+    """w_d for each policy: spec §6 table by channel and duration (0, 1, 2+); funeral cover has its own row."""
     table = np.array([la.w_broker, la.w_direct])  # row by CHANNELS code: broker = 0, direct = 1
     assert CHANNELS["broker"] == 0 and CHANNELS["direct"] == 1
-    return table[channel.astype(int), np.minimum(duration_years, 2)]
+    w = table[channel.astype(int), np.minimum(duration_years, 2)]
+    if funeral is not None:
+        w = np.where(funeral, np.asarray(la.w_funeral)[np.minimum(duration_years, 2)], w)
+    return w
 
 
 def best_market_rates(insurers, code: str = "level_term") -> np.ndarray:
@@ -61,14 +75,15 @@ def best_market_rates(insurers, code: str = "level_term") -> np.ndarray:
     lists = [line.price_list for ins in insurers if ins.status == "active"
              for line in ins.products.values() if line.status == "live" and line.code == code]
     if not lists:
-        return np.full_like(next(iter(insurers)).products["level_term"].price_list, np.nan)
+        return np.full_like(next(iter(next(iter(insurers)).products.values())).price_list, np.nan)
     with np.errstate(all="ignore"):
         return np.nanmin(np.stack(lists), axis=0)
 
 
 def lapse_probabilities(pol: Policies, k: int, dt: float, spy: int, la: LapseAssumptions,
                         risk: np.ndarray, best: np.ndarray, retention: np.ndarray | None = None,
-                        ret_cut: float = 0.0, ret_eta: float = 0.0, others: list | None = None) -> np.ndarray:
+                        ret_cut: float = 0.0, ret_eta: float = 0.0, others: list | None = None,
+                        funeral: np.ndarray | None = None) -> np.ndarray:
     """Chance each policy lapses in this step if it is still in force (0 for the rest).
 
     `retention` marks the policies of insurers that run a retention programme (indexed by policy): in policy years 1
@@ -78,7 +93,7 @@ def lapse_probabilities(pol: Policies, k: int, dt: float, spy: int, la: LapseAss
     if not live.size:
         return p
     dur = (k - pol.entry_q[live].astype(int)) // spy
-    w = base_rates(la, pol.channel[live], dur)
+    w = base_rates(la, pol.channel[live], dur, funeral[live] if funeral is not None else None)
     sx, ai = pol.sex[live].astype(int), age_index(pol.entry_age[live])
     ti = term_index(pol.term_q[live], spy)
     paid = pol.premium[live].astype(float) / pol.sum_insured[live].astype(float) * 1000.0
@@ -100,14 +115,15 @@ def lapse_probabilities(pol: Policies, k: int, dt: float, spy: int, la: LapseAss
 
 def lapse_and_expire(pol: Policies, k: int, dt: float, spy: int, rng: np.random.Generator,
                      la: LapseAssumptions, risk: np.ndarray, best: np.ndarray, retention: np.ndarray | None = None,
-                     ret_cut: float = 0.0, ret_eta: float = 0.0, others: list | None = None) -> tuple[int, int]:
+                     ret_cut: float = 0.0, ret_eta: float = 0.0, others: list | None = None,
+                     funeral: np.ndarray | None = None) -> tuple[int, int]:
     """End-of-step exits for policies still in force after this step's deaths. Returns (lapses, expiries).
 
     Expiry first (entry + term reached), then lapses. One draw per policy slot."""
     u = rng.random(len(pol))
     live = pol.in_force
     expiring = live & (pol.entry_q + pol.term_q == k + 1)
-    p = lapse_probabilities(pol, k, dt, spy, la, risk, best, retention, ret_cut, ret_eta, others)
+    p = lapse_probabilities(pol, k, dt, spy, la, risk, best, retention, ret_cut, ret_eta, others, funeral)
     lapsing = live & ~expiring & (u < p)
     for mask, reason in ((expiring, "expiry"), (lapsing, "lapse")):
         pol.exit_q[mask] = k + 1
@@ -115,13 +131,16 @@ def lapse_and_expire(pol: Policies, k: int, dt: float, spy: int, rng: np.random.
     return int(lapsing.sum()), int(expiring.sum())
 
 
-def lapse_survey(pol: Policies, k: int, spy: int, risk: np.ndarray) -> dict:
+def lapse_survey(pol: Policies, k: int, spy: int, risk: np.ndarray, funeral: np.ndarray | None = None) -> dict:
     """What the industry saw in the last year (the steps k-spy+1 .. k, fewer early in the game).
 
     Per channel and policy-year group (1, 2, 3+): life-years of exposure, lapses and the observed annual
     rate w_hat (1 - (1 - lapses per policy-step)^steps per year, as the engine converts). `assumed_w` blends the channels into three rates ready to use as
     the assumed lapse by policy year in the profit test. `lapser_risk` is the mean hidden risk r of those who lapsed
-    (negative = the healthy leave first), against `holder_risk` for everyone exposed."""
+    (negative = the healthy leave first), against `holder_risk` for everyone exposed.
+
+    Funeral cover (`funeral` marks its policies) lapses far more, so it is kept out of those figures and reported on
+    its own as `funeral`: life-years, lapses and annual rate by policy year."""
     first = max(0, k - spy + 1)
     start = pol.entry_q.astype(int)
     exit_q = np.where(pol.in_force, 10 ** 9, pol.exit_q.astype(int))
@@ -129,8 +148,16 @@ def lapse_survey(pol: Policies, k: int, spy: int, risk: np.ndarray) -> dict:
     laps = np.zeros((2, 3))
     risk_sum = np.zeros(2)
     risk_n = np.zeros(2)
+    fun = np.zeros(len(pol), bool) if funeral is None else funeral
+    fun_expo, fun_laps = np.zeros(3), np.zeros(3)
     for j in range(first, k + 1):
         live = (start <= j) & (exit_q > j)  # in force at the start of step j
+        f_live = live & fun
+        if f_live.any():
+            np.add.at(fun_expo, np.minimum((j - start[f_live]) // spy, 2), 1.0)
+            f_hit = f_live & (exit_q == j + 1) & (pol.exit_reason == EXIT_REASONS["lapse"])
+            np.add.at(fun_laps, np.minimum((j - start[f_hit]) // spy, 2), 1.0)
+            live = live & ~fun
         if not live.any():
             continue
         dur = np.minimum((j - start[live]) // spy, 2)
@@ -150,12 +177,14 @@ def lapse_survey(pol: Policies, k: int, spy: int, risk: np.ndarray) -> dict:
 
     w_hat = annual(laps, expo)
     assumed = annual(laps.sum(axis=0), expo.sum(axis=0))
+    fun_hat = annual(fun_laps, fun_expo)
     expo = expo / spy  # life-years
     return {
         "window_steps": k - first + 1,
         "channels": ("broker", "direct"), "years": ("1", "2", "3+"),
         "exposure": expo.tolist(), "lapses": laps.tolist(), "w_hat": w_hat.tolist(),
         "assumed_w": assumed.tolist(),
+        "funeral": {"exposure": (fun_expo / spy).tolist(), "lapses": fun_laps.tolist(), "w_hat": fun_hat.tolist()},
         "holder_risk": float(risk_sum[0] / risk_n[0]) if risk_n[0] else float("nan"),
         "lapser_risk": float(risk_sum[1] / risk_n[1]) if risk_n[1] else float("nan"),
     }

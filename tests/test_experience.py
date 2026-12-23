@@ -10,7 +10,7 @@ import pytest
 
 from deathstrain import tables as T
 from deathstrain.experience import (ae_table, exact_poisson_interval, parameter_risk_width, premium_sensitivity,
-                                    process_risk_per_policy, wilson_hilferty_interval, credibility, suggested_multiplier)
+                                    process_risk_per_policy, wilson_hilferty_interval, credibility)
 from deathstrain.game_state import Experience
 from deathstrain.products import DECREASING_TERM, ENDOWMENT, LEVEL_TERM, equivalence_premium, loss_moments, schedules
 from deathstrain.valuation import build_basis_tables, explain_policy, reserves
@@ -72,7 +72,7 @@ def test_premium_sensitivity_ordered_and_edge_cases(am92):
     r = premium_sensitivity(price, 1.0, ae, (lo, hi), credibility(50.0))
     assert r["g_low"] <= r["g_point"] <= r["g_high"]
     assert r["g_low"] <= r["g_credibility"] <= r["g_high"]
-    assert r["m_credibility"] == pytest.approx(suggested_multiplier(1.0, ae, credibility(50.0)))
+    assert r["m_credibility"] == pytest.approx(credibility(50.0) * ae + 1.0 - credibility(50.0))
     none = premium_sensitivity(price, 1.0, math.nan, (math.nan, math.nan), 0.0)
     assert none["g_low"] == none["g_high"] == price(1.0)
     a0 = premium_sensitivity(price, 1.0, 0.0, wilson_hilferty_interval(0, 5.0), credibility(5.0))

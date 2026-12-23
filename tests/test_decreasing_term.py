@@ -14,7 +14,6 @@ import pytest
 from deathstrain import tables as T
 from deathstrain.game_state import PRICE_AGES, Decisions
 from deathstrain.products import DECREASING_TERM, DEFAULT_LOAN_RATE, epv_factors, schedules
-from deathstrain.sim import apply_decisions
 from deathstrain.valuation import benefit_share, build_basis_tables, equivalence_price_list, reserves, term_index
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web" / "py"))
@@ -91,19 +90,11 @@ def test_the_book_with_decreasing_term_is_valued_and_the_scr_is_finite(played):
     assert np.isfinite(r.scr) and r.scr >= played.state.world.sim.scr_floor and r.reserves_end > 0 and r.status == "active"
 
 
-def test_one_launch_at_a_time_and_a_launched_line_starts_priced(monkeypatch):
-    import deathstrain.sim as sim_
-    monkeypatch.setattr(sim_, "PRODUCT_CODES", (*sim_.PRODUCT_CODES, "endowment"))
+def test_a_launched_line_starts_priced_and_is_not_yet_on_sale():
     game_api.new_game(json.dumps(CFG))
     st = game_api.G["market"].state
     ins = st.insurers["You"]
-    game_api.G["market"].play({"You": Decisions()})  # the set-up quarter: after it a launch is a project
-    ins.assets, ins.scr = 1e9, 15e6
-    assert ins.cover_ratio > 1.5
-    apply_decisions(st, ins, Decisions(launches=("decreasing_term",)), st.step)
-    assert ins.operations.project_queue.count("launch") == 2
-    with pytest.raises(ValueError, match="one product launch at a time"):
-        apply_decisions(st, ins, Decisions(launches=("endowment",)), st.step)
     from deathstrain.sim import new_product_line
     line = new_product_line(st, ins, "decreasing_term")
+    assert line.status == "ready"
     assert np.isfinite(line.price_list[0, 10, 2]) and line.price_list[0, 10, 2] < ins.products["level_term"].price_list[0, 10, 2]

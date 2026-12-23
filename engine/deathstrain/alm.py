@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from deathstrain.capital import scr_total
 from deathstrain.findings import finding
 from deathstrain.state import assumption
 
@@ -111,26 +112,28 @@ def scenario_report(state, ins, k: int) -> dict:
 def alm_study(state, ins, k: int) -> dict:
     """P11: what a matched asset strategy would do to the interest-rate SCR, the yield and a rate fall."""
     now_strategy = ins.asset_strategy
-    scr_mort = max(ins.scr, 0.0)
+    parts = ins.scr_parts
+    held = parts.get("endow_reserves", ins.reserves)  # the SCR charges interest risk on endowment reserves only
+    life = parts.get("scr", max(ins.scr, 0.0))
     gap = duration(ins) * max(ins.reserves, 0.0)
 
     def scr_for(strategy: str) -> float:
         unhedged = 1.0 if strategy == "cash" else 1.0 - AA.hedge
-        return AA.shock * gap * unhedged
+        return AA.shock * duration(ins) * max(held, 0.0) * unhedged
 
     annual_exp = ins.annual_cost
     rows = []
     cost = AA.giveup * max(ins.assets, 0.0)
     for strat in ("cash", "matched"):
         e = scenario_effect(ins, -0.03, 0.0, annual_exp, strat)
-        rows.append([strat, _fmt(scr_for(strat)), _fmt(math.hypot(scr_mort, scr_for(strat))), "0" if strat == "cash" else f"−{AA.giveup:.1%} a year ({_fmt(cost)})", _fmt(e["total"])])
+        rows.append([strat, _fmt(scr_for(strat)), _fmt(scr_total(life, {**parts, "interest": scr_for(strat)})), "0" if strat == "cash" else f"−{AA.giveup:.1%} a year ({_fmt(cost)})", _fmt(e["total"])])
     saved = scr_for("cash") - scr_for("matched")
     means = (f"Your reserves have a duration of {duration(ins):.1f} years on {_fmt(ins.reserves)}. On cash assets the interest-rate part of the SCR is {_fmt(scr_for('cash'))}; matched, it is {_fmt(scr_for('matched'))}, "
-             f"which saves {_fmt(saved)} of risk capital before it is combined with mortality risk (the two add in quadrature, so the saving counts most when your mortality SCR is small relative to the interest term). "
+             f"which saves {_fmt(saved)} of interest-rate capital before it is combined with the other risks (they add in quadrature, so the total falls by less). Only endowment reserves carry this charge. "
              f"The price is about {_fmt(cost)} a year of yield. A 3-point rate fall costs you {_fmt(scenario_effect(ins, -0.03, 0.0, 0.0, 'cash')['total'])} on cash and {_fmt(scenario_effect(ins, -0.03, 0.0, 0.0, 'matched')['total'])} matched. "
              + ("Switch to matched if you want that protection and the capital." if now_strategy == "cash" else "You are already matched."))
     use = {"label": "Switch to a matched asset strategy", "decision": "asset_strategy", "prefill": {"asset_strategy": "matched"}} if now_strategy == "cash" else None
-    return {"finding": finding("alm_study", "Asset-liability matching study", k, ["Strategy", "Interest-rate SCR", "SCR with mortality", "Yield given up", "Effect of a 3-point fall"], rows, means, use,
+    return {"finding": finding("alm_study", "Asset-liability matching study", k, ["Strategy", "Interest-rate SCR", "Total SCR", "Yield given up", "Effect of a 3-point fall"], rows, means, use,
                                ["Matched means assets whose duration tracks the reserves'. It hedges a share of the gap (A-ALM-HEDGE) and gives up some yield (A-ALM-GIVEUP).",
-                                "The interest-rate SCR is the loss from a parallel fall of A-ALM-SHOCK on the unhedged duration gap. It adds to the mortality SCR in quadrature, and the SCR floor still applies."],
+                                "The interest-rate SCR is the loss from a parallel fall of A-ALM-SHOCK on the unhedged duration of the endowment reserves. It adds to the other risks in quadrature, and the minimum SCR still applies."],
                                stale_after=8), "gap": gap, "scr_saved": saved}

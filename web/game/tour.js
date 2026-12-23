@@ -13,6 +13,8 @@ const KEY = "deathstrain.tours.v1";
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } };
 export const tourSeen = (id) => !!read()[id];
 export const resetTours = () => { try { localStorage.removeItem(KEY); } catch {} };
+/** Show this tour again next time, e.g. because a new game has started. */
+export const forgetTour = (id) => { try { const t = read(); delete t[id]; localStorage.setItem(KEY, JSON.stringify(t)); } catch {} };
 const markSeen = (id) => { try { localStorage.setItem(KEY, JSON.stringify({ ...read(), [id]: true })); } catch {} };
 
 /** The shape every step follows: what you are looking at, then what to do. `act` may be a string or a list (shown numbered). */
@@ -45,6 +47,7 @@ export function startTour({ id, steps, onEnd }) {
   const end = (finished, stopped = false) => {
     if (active !== api) return;
     active = null; markSeen(id);
+    drawerWatch?.disconnect(); document.body.classList.remove("touring");
     offTask?.(); window.removeEventListener("resize", layout); document.removeEventListener("keydown", onKey, true);
     window.removeEventListener("scroll", hold); document.removeEventListener("wheel", noScroll, { capture: true }); document.removeEventListener("touchmove", noScroll, { capture: true });
     root.remove(); onEnd?.(finished);
@@ -52,26 +55,34 @@ export function startTour({ id, steps, onEnd }) {
   };
   const go = (n) => { i = Math.max(0, Math.min(steps.length - 1, n)); render(); };
 
+  // the explainer drawer on the right takes space the card must not sit under
+  const drawer = document.getElementById("drawer");
+  const drawerWatch = drawer && new MutationObserver(() => layout());
+  drawerWatch?.observe(drawer, { attributes: true, attributeFilter: ["hidden"] });
+  document.body.classList.add("touring");
+
   function layout() {
+    const width = innerWidth - (drawer && !drawer.hidden ? drawer.offsetWidth : 0);
     const s = steps[i], el = s.target ? document.querySelector(s.target) : null;
     const rect = (b, l, t, w, h) => Object.assign(b.style, { left: l + "px", top: t + "px", width: w + "px", height: h + "px" });
-    if (!el || el.offsetParent === null) { rect(blocks[0], 0, 0, innerWidth, innerHeight); blocks.slice(1).forEach((b) => rect(b, 0, 0, 0, 0)); spot.hidden = true; pop.style.left = "50%"; pop.style.top = "50%"; pop.style.transform = "translate(-50%,-50%)"; return; }
+    if (!el || el.offsetParent === null) { pop.style.maxHeight = ""; rect(blocks[0], 0, 0, innerWidth, innerHeight); blocks.slice(1).forEach((b) => rect(b, 0, 0, 0, 0)); spot.hidden = true; pop.style.left = "50%"; pop.style.top = "50%"; pop.style.transform = "translate(-50%,-50%)"; return; }
     pop.style.transform = ""; pop.style.maxHeight = "";
     const pad = s.pad ?? 8, r = el.getBoundingClientRect();
     const x0 = Math.max(4, r.left - pad), y0 = Math.max(4, r.top - pad), x1 = Math.min(innerWidth - 4, r.right + pad), y1 = Math.min(innerHeight - 4, r.bottom + pad);
     Object.assign(spot.style, { left: x0 + "px", top: y0 + "px", width: x1 - x0 + "px", height: y1 - y0 + "px" }); spot.hidden = false;
     // four panels around the hole: they stop clicks and hover on everything except the spotlit element
     rect(blocks[0], 0, 0, innerWidth, y0); rect(blocks[1], 0, y1, innerWidth, innerHeight - y1); rect(blocks[2], 0, y0, x0, y1 - y0); rect(blocks[3], x1, y0, innerWidth - x1, y1 - y0);
-    const pw = pop.offsetWidth, ph = pop.offsetHeight, gap = 14, clampX = (x) => Math.min(Math.max(12, x), innerWidth - pw - 12);
+    const bar = parseFloat(document.documentElement.style.getPropertyValue("--moneybar-h")) || 0; // the money bar covers the top of the page
+    const pw = pop.offsetWidth, ph = pop.offsetHeight, gap = 14, clampX = (x) => Math.max(12, Math.min(x, width - pw - 12));
     // neither above nor below has room for the whole card: scroll the target up so the card fits under it, rather than letting the card scroll
     if (!s.place && !shifted && y1 + gap + ph > innerHeight - 8 && y0 - gap - ph < 8 && (y1 - y0) + gap + ph + 24 <= innerHeight && x1 - x0 > pw * 0.6) {
-      shifted = true; const before = scrollY; scrollBy(0, y0 - 12); lockY = scrollY; if (scrollY !== before) return layout();
+      shifted = true; const before = scrollY; scrollBy(0, y0 - bar - 12); lockY = scrollY; if (scrollY !== before) return layout();
     }
     let left, top;
     if (s.place === "right") { left = clampX(x1 + gap); top = Math.max(12, Math.min(y0, innerHeight - ph - 12)); } // beside a tall target, clear of its read-out
     else if (y1 + gap + ph <= innerHeight - 8) { top = y1 + gap; left = clampX(x0); }       // below
     else if (y0 - gap - ph >= 8) { top = y0 - gap - ph; left = clampX(x0); }               // above
-    else if (x1 + gap + pw <= innerWidth - 8) { left = x1 + gap; top = Math.max(12, Math.min(y0, innerHeight - ph - 12)); } // right
+    else if (x1 + gap + pw <= width - 8) { left = x1 + gap; top = Math.max(12, Math.min(y0, innerHeight - ph - 12)); } // right
     else if (x0 - gap - pw >= 8) { left = x0 - gap - pw; top = Math.max(12, Math.min(y0, innerHeight - ph - 12)); }       // left
     else {
       // no side has room for the whole card: use the roomier of above/below and let the card scroll, so it never covers the spotlit element
@@ -85,6 +96,7 @@ export function startTour({ id, steps, onEnd }) {
   function render() {
     const s = steps[i], last = i === steps.length - 1;
     shifted = false;
+    if (drawer) drawer.hidden = true; // an open explainer would cover what this step points at
     s.before?.(); // e.g. open a tab or a section so the target exists
     offTask?.(); offTask = null;
     root.querySelector(".tour-step").textContent = `Step ${i + 1} of ${steps.length}`;
@@ -115,11 +127,14 @@ export function startTour({ id, steps, onEnd }) {
     }
     const el = s.target ? document.querySelector(s.target) : null;
     el?.scrollIntoView({ block: "center", behavior: "instant" });
+    // a tall target would start underneath the money bar: bring its top just below it
+    const under = el && !el.closest("#money-bar") ? (document.querySelector("#money-bar:not([hidden])")?.offsetHeight ?? 0) + 12 - el.getBoundingClientRect().top : 0;
+    if (under > 0) scrollBy(0, -under);
     lockY = scrollY;
     layout(); primary?.focus({ preventScroll: true });
   }
 
-  const noScroll = (e) => { if (!pop.contains(e.target)) e.preventDefault(); };
+  const noScroll = (e) => { if (!pop.contains(e.target) && !drawer?.contains(e.target)) e.preventDefault(); };
   const hold = () => { if (scrollY !== lockY) scrollTo(scrollX, lockY); };
   const onKey = (e) => {
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName ?? "");

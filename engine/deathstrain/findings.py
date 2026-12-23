@@ -19,6 +19,8 @@ import math
 import numpy as np
 
 from deathstrain.game_state import PROPORTIONAL_KINDS, Treaty
+from deathstrain.capital import scr_total
+from deathstrain.rates import price_index
 from deathstrain.reinsurers import DESCRIPTIONS, RA, Book, _norm_layer, net_scr, quotes, retention_limit
 
 
@@ -51,12 +53,13 @@ def reinsurance_quotes(state, ins, proto: Treaty, book: Book, prime: float, floo
     if cache:
         base = net_scr(ins.treaties, cache["step"], cache["q_next"], cache["S"], cache["dsar"], cache["product"], cache["codes"], spy)
     own_funds = ins.assets - ins.reserves
-    scr_now = max(base["scr"], floor) if base is not None else floor
+    parts = {"minimum": floor, **ins.scr_parts}  # the rest of the SCR does not change with a treaty
+    scr_now = scr_total(base["scr"], parts) if base is not None else parts["minimum"]
     items, best = [], None
     for t in qs:
         with_t = (net_scr(ins.treaties + [dataclasses.replace(t, start_step=cache["step"])], cache["step"], cache["q_next"], cache["S"],
                           cache["dsar"], cache["product"], cache["codes"], spy) if base is not None else None)
-        scr_after = max(with_t["scr"], floor) if with_t else floor
+        scr_after = scr_total(with_t["scr"], parts) if with_t else parts["minimum"]
         ceded, comm, recov, cession = _expected(t, book)
         items.append({
             "reinsurer": t.reinsurer, "rate": t.rate, "commission": t.commission, "financing": t.financing, "interest": t.interest, "cession": cession,
@@ -69,7 +72,7 @@ def reinsurance_quotes(state, ins, proto: Treaty, book: Book, prime: float, floo
         if best is None or score > best[0]:
             best = (score, t, items[-1])
     _, bt, bi = best
-    gross_note = (f"Your SCR is {_rand(scr_now)}; the minimum is {_rand(floor)}. " if base is not None else "")
+    gross_note = (f"Your SCR is {_rand(scr_now)}; the minimum is {_rand(parts['minimum'])}. " if base is not None else "")
     if base is not None and base["gross"] < floor:
         gross_note += (f"Your own book needs only {_rand(base['gross'])}, so you sit on the minimum and reinsurance frees no capital yet: look at the "
                        "requirement from your book, which does fall. It starts to free capital when your book needs more than the minimum. ")
@@ -85,7 +88,7 @@ def reinsurance_quotes(state, ins, proto: Treaty, book: Book, prime: float, floo
                  "in return for lower risk and, once your book is large enough, less capital.")
     else:
         means = (gross_note + f"The cover costs about {_rand(cost)} a year more than it is expected to pay back. It protects you from one big claim, "
-                 f"and lets you accept sums above your retention limit of {_rand(retention_limit(ins))}.")
+                 f"and lets you accept sums above your retention limit of {_rand(retention_limit(ins, index=price_index(state)))}.")
     rows = [[i["reinsurer"], (f"{_pct(i['commission'], 1)} commission" + (f", {_pct(i['financing'])} first-year allowance at {_pct(i['interest'], 1)}" if i["financing"] else "")
                               if proto.kind in PROPORTIONAL_KINDS else f"{_pct(i['rate'], 2)} of premium"),
              _rand(i["capital_freed"]), _rand(i["counterparty"]), _rand(i["net_cost"])] for i in items]

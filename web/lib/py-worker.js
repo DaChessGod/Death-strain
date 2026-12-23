@@ -30,7 +30,12 @@ export class PyWorker {
   // Game API (web/py/game_api.py). Every function returns JSON text; this parses it.
   async game(fn, ...args) {
     const text = await this.call("game", { fn, args });
-    return text ? JSON.parse(text) : null;
+    const out = text ? JSON.parse(text) : null;
+    // A player who opened with funeral cover has no level term line. Screens that read products.level_term get the first
+    // product instead; it is not enumerable, so lists of products still show only what the player has.
+    const products = fn === "setup_view" ? out?.products : null;
+    if (products && !products.level_term) Object.defineProperty(products, "level_term", { value: Object.values(products)[0], enumerable: false });
+    return out;
   }
   bench(n, opts = {}) { return this.call("bench", { n, ...opts }); }
   terminate() { this.worker.terminate(); }

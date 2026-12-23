@@ -55,7 +55,8 @@ def test_premium_follows_the_chosen_level_and_the_policy_records_it():
     ins = s.insurers["You"]
     ins.assets = 6e8
     ins.operations.staff["underwriter"] = 5
-    ins.marketing_budget = 2_000_000
+    ins.marketing_budget = ins.adstock = 1e7
+    ins.opened_step = -1000  # long established, so enough people buy for the averages to mean something
     step(s, {"You": Decisions(uw_menu=MENU)})
     for _ in range(3):
         step(s)
