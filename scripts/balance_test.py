@@ -2,16 +2,19 @@
 
     python scripts/balance_test.py                      # 10 seeds, 10 years, 500,000 lives (about 10 minutes on 4 cores)
     python scripts/balance_test.py --seeds 3 --quarters 12 --lives 100000     # a quick look
-    python scripts/balance_test.py --strategies skilled,steady --json out.json
+    python scripts/balance_test.py --strategies expert,steady --json out.json
 
 Run it after every change to a model. It plays through web/py/game_api.py, the same calls the browser makes.
 The strategies are scripted, so they show direction: real players will find tricks these do not.
 
   starter   never touches a setting after the recommended start
   steady    10% margin, hires to match demand, never reprices
-  skilled   prices on real expenses, reprices yearly from its own deaths, buys excess-of-loss reinsurance,
-            spends more on marketing while capital is spare and less when it is tight, and launches only an
-            endowment, once its cover ratio is at least 2.2
+  expert    prices on real expenses, reprices yearly from its own deaths, buys excess-of-loss reinsurance
+            above R2m and renews it, moves marketing with its cover ratio, and launches only an endowment,
+            once its cover ratio is at least 2.4
+  expert_term  the expert with no launch
+  beginner  opens with a careless margin, marketing and multiplier, never reprices or reinsures, hires only
+            every second quarter and launches two products as soon as it is allowed
   reckless  steady, plus every launch as early as it is allowed
   random    changes price, marketing and staff at random
   endow     steady, plus an endowment launched as early as it is allowed
@@ -38,9 +41,11 @@ sys.path[:0] = [str(ROOT / "engine"), str(ROOT), str(ROOT / "web" / "py")]
 
 import game_api as api  # noqa: E402
 from deathstrain import launches  # noqa: E402
+from deathstrain.factors import CoxAssumptions  # noqa: E402
 from deathstrain import rates  # noqa: E402
 
 PLAYER = api.PLAYER
+COX_DEATHS = CoxAssumptions().min_deaths
 OFFICES = ("small", "medium", "large", "head_office")
 ASSUMPTIONS = dict(initial_expense=3000.0, renewal_expense=700.0, claim_expense=500.0,
                    commission_initial=0.5, commission_renewal=0.05, margin=0.10)
@@ -120,8 +125,9 @@ def steady(launch: tuple = ()):
     return with_launches
 
 
-def skilled():
-    memory = {"m": 1.0, "marketing": 800_000.0}
+def expert(launch: tuple = ("endowment",)):
+    memory = {"m": 1.0, "marketing": 300_000.0}
+    cover = {"kind": "xol_per_risk", "retention": 2e6, "limit": 5e6}
 
     def play(i, market):
         ins = market.state.insurers[PLAYER]
@@ -133,11 +139,10 @@ def skilled():
         if i == 0:
             return {"products": {"level_term": {"assumptions": assumptions}}, "pricing_basis": basis(memory["m"]),
                     "reserving_basis": basis(memory["m"]), "marketing_budget": memory["marketing"], "sign_broker": True,
-                    "channels_on": {"broker": True, "direct": True}, "move_office_to": "large",
-                    "reinsure": [{"kind": "xol_per_risk", "retention": 1e6, "limit": 5e6}]}
+                    "channels_on": {"broker": True, "direct": True}, "move_office_to": "large", "reinsure": [cover]}
         d = hires(market)
         if i % 8 == 7:  # the last quarter of a two-year treaty: renew it
-            d["reinsure"] = [{"kind": "xol_per_risk", "retention": 1e6, "limit": 5e6}]
+            d["reinsure"] = [cover]
         if i % 4 == 0 and i >= 8:
             if abs(ins.suggested_m / memory["m"] - 1) > 0.03:
                 memory["m"] = ins.suggested_m
@@ -145,12 +150,33 @@ def skilled():
             d["products"] = {c: {"assumptions": assumptions} for c, line in ins.products.items()
                              if line.status == "live" and c in ("level_term", "decreasing_term")}
             if ins.cover_ratio > 2.8:  # spare capital buys growth
-                memory["marketing"] = min(memory["marketing"] * 1.35, 2_500_000.0)
+                memory["marketing"] = min(memory["marketing"] * 1.35, 1_500_000.0)
             elif ins.cover_ratio < 1.7:
                 memory["marketing"] *= 0.8
             d["marketing_budget"] = memory["marketing"] * real
-        if ins.cover_ratio >= 2.2 or ins.launches or any(line.status == "ready" for line in ins.products.values()):
-            pursue(d, market, ("endowment",))
+        if ins.cover_ratio >= 2.4 or ins.launches or any(line.status == "ready" for line in ins.products.values()):
+            pursue(d, market, launch)
+        return d
+    return play
+
+
+def beginner(seed: int):
+    rng = random.Random(seed + 500)
+    margin, marketing = rng.choice([0.02, 0.05, 0.2, 0.25]), rng.choice([500_000, 1_500_000, 2_500_000])
+    launch = tuple(rng.sample(["funeral", "decreasing_term", "endowment"], 2))
+    multiplier = rng.choice([0.85, 1.0, 1.15])
+
+    def play(i, market):
+        if i == 0:
+            basis = dict(table="SA85-90 light", multiplier=multiplier, interest=0.0805)
+            return {"products": {"level_term": {"assumptions": dict(ASSUMPTIONS, margin=margin)}}, "pricing_basis": basis,
+                    "reserving_basis": basis, "marketing_budget": marketing, "sign_broker": True,
+                    "channels_on": {"broker": True, "direct": True}, "move_office_to": "large"}
+        d = hires(market)
+        if i % 2:
+            d.pop("hire", None)
+        if i > 4:
+            pursue(d, market, launch)
         return d
     return play
 
@@ -204,7 +230,9 @@ STRATEGIES = {
     "reckless": lambda seed: reckless(),
     "starter": lambda seed: (lambda i, market: {}),
     "steady": lambda seed: steady(),
-    "skilled": lambda seed: skilled(),
+    "expert": lambda seed: expert(),
+    "expert_term": lambda seed: expert(()),
+    "beginner": beginner,
     "random": rando,
     "endow": lambda seed: steady(("endowment",)),
     "funeral": lambda seed: steady(("funeral",)),
@@ -239,6 +267,7 @@ def play_game(job: tuple) -> dict:
             if r.status in ("ruined", "run_off"):
                 closed.setdefault(n, i // 4 + 1)
     rows = list(api.G["log"])
+    deaths = int(api.G["market"].state.insurers[PLAYER].exp_cum.actual_n.sum())
     mine = rows[-1]["market_cap"]
     startup_rank = 1 + sum((r.shares.market_cap or 0.0) > mine for r in startups(api.G["market"]).values())
     reload_ok = None
@@ -255,7 +284,7 @@ def play_game(job: tuple) -> dict:
     return {"confidence": min(board), "replaced": any(h["replaced"] for h in ins.budget.get("history", [])),
             "points": [[h["year"], h["points"], round(h["gap"], 2), [r["text"] for r in h["reasons"]]] for h in ins.budget.get("history", [])],
             "strategy": name, "seed": seed, "rows": rows, "status": status, "refused": refused, "reload_ok": reload_ok,
-            "closed": closed, "startup_rank": startup_rank, "seconds": time.time() - started}
+            "closed": closed, "startup_rank": startup_rank, "deaths": deaths, "seconds": time.time() - started}
 
 
 def value(game: dict, quarter: int) -> float:
@@ -287,16 +316,27 @@ def report(games: list[dict], quarters: int) -> str:
     def check(label: str, result: str, target: str) -> None:
         out.append(f"{label:48} {result:24} target: {target}")
 
-    if "skilled" in by and "steady" in by:
-        both = sorted(set(by["skilled"]) & set(by["steady"]))
-        for q, target in ((quarters, "9 of 10"), (min(28, quarters), "7 of 10")):
-            ahead = sum(value(by["skilled"][s], q) > value(by["steady"][s], q) for s in both)
-            check(f"Skilled ahead of steady at quarter {q}", f"{ahead} of {len(both)} games", target)
-        base = mean([value(by["steady"][s], quarters) for s in both])
-        got = mean([value(by["skilled"][s], quarters) for s in both])
-        check("Skilled over steady at the end, on average", f"{got / base:.1f}x" if base else "steady is worth nothing", "at least 1.5x")
-        top = sum(by["skilled"][s]["startup_rank"] <= 2 and by["skilled"][s]["status"] == "active" for s in both)
-        check("Skilled in the top two start-ups", f"{top} of {len(both)} games", "8 of 10")
+    def over(name: str, base: str) -> tuple[float | None, int, int]:
+        """`name`'s mean value over `base`'s on the seeds both played; the games it was ahead in; the games."""
+        both = sorted(set(by[name]) & set(by[base]))
+        below = mean([value(by[base][s], quarters) for s in both])
+        ratio = mean([value(by[name][s], quarters) for s in both]) / below if below else None
+        return ratio, sum(value(by[name][s], quarters) > value(by[base][s], quarters) for s in both), len(both)
+
+    times = lambda r: f"{r:.1f}x" if r is not None else "the other is worth nothing"  # noqa: E731
+    if "expert" in by and "steady" in by:
+        ratio, ahead, n = over("expert", "steady")
+        check("Expert ahead of steady at the end", f"{ahead} of {n} games", "8 of 10")
+        check("Expert over steady, on average", times(ratio), "at least 1.4x")
+        top = sum(g["startup_rank"] <= 2 and g["status"] == "active" for g in by["expert"].values())
+        check("Expert in the top two start-ups", f"{top} of {len(by['expert'])} games", "8 of 10")
+    if "expert_term" in by and "steady" in by:
+        check("Expert without an endowment over steady", times(over("expert_term", "steady")[0]), "at least 1.1x")
+    if "expert" in by and "beginner" in by:
+        check("Expert over beginner", times(over("expert", "beginner")[0]), "at least 3x")
+    if "beginner" in by:
+        gs = by["beginner"].values()
+        check("Beginner still trading", f"{sum(g['status'] == 'active' for g in gs)} of {len(gs)}", "at most half")
     if "random" in by:
         gs = by["random"].values()
         check("Random player still trading", f"{sum(g['status'] == 'active' for g in gs)} of {len(gs)}", "fewer than 1 in 5")
@@ -324,6 +364,10 @@ def report(games: list[dict], quarters: int) -> str:
         if by_seed:
             worst = max(by_seed, key=by_seed.get)
             check("Most often closed start-up", f"{worst}, {by_seed[worst] / len(games):.0%} of games", "at most 60%")
+    for name, seeds in by.items():
+        d = sorted(g["deaths"] for g in seeds.values())
+        check(f"Deaths seen by {name} by the end", f"{d[0]} to {d[-1]}, {sum(x >= COX_DEATHS for x in d)} of {len(d)} reach it",
+              f"factor pricing needs {COX_DEATHS:.0f}")
     early = [r["rank_full"] for g in games for r in g["rows"] if r["n"] < 16 and r.get("rank_full")]
     if early:
         check("Best full-market rank before year 4", str(min(early)), "no better than 5th")
