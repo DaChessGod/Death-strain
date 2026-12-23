@@ -170,6 +170,8 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-REINS-FINADV": ("Placeholder", "financing quota share allowance"),
     "A-REINS-FINSPREAD": ("Placeholder", "financing quota share interest over prime"),
     "A-REINS-FINTERM": ("Placeholder", "financing quota share term"),
+    "A-REINS-MIX": ("Placeholder", "sums insured assumed for an empty book"),
+    "A-REINS-MIXW": ("Placeholder", "their weights"),
     "A-REINS-TERM": ("Placeholder", "ordinary treaty term"),
     "A-REINS-PANEL": ("Placeholder", "three fictional reinsurers: house view, margin, default probability (ratings-style one-year PDs, rounded)"),
     "A-OPS-ALLOC": ("Placeholder", "allocation key, operations cost to renewal"),
@@ -294,6 +296,8 @@ STATUS: dict[str, tuple[str, str]] = {
     "A-SEL-BROKER": ("Assumption", "order of magnitude from SA85-90 light select/ultimate ratios (scripts/selection_evidence.py); the round number is assumed"),
     "A-SEL-DIRECT": ("Assumption", "order of magnitude from SA85-90 heavy select/ultimate ratios; the round number is assumed"),
     "A-SEL-TAU": ("Assumption", "fade about 2 years in SA85-90 heavy and AF92; AM92 male fades faster (0.5-0.9)"),
+    "A-SIM-MLEVEL": ("Assumption", "chosen: true death rates differ from a published table by a few per cent"),
+    "A-SIM-MLEVELRANGE": ("Assumption", "chosen: keeps the hidden level playable"),
     "A-SIM-CAPITAL": ("Placeholder", "starting capital"),
     "A-SIM-SCRFLOOR": ("Placeholder", "minimum SCR floor"),
     "A-SIM-CLAIMEXP": ("Placeholder", "starter plan: claim expense f"),
@@ -543,7 +547,7 @@ def _reserving() -> str:
 
 **Death strain.** DSAR = max(0, *S* − V) is what a death costs beyond the reserve held. Expected death strain EDS = Σ *q* DSAR over the policies in force, actual ADS = the DSAR of those who died. Mortality profit = EDS − ADS.
 
-**Experience.** A/E = actual ÷ expected deaths on the reserving basis. The 95% interval for A/E uses the Wilson-Hilferty approximation to the Poisson limits of the actual deaths (an exact Garwood interval is also available in `experience.py`). Credibility is limited fluctuation, *Z* = min(1, √(*n* / {experience.N_FULL:,})) with *n* expected deaths ({experience.N_FULL:,} = (1.645/0.05)<sup>2</sup>, A-EXP-FULL, Convention; Klugman et al. 2009). The suggested multiplier is *m*′ = *m* ( *Z* A/E + 1 − *Z* ).
+**Experience.** A/E = actual ÷ expected deaths on the reserving basis. The 95% interval for A/E uses the Wilson-Hilferty approximation to the Poisson limits of the actual deaths (an exact Garwood interval is also available in `experience.py`). Credibility is limited fluctuation, *Z* = min(1, √(*n* / {experience.N_FULL:,})) with *n* expected deaths ({experience.N_FULL:,} = (1.645/0.05)<sup>2</sup>, A-EXP-FULL, Convention; Klugman et al. 2009). The suggested multiplier is *m*′ = *Z* × (actual ÷ expected deaths at multiplier 1 on the pricing table) + (1 − *Z*) × the opening multiplier. Each game also has a hidden level of death rates, exp({_SA.mortality_level_sd:g} z) held between {_SA.mortality_level_range[0]:g} and {_SA.mortality_level_range[1]:g} (A-SIM-MLEVEL, A-SIM-MLEVELRANGE), which only claims reveal.
 
 **Ratio borrowing.** SA85-90 is unisex, and the game's built-in SA85-90 bases use the same table for both sexes. `tables.ratio_borrow` is the tool that splits a unisex rate into two sexes using the ratio *R*<sub>*x*</sub> = *q*<sup>AF92</sup><sub>*x*</sub> / *q*<sup>AM92</sup><sub>*x*</sub>: *q*<sub>0</sub> = *q*<sup>SA</sup> / (1 + *p* (*R* − 1)), *q*<sub>1</sub> = *R* *q*<sub>0</sub>, so that *q*<sup>SA</sup> = *p* *q*<sub>1</sub> + (1 − *p*) *q*<sub>0</sub> at every entry age and duration. *p*, the female share of the data behind SA85-90, is {_v('A-TAB-PFEM')} (A-TAB-PFEM): NO SOURCE FOUND, an assumption. The ratio is held at the first or last common age outside the ages both tables share (A-TAB-RATIO).
 """
@@ -633,7 +637,7 @@ def _capital() -> str:
 
 **Net of reinsurance (`reinsurers.net_scr`).** The SCR is worked out on the book after reinsurance, as SAM does. A proportional treaty scales each policy's DSAR by the share kept; a surplus treaty keeps min(1, retention ÷ *S*); a per-risk excess of loss takes the layer off the claim; an aggregate excess of loss takes its layer off the year's stress claim. A **counterparty default charge** is added: loss given default ({_v('A-REINS-LGD')}, A-REINS-LGD) × the reinsurers' average one-year default probability (A-REINS-PANEL) × the sum at risk ceded. Treaties change the life part only; the minimum SCR still applies, so reinsurance frees no capital while the book is small. The retention floor rises with the price level. A **retention limit** (the larger of {_R(_RA.retention_floor)} and {_PCT(_RA.retention_share)} of own funds; A-REINS-RETFLOOR, A-REINS-RETSHARE) caps what you keep on one life: an applicant above it is only accepted when a treaty brings the amount kept under it.
 
-**Quotes.** Three fictional reinsurers each price a treaty from their own estimate of your book: your expected claims on your pricing basis × their house view × (Z × your A/E + (1 − Z) × {_RA.prior}), plus margin (A-REINS-PANEL, A-REINS-PRIOR). A proportional treaty is quoted as a commission = 1 − claims ratio × (1 + margin) − {_PCT(_RA.expense_load)} expenses; an excess of loss as a rate = expected layer loss × (1 + margin) ÷ your premium.
+**Quotes.** Three fictional reinsurers each price a treaty from their own estimate of your book: your expected claims on your pricing basis × their house view × (Z × your A/E + (1 − Z) × {_RA.prior}), plus margin (A-REINS-PANEL, A-REINS-PRIOR). A proportional treaty is quoted as a commission = 1 − claims ratio × (1 + margin) − {_PCT(_RA.expense_load)} expenses; an excess of loss as a rate = expected layer loss × (1 + margin) ÷ your premium. With no book yet the rate comes from the usual mix of sums insured (A-REINS-MIX, A-REINS-MIXW). A treaty runs at most two years (financing apart); choosing the same cover in its last quarter renews it.
 
 **Cover and status.**
 

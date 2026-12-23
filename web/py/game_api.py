@@ -173,6 +173,8 @@ def decisions_from(d: dict) -> Decisions:
     for k in ("pricing_basis", "reserving_basis"):
         if k in d:
             kw[k] = BasisChoice(**d.pop(k))
+    for t in d.get("reinsure", ()):
+        _check_treaty_length(t)
     if "reinsure" in d:  # the reinsurer quotes the terms: the player names a reinsurer (or "best"), never a rate
         kw["reinsure"] = tuple(Treaty(**{**{k: v for k, v in t.items() if v is not None and k not in ("rate", "commission", "financing", "interest")},
                                          "products": tuple(t.get("products", ())), "reinsurer": t.get("reinsurer") or "best",
@@ -479,11 +481,18 @@ def staffing_view(st, ins) -> dict:
             "grad_output": oa.grad_output, "grad_per_actuary": oa.ratio(ops.office_size)}
 
 
+def _check_treaty_length(t: dict) -> None:
+    """Only a financing treaty runs longer than the usual term: a price fixed today must not last for years."""
+    if t.get("kind") != "financing_quota_share" and (t.get("term_steps") or 0) > reinsurers.RA.term:
+        raise ValueError(f"a treaty runs for at most {reinsurers.RA.term} quarters; renew it when it ends")
+
+
 def reinsurance_quotes(treaty_json: str) -> str:
     """The reinsurers' quotes for a treaty the player is thinking of, as a findings card (findings.py), or null."""
     t = json.loads(treaty_json)
     if not t.get("kind"):
         return "null"
+    _check_treaty_length(t)
     st = G["market"].state
     ins = st.insurers[PLAYER]
     kind = t["kind"]
@@ -633,6 +642,8 @@ def _play(dec) -> dict:
     after = quarter_notes.snapshot(ins)
     _log(reports, m.state)
     row = G["log"][-1]
+    covers = {(t.kind, t.products) for t in ins.treaties if t.start_step + t.term_steps > m.state.step + 1}
+    row["treaty_ending"] = any(t.start_step + t.term_steps == m.state.step + 1 and (t.kind, t.products) not in covers for t in ins.treaties)
     row["stopped"] = [launches.PRODUCT_NAMES[c] for c, x in ins.launches.items() if x["stage"] == "design"
                       and any(ins.operations.staff[role] < 1 for role in launches.rule(c).staff)]
     row["rate40"] = float(next(iter(ins.products.values())).price_list[0, 40 - 18, quarter_notes.TERM20])  # the first product's

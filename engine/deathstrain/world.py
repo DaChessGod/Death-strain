@@ -29,6 +29,8 @@ from deathstrain.tables import Basis
 class SimAssumptions:
     """Placeholders for the parts that are not built yet (market.py, operations.py)."""
 
+    mortality_level_sd: float = assumption(0.08, "A-SIM-MLEVEL", "Spread of the hidden level of death rates drawn for each game (log scale)")
+    mortality_level_range: tuple = assumption((0.85, 1.15), "A-SIM-MLEVELRANGE", "Lowest and highest hidden level")
     start_capital: float = assumption(50_000_000.0, "A-SIM-CAPITAL", "Starting capital of a new insurer (rand). Devon, 13 Dec: R100m gave SCR cover of 50 to 300 for years, so capital was never managed")
     scr_floor: float = assumption(15_000_000.0, "A-SIM-SCRFLOOR", "Minimum SCR (rand): a licensed insurer needs a minimum amount of capital however small its book (the rand part of the minimum capital requirement)")
     asset_yield: float = assumption(0.0805, "A-SIM-YIELD", "Long-run asset yield (long-run short rate 6.8% + 1.25%): used for valuation and as the default earned rate in the profit test. Assets actually earn the CIR path in rates.py, which reverts to it")

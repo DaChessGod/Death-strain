@@ -8,7 +8,7 @@ Every number is deterministic (no market noise), so a price can be checked by ha
 Embedded value (EV), per insurer at the end of each step
   net worth  NW = assets - reserves held - mortgage - sub loan
   best estimate: the insurer's pricing table with the multiplier the market can see,
-      m_BE = suggested_m = m_pricing (Z A/E + 1 - Z)   (public experience only; the true mortality stays hidden)
+      m_BE = suggested_m = Z (deaths / expected at multiplier 1) + (1 - Z) opening multiplier   (public experience only; the true mortality stays hidden)
   V_BE = gross premium value of the in-force book on that basis, not zeroised, on lapses and real costs:
       w = level yearly lapse rate (each policy's industry rate over its next 8 policy years; 0 for endowments)
       i* = (1 + RDR) / (1 - w) - 1 for premiums, claims and broker renewal commission

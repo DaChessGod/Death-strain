@@ -384,6 +384,8 @@ class Insurer:
     exp_cum: Experience = field(default_factory=Experience)
     credibility: float = 0.0  # Z
     suggested_m: float = 1.0
+    opening_m: float = 0.0  # the pricing multiplier the company opened with (0 until its first quarter)
+    unit_expected: dict = field(default_factory=dict)  # table -> all deaths expected so far on that table at multiplier 1
     channels_on: dict[str, bool] = field(default_factory=lambda: {"broker": False, "direct": True})
     marketing_budget: float = 0.0  # rand per step
     marketing_age: tuple = EVEN_AIM  # share of the direct marketing aimed at each age band (adds to 1; even = no aim)

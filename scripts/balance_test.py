@@ -134,8 +134,10 @@ def skilled():
             return {"products": {"level_term": {"assumptions": assumptions}}, "pricing_basis": basis(memory["m"]),
                     "reserving_basis": basis(memory["m"]), "marketing_budget": memory["marketing"], "sign_broker": True,
                     "channels_on": {"broker": True, "direct": True}, "move_office_to": "large",
-                    "reinsure": [{"kind": "xol_per_risk", "retention": 1e6, "limit": 5e6, "term_steps": 80}]}
+                    "reinsure": [{"kind": "xol_per_risk", "retention": 1e6, "limit": 5e6}]}
         d = hires(market)
+        if i % 8 == 7:  # the last quarter of a two-year treaty: renew it
+            d["reinsure"] = [{"kind": "xol_per_risk", "retention": 1e6, "limit": 5e6}]
         if i % 4 == 0 and i >= 8:
             if abs(ins.suggested_m / memory["m"] - 1) > 0.03:
                 memory["m"] = ins.suggested_m

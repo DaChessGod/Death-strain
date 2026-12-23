@@ -52,6 +52,8 @@ class ReinsAssumptions:
     fin_spread: float = assumption(0.04, "A-REINS-FINSPREAD", "Financing quota share: interest charged on the unrecouped allowance, over prime")
     fin_term: int = assumption(20, "A-REINS-FINTERM", "Financing quota share: term in steps (five years); the balance left at the end is repaid in cash")
     term: int = assumption(8, "A-REINS-TERM", "Term in steps (two years) of the other treaties a reinsurer quotes")
+    usual_sums: tuple = assumption((250e3, 500e3, 1e6, 2e6, 5e6), "A-REINS-MIX", "Sums insured a reinsurer expects of an insurer that has no book yet")
+    usual_weights: tuple = assumption((0.40, 0.35, 0.19, 0.05, 0.01), "A-REINS-MIXW", "Share of policies at each of those sums")
     # name, house view of mortality (1 = your basis), margin on expected claims, one-year default probability
     panel: tuple = assumption(
         (("Cape Mutual Re", 1.04, 0.10, 0.0003), ("Highveld Re", 1.00, 0.13, 0.0005), ("Karoo Re", 0.96, 0.08, 0.0025)),
@@ -127,6 +129,14 @@ def proportional_fraction(tr: Treaty, S: np.ndarray) -> np.ndarray:
     return np.full(S.size, tr.share)
 
 
+def _new_book_rate(proto: Treaty, f: float, margin: float, ra: ReinsAssumptions) -> float:
+    """An excess-of-loss rate before there is a book: the assumed claims ratio times the share of the usual mix of
+    sums insured that falls in the layer (the retention and limit are per life, or per year for an aggregate cover)."""
+    sums, weights = np.asarray(ra.usual_sums), np.asarray(ra.usual_weights)
+    share = float((weights * np.minimum(np.maximum(sums - proto.retention, 0.0), proto.limit)).sum() / (weights * sums).sum())
+    return ra.default_lr * share * f * (1.0 + margin)
+
+
 def quote(proto: Treaty, reinsurer: str, book: Book, ins, prime: float, spy: int, ra: ReinsAssumptions = RA) -> Treaty:
     """The treaty as `reinsurer` would write it for `book`: rate or commission (and financing terms) filled in."""
     _, _, margin, _ = _row(reinsurer, ra)
@@ -148,11 +158,11 @@ def quote(proto: Treaty, reinsurer: str, book: Book, ins, prime: float, spy: int
         rate = ra.event_rate
     elif proto.kind == "xol_per_risk":
         layer = np.minimum(np.maximum(S - proto.retention, 0.0), proto.limit)
-        rate = float((q * layer).sum()) * f * (1.0 + margin) / subject if subject > 0 else ra.xol_min_rate
+        rate = float((q * layer).sum()) * f * (1.0 + margin) / subject if subject > 0 else _new_book_rate(proto, f, margin, ra)
     else:  # aggregate_xol: the year's claims are about normal
         mu = float((q * S).sum()) * f
         sigma = math.sqrt(float((q * (1.0 - q) * S * S).sum())) * f
-        rate = _norm_layer(mu, sigma, proto.retention, proto.limit) * (1.0 + margin) / subject if subject > 0 else ra.xol_min_rate
+        rate = _norm_layer(mu, sigma, proto.retention, proto.limit) * (1.0 + margin) / subject if subject > 0 else _new_book_rate(proto, f, margin, ra)
     return dataclasses.replace(out, rate=min(max(rate, ra.xol_min_rate), 4.99), commission=0.0)
 
 

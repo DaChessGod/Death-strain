@@ -160,6 +160,13 @@ def open_with(state: State, ins: Insurer, code: str) -> None:
     ins.products = {code: line}
 
 
+def mortality_level(w: World, seed: int) -> float:
+    """This game's true death rates as a multiple of the usual ones. Hidden: only the draw of deaths reads it, never a
+    forecast, preview or rival, so it has to be learnt from claims."""
+    z = np.random.default_rng(np.random.SeedSequence(seed, spawn_key=(0, 102))).normal()
+    return float(np.clip(np.exp(w.sim.mortality_level_sd * z), *w.sim.mortality_level_range))
+
+
 def book_lapse_rate(w: World, pol: Policies, sel: np.ndarray, elapsed_end: np.ndarray, spy: int, funeral: bool = False) -> float:
     """One level yearly lapse rate for a book: each policy's average industry rate over its next 8 policy years."""
     if not sel.any():
@@ -488,10 +495,15 @@ def apply_decisions(state: State, ins: Insurer, d: Decisions, k: int) -> float:
     if any(tr.reinsurer for tr in d.reinsure):
         book = quote_book(state, ins, k)
     for tr in d.reinsure:
+        # the same cover chosen in the old treaty's last quarter is its renewal: it starts when that one ends, so the
+        # two never pay out together and the capital requirement already counts it
+        start = max([old.start_step + old.term_steps for old in ins.treaties
+                     if old.kind == tr.kind and old.products == tr.products and old.start_step + old.term_steps == k + 1] + [tr.start_step])
         if tr.reinsurer:  # the reinsurer writes the terms (the quote the player saw on the Decisions page)
-            ins.treaties.append(settle(tr, book, ins, rates.prime(state, k), state.config.steps_per_year, k))
+            new = settle(tr, book, ins, rates.prime(state, k), state.config.steps_per_year, k)
         else:
-            ins.treaties.append(dataclasses.replace(tr, start_step=max(tr.start_step, k)))
+            new = tr
+        ins.treaties.append(dataclasses.replace(new, start_step=max(start, k)))
     for r in d.buy_research:  # each purchase is a fresh edition (and a fresh fee); an analyst must digest it before the findings open
         ins.operations.research_bought[r] = k
         queue_project(ins, "report", {"what": "report", "report": r}, k)
@@ -683,7 +695,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
         money[ins.id] = dict(mine=mine, newp=newp, premiums=premiums, commission=commission, expenses=expenses,
                              overhead=overhead, ledger=led, n_new=n_new, n_mine=n_mine, use=use, nb=nb)
     # --- C: deaths -------------------------------------------------------
-    m_sel = selection_factor(len(people), pol, k, dt, w.selection)
+    m_sel = selection_factor(len(people), pol, k, dt, w.selection) * mortality_level(w, state.seed)
     died, expected_all = w.mortality.draw_deaths(people, t, dt, rng_for(state.seed, k, "deaths"), m_sel)
     died_pol = live & died[pol.person]
     pol.close_deaths(died, k)
@@ -853,6 +865,11 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             actual_amt=_by_channel(S, pol.channel, died_m), expected_amt=_by_channel(q_price * S, pol.channel, mine))
         ins.exp_last.add(ex)
         ins.exp_cum.add(ex)
+        ins.opening_m = ins.opening_m or ins.pricing_basis.multiplier
+        for table in w.bases:  # kept for every table, so changing the pricing table never needs the past recounted
+            unit = basis_tables(w, BasisChoice(table, 1.0, ins.pricing_basis.interest), dt)
+            expected = unit.q_step[pol.sex[mine].astype(int), ages_i[mine], dur_steps[mine]]
+            ins.unit_expected[table] = ins.unit_expected.get(table, 0.0) + float(expected.sum())
 
         rep = Report(step=k, insurer=ins.id)
         rep.in_force_start = n_ch(mine & (pol.entry_q < k))
@@ -913,7 +930,7 @@ def step(state: State, decisions: dict[str, Decisions] | None = None) -> tuple[S
             e_n, a_n = float(exp_cum.expected_n.sum()), float(exp_cum.actual_n.sum())
             ae = exp_cum.ae_count()
             ins.credibility = credibility(e_n)
-            ins.suggested_m = suggested_multiplier(ins.pricing_basis.multiplier, ae, ins.credibility)
+            ins.suggested_m = suggested_multiplier(ins.opening_m, a_n, ins.unit_expected.get(ins.pricing_basis.table, 0.0), ins.credibility)
             ye = YearEnd(eds=sum(r.eds for r in rs), ads=sum(r.ads for r in rs))
             ye.mortality_profit = ye.eds - ye.ads
             ye.ae_count_cum, ye.ae_amount_cum = ae, exp_cum.ae_amount()

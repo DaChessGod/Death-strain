@@ -35,9 +35,10 @@ def credibility(expected_deaths: float) -> float:
     return min(1.0, math.sqrt(max(expected_deaths, 0.0) / N_FULL))
 
 
-def suggested_multiplier(current: float, ae: float, z: float) -> float:
-    """m' = m (Z A/E + (1 - Z)); unchanged when there is no experience yet."""
-    return current if math.isnan(ae) else current * (z * ae + (1 - z))
+def suggested_multiplier(opening: float, deaths: float, unit_expected: float, z: float) -> float:
+    """m' = Z x (all actual deaths / all expected deaths at multiplier 1) + (1 - Z) x the opening multiplier. Following
+    the advice does not move it: it never multiplies the current multiplier. The opening one until there is experience."""
+    return z * deaths / unit_expected + (1.0 - z) * opening if unit_expected > 0 else opening
 
 
 # ---------------------------------------------------------------------------
@@ -103,7 +104,7 @@ def premium_sensitivity(price: Callable[[float], float], m: float, ae: float, in
         m_low = m_point = m_high = m_cred = m
     else:
         m_low, m_point, m_high = m * interval[0], m * ae, m * interval[1]
-        m_cred = suggested_multiplier(m, ae, z)
+        m_cred = m * (z * ae + 1.0 - z)  # one period, against the basis it was measured on
     return {"m_low": m_low, "m_point": m_point, "m_high": m_high, "m_credibility": m_cred,
             "g_low": price(m_low), "g_point": price(m_point), "g_high": price(m_high), "g_credibility": price(m_cred)}
 

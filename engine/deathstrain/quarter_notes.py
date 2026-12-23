@@ -129,6 +129,10 @@ def quarter_check(r, p, row: dict, prev_row: dict | None) -> list[dict]:
             out.append(_item("cover", "bad" if cover < 1.5 else "amber", "Solvency cover is below target" if cover < 1.5 else "Solvency cover fell",
                              why, [_look("decisions", "Reinsurance", "reinsurance"), _look("decisions", "Loans and financing", "financing")],
                              "Check whether growth is using capital faster than profit replaces it."))
+    if row.get("treaty_ending"):
+        out.append(_item("treaty_ending", "amber", "Your reinsurance ends after this quarter",
+                         "Unless you choose it again now, your capital requirement goes back up and large claims are all yours.",
+                         [_look("decisions", "Reinsurance", "reinsurance")], "Take out the same cover again to renew it."))
     for name in row.get("stopped", ()):
         out.append(_item("launch_stopped", "bad", f"Work on {name.lower()} has stopped",
                          "The actuary it needs has left, so the design is waiting. Nothing done so far is lost.",

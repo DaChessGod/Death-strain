@@ -81,7 +81,7 @@ def test_empty_book_still_gets_a_quote_and_best_is_the_highest_commission():
     assert all(0 <= t.commission <= RA.comm_cap for t in qs)
     assert best_quote(QS, e, ins(), 0.1, 4).commission == max(t.commission for t in qs)
     x = best_quote(Treaty("xol_per_risk", retention=1e6, limit=1e6), e, ins(), 0.1, 4)
-    assert x.rate == RA.xol_min_rate
+    assert x.rate > 5 * RA.xol_min_rate  # priced on the usual mix of sums insured, not given away
 
 
 def test_financing_quota_share_carries_allowance_interest_and_a_long_term():

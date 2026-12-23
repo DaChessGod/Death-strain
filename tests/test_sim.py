@@ -252,7 +252,12 @@ def test_wilson_hilferty_close_to_exact_poisson_limits():
 def test_credibility_and_suggested_multiplier():
     assert credibility(0) == 0 and credibility(1082) == 1 and credibility(10_000) == 1
     assert credibility(270.5) == pytest.approx(0.5)
-    assert suggested_multiplier(1.0, 1.2, 0.5) == pytest.approx(1.1) and suggested_multiplier(0.9, float("nan"), 0) == 0.9
+    assert suggested_multiplier(1.0, 120.0, 100.0, 0.5) == pytest.approx(1.1) and suggested_multiplier(0.9, 0.0, 0.0, 0) == 0.9
+    # deaths exactly as expected leave the advice where it is, however often it is followed
+    m = 1.0
+    for year in range(1, 4):
+        m = suggested_multiplier(1.0, 100.0 * year, 100.0 * year, 0.5)
+    assert m == 1.0
 
 
 def test_scr_tax_and_status_rules():
