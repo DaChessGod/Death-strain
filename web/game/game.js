@@ -389,8 +389,8 @@ async function main() {
   };
   const ENTRY = { incumbent: "Incumbent", startup: "Start-up" };
   $("rivals").tBodies[0].innerHTML = o.rivals.map((r) => {
-    const [k, t] = KIND[r.kind] ?? [r.kind, ""];
-    return `<tr><td>${r.name}</td><td>${ENTRY[r.entry] ?? r.entry}</td><td tabindex="0" data-tip="${t.replaceAll('"', "&quot;")}">${k}</td><td>${pct(r.margin)}</td></tr>`;
+    const [k, t] = r.kind ? KIND[r.kind] ?? [r.kind, ""] : ["Differs", "<b>Every game is different.</b> A start-up's prices, marketing, commission and plans are drawn from the seed. Watch the Market page and the rival news to learn them."];
+    return `<tr><td>${r.name}</td><td>${ENTRY[r.entry] ?? r.entry}</td><td tabindex="0" data-tip="${t.replaceAll('"', "&quot;")}">${k}</td><td>${r.margin == null ? "Differs" : pct(r.margin)}</td></tr>`;
   }).join("");
   for (const id of ["n_lives", "horizon", "dt", "seed", "activity", "n_inc", "n_start"]) $(id).addEventListener("input", schedulePrebuild);
   schedulePrebuild();

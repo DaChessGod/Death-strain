@@ -90,7 +90,9 @@ def options() -> str:
     rivals = default_rivals(4, 8)
     return _dumps({
         "bases": list(inputs().bases),
-        "rivals": [{"name": r.name, "kind": r.kind, "entry": r.entry, "margin": r.margin} for r in rivals],
+        # a start-up's habits are drawn from the game's seed, so the Start screen has nothing to tell about them
+        "rivals": [{"name": r.name, "entry": r.entry, "kind": None if r.entry == "startup" else r.kind,
+                    "margin": None if r.entry == "startup" else r.margin} for r in rivals],
         "n_lives": {"default": 500_000, "min": 10_000, "max": 1_000_000},
         "horizon_years": {"default": 20, "min": 20, "max": 40},
         "dt": [1.0, 0.25],
